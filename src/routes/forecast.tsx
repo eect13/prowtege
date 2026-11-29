@@ -1,9 +1,12 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { Plus } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { Plus, Printer } from "lucide-react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { Copy, Edit, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
+import { CsvButton } from "@/components/export-menu";
 import { Field } from "@/components/field";
 import { FilterPills, ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue } from "@/components/list-filters";
@@ -11,7 +14,12 @@ import { ListViewMenu } from "@/components/list-view-menu";
 import { useListView } from "@/components/view-toggle";
 import { CardGrid } from "@/components/doc-cards";
 import { Money } from "@/components/money";
+import { requestPrint } from "@/components/print-preview";
+import { ListPrint } from "@/components/list-print";
+import { StatCard, StatStrip } from "@/components/stat-strip";
+import { useReportViewCount } from "@/components/status-bar";
 import { Sparkline } from "@/components/sparkline";
+import { CardMoreButton } from "@/components/card-actions";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { RowActions } from "@/components/row-actions";
 import { ActionsHeader, SortHeader } from "@/components/sort-header";
@@ -21,6 +29,7 @@ import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
 import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/column-chips";
 import { cn } from "@/lib/utils";
+import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
 import { stopOpen } from "@/lib/finance/open-record";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -34,14 +43,16 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { cashForecast, forecastAsOf, projectedCash } from "@/lib/finance/forecast";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { bankDailyBalanceForecast, cashForecast, forecastAsOf, projectedCash } from "@/lib/finance/forecast";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { currentMonth, formatMoney, parseAmountToCents } from "@/lib/finance/format";
+import { currentMonth, formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
 import { openReceivables, pendingChecksTotal, totalCash } from "@/lib/finance/ledger";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { FORECAST_DAY_OPTIONS, parseForecastDays } from "@/lib/finance/types";
 import type { BudgetItem } from "@/lib/finance/types";
+import { format, parseISO } from "date-fns";
 
 export const Route = createFileRoute("/forecast")({ component: ForecastPage });
 
@@ -72,8 +83,23 @@ const BUDGET_SORT = [
 ];
 
 
-const BUDGET_QUERY_KEY = "finance-manager-forecast-budget-query";
-const BUDGET_KIND_KEY = "finance-manager-forecast-budget-kind";
+const BUDGET_QUERY_KEY = "prowtege-forecast-budget-query";
+const BUDGET_KIND_KEY = "prowtege-forecast-budget-kind";
+const MATRIX_DAYS_KEY = "prowtege-forecast-matrix-days";
+const MATRIX_PRESETS = [7, 14, 30, 60, 90, 180, 365] as const;
+
+const MATRIX_SORT_OPTIONS = [
+  { value: "date:asc", label: "Date · oldest" },
+  { value: "date:desc", label: "Date · newest" },
+  { value: "total:asc", label: "Total · lowest" },
+  { value: "total:desc", label: "Total · highest" },
+];
+
+function readMatrixDays(): number {
+  const raw = Number(readStoragePref(MATRIX_DAYS_KEY));
+  if (Number.isFinite(raw) && raw >= 1 && raw <= 365) return Math.round(raw);
+  return 30;
+}
 
 type BudgetKindFilter = "all" | "inflow" | "outflow";
 
@@ -109,41 +135,155 @@ function formFromItem(item: BudgetItem): BudgetForm {
 }
 
 function readBudgetQuery(): string {
-  try {
-    return localStorage.getItem(BUDGET_QUERY_KEY) ?? "";
-  } catch {
-    return "";
-  }
+  return readStoragePref(BUDGET_QUERY_KEY) ?? "";
 }
 
 function readBudgetKind(): BudgetKindFilter {
-  try {
-    const saved = localStorage.getItem(BUDGET_KIND_KEY);
-    if (saved === "all" || saved === "inflow" || saved === "outflow") return saved;
-  } catch {
-    /* private mode */
-  }
+  const saved = readStoragePref(BUDGET_KIND_KEY);
+  if (saved === "all" || saved === "inflow" || saved === "outflow") return saved;
   return "all";
 }
 
 
 function ForecastPage() {
   const data = useFinanceData();
+  const { openMenu } = useContextMenu();
   const { settings, budgetItems } = data;
   const upsertBudget = useFinanceStore((s) => s.upsertBudget);
   const removeBudget = useFinanceStore((s) => s.removeBudget);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const days = parseForecastDays(settings.forecastDays);
+  const [forecastTab, setForecastTab] = useState<"matrix" | "path">("matrix");
+  const [matrixDays, setMatrixDays] = useState<number>(readMatrixDays);
+  const [daysInput, setDaysInput] = useState<string>(() => String(readMatrixDays()));
+  const [matrixQuery, setMatrixQuery] = useState("");
+  const deferredMatrixQuery = useDeferredValue(matrixQuery);
+  const [skFilter, setSkFilter] = useState<"all" | "operating">("all");
+  const [rowMode, setRowMode] = useState<"all" | "active" | "negative">("all");
+  const [matrixView, setMatrixView] = useListView("forecast-matrix");
+  const matrixGridRef = useRef<HTMLDivElement>(null);
 
   const [open, setOpen] = useState(false);
   const [editId, setEditId] = useState<string | null>(null);
   const [dropId, setDropId] = useState<string | null>(null);
   const [form, setForm] = useState<BudgetForm>(() => emptyBudgetForm());
 
-  const points = useMemo(
-    () => cashForecast(data, days, forecastAsOf(data)),
-    [days, data.settings, data.checks, data.invoices, data.bills, data.budgetItems, data.journals],
+  useEffect(() => {
+    writeStoragePref(MATRIX_DAYS_KEY, String(matrixDays));
+  }, [matrixDays]);
+
+  const points = useMemo(() => cashForecast(data, days, forecastAsOf(data)), [days, data]);
+  const matrix = useMemo(
+    () =>
+      bankDailyBalanceForecast(data, matrixDays, todayIso(), {
+        includeSafekeeping: skFilter === "all",
+      }),
+    [data, matrixDays, skFilter],
   );
+
+  // Dynamic column specs for ListViewMenu (resize, show/hide per bank, align, auto-fit all).
+  const matrixColDefaults = useMemo(() => {
+    const out: Record<string, number> = { date: 150 };
+    for (const b of matrix.banks) out[`bank_${b.id}`] = 132;
+    out.total = 148;
+    return out;
+  }, [matrix.banks]);
+  const matrixColIds = useMemo(
+    () => ["date", ...matrix.banks.map((b) => `bank_${b.id}`), "total"],
+    [matrix.banks],
+  );
+  const matrixChips = useMemo(
+    () => [
+      { id: "date", label: "Date" },
+      ...matrix.banks.map((b) => ({
+        id: `bank_${b.id}`,
+        label: b.isSafekeeping ? `${b.nickname} (SK)` : b.nickname,
+      })),
+      { id: "total", label: "Total" },
+    ],
+    [matrix.banks],
+  );
+  const matrixCols = useColWidths("prowtege-forecast-matrix-cols", matrixColDefaults);
+  const matrixVis = useColVisible("prowtege-forecast-matrix-vis", matrixColIds);
+  const matrixAlignDefaults = useMemo(() => {
+    const out: Record<string, "left" | "right" | "center"> = { date: "left", total: "right" };
+    for (const b of matrix.banks) out[`bank_${b.id}`] = "right";
+    return out;
+  }, [matrix.banks]);
+  const matrixAligns = useColAligns("prowtege-forecast-matrix-aligns", matrixColIds, matrixAlignDefaults);
+
+  const visibleMatrixBanks = useMemo(
+    () => matrix.banks.filter((b) => matrixVis.on[`bank_${b.id}`] !== false),
+    [matrix.banks, matrixVis.on],
+  );
+
+  const matrixFilteredRows = useMemo(() => {
+    const q = deferredMatrixQuery.trim().toLowerCase();
+    return matrix.rows.filter((r) => {
+      if (rowMode === "active" && !r.hasActivity) return false;
+      if (rowMode === "negative") {
+        const hasNeg = r.total < 0 || visibleMatrixBanks.some((b) => (r.balances[b.id] ?? 0) < 0);
+        if (!hasNeg) return false;
+      }
+      if (!q) return true;
+      const dayLabel = format(parseISO(r.date), "EEEE MMM yyyy").toLowerCase();
+      return r.date.includes(q) || formatDate(r.date).toLowerCase().includes(q) || dayLabel.includes(q);
+    });
+  }, [matrix.rows, rowMode, visibleMatrixBanks, deferredMatrixQuery]);
+
+  const matrixBanks = matrix.banks;
+  const matrixSortGetters = useMemo(() => {
+    const out: Record<string, (row: (typeof matrix.rows)[number]) => string | number> = {
+      date: (row) => row.date,
+      total: (row) => row.total,
+    };
+    for (const b of matrixBanks) {
+      out[`bank_${b.id}`] = (row) => row.balances[b.id] ?? 0;
+    }
+    return out;
+  }, [matrixBanks]);
+  const matrixSort = useEntrySort(matrixFilteredRows, "date", matrixSortGetters, "asc");
+  const matrixVisibleRows = matrixSort.sorted;
+
+  function fitMatrixCol(id: string, label: string) {
+    const table = matrixGridRef.current?.querySelector("table");
+    if (!table) return;
+    matrixCols.setWidth(
+      id,
+      fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label, min: 92, max: 320 }),
+    );
+  }
+  function fitAllMatrix() {
+    for (const chip of matrixChips) {
+      if (matrixVis.on[chip.id] === false) continue;
+      fitMatrixCol(chip.id, chip.label);
+    }
+  }
+
+  const matrixCsvRows = useMemo(
+    () =>
+      matrixVisibleRows.map((row) => {
+        const out: Record<string, string | number> = {};
+        if (matrixVis.on.date !== false) {
+          out.Date = formatDate(row.date);
+          out.Day = format(parseISO(row.date), "EEE");
+        }
+        for (const b of visibleMatrixBanks) {
+          out[b.nickname] = (row.balances[b.id] ?? 0) / 100;
+        }
+        if (matrixVis.on.total !== false) {
+          out.Total = row.total / 100;
+        }
+        return out;
+      }),
+    [matrixVisibleRows, visibleMatrixBanks, matrixVis.on],
+  );
+
+  function applyMatrixDays(next: number) {
+    const clamped = Math.max(1, Math.min(365, Math.round(Number.isFinite(next) ? next : 30)));
+    setMatrixDays(clamped);
+    setDaysInput(String(clamped));
+  }
   const end = points[points.length - 1];
 
   const [query, setQuery] = useState(readBudgetQuery);
@@ -151,18 +291,10 @@ function ForecastPage() {
   const [kindFilter, setKindFilter] = useState<BudgetKindFilter>(readBudgetKind);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(BUDGET_QUERY_KEY, query);
-    } catch {
-      /* private mode */
-    }
+    writeStoragePref(BUDGET_QUERY_KEY, query);
   }, [query]);
   useEffect(() => {
-    try {
-      localStorage.setItem(BUDGET_KIND_KEY, kindFilter);
-    } catch {
-      /* private mode */
-    }
+    writeStoragePref(BUDGET_KIND_KEY, kindFilter);
   }, [kindFilter]);
 
   const budgetVisible = useMemo(() => {
@@ -184,8 +316,59 @@ function ForecastPage() {
     [],
   );
   const budgetSort = useEntrySort(budgetVisible, "name", budgetGetters, "asc");
-  const budgetCols = useColWidths("finance-manager-budget-cols", BUDGET_COLS);
-  const vis = useColVisible("finance-manager-budget-vis", BUDGET_VIS_IDS);
+  useReportViewCount(
+    forecastTab === "matrix" ? "forecast days" : "budget items",
+    forecastTab === "matrix" ? matrixVisibleRows.length : budgetSort.sorted.length,
+  );
+  const pathCsvRows = useMemo(
+    () =>
+      budgetSort.sorted.map((item) => ({
+        Name: item.name,
+        Direction: item.kind === "inflow" ? "Inflow" : "Outflow",
+        StartMonth: item.startMonth,
+        MonthlyAmount: (item.kind === "outflow" ? -item.amount : item.amount) / 100,
+      })),
+    [budgetSort.sorted],
+  );
+  const matrixPrintColumns = useMemo(
+    () => [
+      ...(matrixVis.on.date !== false ? [{ key: "date", label: "Date" }, { key: "day", label: "Day" }] : []),
+      ...visibleMatrixBanks.map((b) => ({
+        key: `bank_${b.id}`,
+        label: b.isSafekeeping ? `${b.nickname} (SK)` : b.nickname,
+        align: "right" as const,
+      })),
+      ...(matrixVis.on.total !== false ? [{ key: "total", label: "Total", align: "right" as const }] : []),
+    ],
+    [visibleMatrixBanks, matrixVis.on],
+  );
+  const matrixPrintRows = useMemo(
+    () =>
+      matrixVisibleRows.map((row) => {
+        const out: Record<string, string> = {
+          date: formatDate(row.date),
+          day: format(parseISO(row.date), "EEE"),
+        };
+        for (const b of visibleMatrixBanks) {
+          out[`bank_${b.id}`] = formatMoney(row.balances[b.id] ?? 0, settings.currency);
+        }
+        out.total = formatMoney(row.total, settings.currency);
+        return out;
+      }),
+    [matrixVisibleRows, visibleMatrixBanks, settings.currency],
+  );
+  const budgetPrintRows = useMemo(
+    () =>
+      budgetSort.sorted.map((item) => ({
+        name: item.name,
+        kind: item.kind === "inflow" ? "Money in" : "Money out",
+        start: item.startMonth,
+        amount: formatMoney(item.kind === "outflow" ? -item.amount : item.amount, settings.currency),
+      })),
+    [budgetSort.sorted, settings.currency],
+  );
+  const budgetCols = useColWidths("prowtege-budget-cols", BUDGET_COLS);
+  const vis = useColVisible("prowtege-budget-vis", BUDGET_VIS_IDS);
   // Actions stay on — include explicitly so visibleTableWidth does not rely on undefined.
   const budgetVisOn = useMemo(
     () => ({ ...vis.on, actions: true }) as Record<string, boolean>,
@@ -193,7 +376,7 @@ function ForecastPage() {
   );
   // -v2 so Amount right default is not stuck on old center prefs
   const budgetAligns = useColAligns(
-    "finance-manager-budget-col-aligns-v2",
+    "prowtege-budget-col-aligns-v2",
     Object.keys(BUDGET_COLS) as Array<keyof typeof BUDGET_COLS>,
     { name: "left", amount: "right" },
   );
@@ -244,11 +427,13 @@ function ForecastPage() {
 
   function saveBudget() {
     if (!form.name.trim()) return toast.error("Name the item.");
+    const amt = parseAmountToCents(form.amount);
+    if (amt <= 0) return toast.error("Enter a positive monthly amount.");
     upsertBudget({
       id: editId ?? undefined,
       name: form.name.trim(),
       kind: form.kind,
-      amount: parseAmountToCents(form.amount),
+      amount: amt,
       cadence: "monthly",
       startMonth: form.startMonth,
     });
@@ -270,15 +455,30 @@ function ForecastPage() {
   return (
     <AppShell
       title="Cash forecast"
-      description="Cash from today (or the day after a future lock). Overdue invoices and bills land today. A budget line adds only the gap still uncovered — a half payroll check leaves the other half. This month’s gap lands today; later months land on the 1st."
+      description="View each bank account's projected daily ending balance in one matrix table (for any configurable X days) or manage long-range AR/AP & monthly budgets."
+      wide
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <FilterPills
-            value={String(days)}
-            onChange={(v) => updateSettings({ forecastDays: parseForecastDays(v) })}
-            label="Horizon"
-            options={FORECAST_DAY_OPTIONS.map((n) => ({ id: String(n), label: `${n}d` }))}
+          <CsvButton
+            filename={
+              forecastTab === "matrix"
+                ? `daily-bank-balances-${matrix.days}d.csv`
+                : `cash-forecast-budget-${days}d.csv`
+            }
+            rows={forecastTab === "matrix" ? matrixCsvRows : pathCsvRows}
           />
+          <Button variant="outline" onClick={requestPrint}>
+            <Printer />
+            Print
+          </Button>
+          {forecastTab === "path" ? (
+            <FilterPills
+              value={String(days)}
+              onChange={(v) => updateSettings({ forecastDays: parseForecastDays(v) })}
+              label="Horizon"
+              options={FORECAST_DAY_OPTIONS.map((n) => ({ id: String(n), label: `${n}d` }))}
+            />
+          ) : null}
           <Button onClick={openNew}>
             <Plus />
             Budget item
@@ -286,34 +486,364 @@ function ForecastPage() {
         </div>
       }
     >
-      <section className="stat-grid stat-grid-3">
-        <Card>
-          <CardContent>
-            <p className="eyebrow">Book cash</p>
-            <Money amount={totalCash(data)} currency={settings.currency} className="stat-value" />
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent>
-            <p className="eyebrow">Now + open invoices</p>
-            <Money amount={projectedCash(data)} currency={settings.currency} className="stat-value" />
-            <p className="mt-1 text-xs text-muted-foreground">
-              Collect {formatMoney(openReceivables(data), settings.currency)} · pending checks{" "}
-              {formatMoney(pendingChecksTotal(data), settings.currency)}
-            </p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent>
-            <p className="eyebrow">In {days} days</p>
-            <Money amount={end?.cash ?? 0} currency={settings.currency} className="stat-value" />
-          </CardContent>
-        </Card>
-      </section>
+      <Tabs value={forecastTab} onValueChange={(v) => setForecastTab(v as "matrix" | "path")} className="min-w-0 max-w-full">
+        <TabsList className="no-print mb-3">
+          <TabsTrigger value="matrix">Daily bank balances</TabsTrigger>
+          <TabsTrigger value="path">Cash path &amp; budget</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="matrix" className="min-w-0 space-y-3">
+          <ListToolbar
+            query={matrixQuery}
+            onQuery={setMatrixQuery}
+            placeholder="Search date, weekday, or month…"
+            label="Search forecast days"
+          >
+            <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span>Days</span>
+              <Input
+                type="number"
+                min={1}
+                max={365}
+                value={daysInput}
+                aria-label="Forecast days"
+                className="h-9 w-20 text-xs tabular-nums"
+                onChange={(e) => {
+                  setDaysInput(e.target.value);
+                  const n = Number(e.target.value);
+                  if (Number.isFinite(n) && n >= 1 && n <= 365) setMatrixDays(Math.round(n));
+                }}
+                onBlur={() => applyMatrixDays(Number(daysInput))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") applyMatrixDays(Number(daysInput));
+                }}
+              />
+            </label>
+            <ListFilters
+              selects={[
+                {
+                  label: "Horizon",
+                  value: MATRIX_PRESETS.includes(matrixDays as (typeof MATRIX_PRESETS)[number])
+                    ? String(matrixDays)
+                    : "custom",
+                  options: [
+                    ...MATRIX_PRESETS.map((n) => ({ value: String(n), label: `${n} days` })),
+                    ...(!MATRIX_PRESETS.includes(matrixDays as (typeof MATRIX_PRESETS)[number])
+                      ? [{ value: "custom", label: `${matrixDays} days (custom)` }]
+                      : []),
+                  ],
+                  onChange: (v) => {
+                    const n = Number(v);
+                    if (Number.isFinite(n) && n >= 1) applyMatrixDays(n);
+                  },
+                },
+                {
+                  label: "Accounts",
+                  value: skFilter,
+                  options: [
+                    { value: "all", label: "All (incl. -SK)" },
+                    { value: "operating", label: "Operating only" },
+                  ],
+                  onChange: (v) => setSkFilter(v as "all" | "operating"),
+                },
+                {
+                  label: "Rows",
+                  value: rowMode,
+                  options: [
+                    { value: "all", label: "All days" },
+                    { value: "active", label: "Active days only" },
+                    { value: "negative", label: "Negative balances" },
+                  ],
+                  onChange: (v) => setRowMode(v as "all" | "active" | "negative"),
+                },
+              ]}
+              sortValue={`${matrixSort.key}:${matrixSort.dir}`}
+              sortOptions={MATRIX_SORT_OPTIONS}
+              onSort={(v) => applySortValue(matrixSort.set, v)}
+              onClear={() => {
+                applyMatrixDays(30);
+                setSkFilter("all");
+                setRowMode("all");
+                setMatrixQuery("");
+                matrixSort.set("date", "asc");
+              }}
+            />
+            <ListViewMenu
+              layout={matrixView}
+              onLayout={setMatrixView}
+              hiddenCount={matrixVis.hiddenCount}
+              extra={viewColumnExtra(matrixChips, matrixVis)}
+              onFitAll={fitAllMatrix}
+            />
+          </ListToolbar>
+
+          {matrixView === "grid" ? (
+            <CardGrid
+              items={matrixVisibleRows}
+              empty={`No forecast days match this filter (${matrix.days}d horizon).`}
+              getId={(row) => row.date}
+            >
+              {(row) => (
+                <div className="item-card text-left">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="item-card-title block font-medium tabular-nums">{formatDate(row.date)}</span>
+                      <span className="item-card-meta block text-muted-foreground">
+                        {format(parseISO(row.date), "EEEE")}
+                        {row.hasActivity ? " · Activity" : ""}
+                      </span>
+                    </div>
+                    <Money
+                      amount={row.total}
+                      currency={settings.currency}
+                      className={cn(
+                        "item-card-amount shrink-0 font-semibold tabular-nums",
+                        row.total < 0 && "text-debit",
+                      )}
+                    />
+                  </div>
+                  <dl className="mt-2 grid gap-1 border-t border-border/50 pt-2 text-xs">
+                    {visibleMatrixBanks.map((b) => {
+                      const bal = row.balances[b.id] ?? 0;
+                      return (
+                        <div key={b.id} className="flex items-center justify-between gap-2">
+                          <dt className="min-w-0 truncate text-muted-foreground">
+                            <Link
+                              to="/register"
+                              search={{ bank: b.id }}
+                              className="hover:text-primary hover:underline"
+                            >
+                              {b.nickname}
+                            </Link>
+                          </dt>
+                          <dd className={cn("shrink-0 tabular-nums font-medium", bal < 0 && "text-debit")}>
+                            <Money amount={bal} currency={settings.currency} />
+                          </dd>
+                        </div>
+                      );
+                    })}
+                  </dl>
+                </div>
+              )}
+            </CardGrid>
+          ) : (
+            <ListCard ref={matrixGridRef} {...matrixVis.hideAttrs}>
+              <table
+                ref={matrixCols.tableRef}
+                className="text-sm"
+                style={listTableStyle(visibleTableWidth(matrixCols.widths, matrixVis.on))}
+              >
+                <colgroup>
+                  {matrixColIds.map((id) => (
+                    <col
+                      key={id}
+                      className={listColClass(id)}
+                      style={listColWidthStyle(id, matrixCols.widths[id] ?? 132, matrixVis.on[id] !== false)}
+                      data-col={id}
+                    />
+                  ))}
+                </colgroup>
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    <SortHeader
+                      label={`Date (${matrix.days}d)`}
+                      column="date"
+                      sortKey={matrixSort.key}
+                      dir={matrixSort.dir}
+                      onToggle={matrixSort.toggle}
+                      width={matrixCols.widths.date ?? 150}
+                      onWidth={(n) => matrixCols.setWidth("date", n)}
+                      onFit={() => fitMatrixCol("date", `Date (${matrix.days}d)`)}
+                      align={matrixAligns.aligns.date ?? "left"}
+                      onAlign={(a) => matrixAligns.setAlign("date", a)}
+                    />
+                    {matrix.banks.map((b) => {
+                      const colId = `bank_${b.id}`;
+                      const label = b.isSafekeeping ? `${b.nickname} (SK)` : b.nickname;
+                      return (
+                        <SortHeader
+                          key={b.id}
+                          label={label}
+                          column={colId}
+                          sortKey={matrixSort.key}
+                          dir={matrixSort.dir}
+                          onToggle={matrixSort.toggle}
+                          width={matrixCols.widths[colId] ?? 132}
+                          onWidth={(n) => matrixCols.setWidth(colId, n)}
+                          onFit={() => fitMatrixCol(colId, label)}
+                          align={matrixAligns.aligns[colId] ?? "right"}
+                          onAlign={(a) => matrixAligns.setAlign(colId, a)}
+                        />
+                      );
+                    })}
+                    <SortHeader
+                      label="Total"
+                      column="total"
+                      sortKey={matrixSort.key}
+                      dir={matrixSort.dir}
+                      onToggle={matrixSort.toggle}
+                      width={matrixCols.widths.total ?? 148}
+                      onWidth={(n) => matrixCols.setWidth("total", n)}
+                      onFit={() => fitMatrixCol("total", "Total")}
+                      align={matrixAligns.aligns.total ?? "right"}
+                      onAlign={(a) => matrixAligns.setAlign("total", a)}
+                    />
+                  </tr>
+                </thead>
+                <tbody>
+                  {matrixVisibleRows.length === 0 ? (
+                    <tr>
+                      <td colSpan={matrixColIds.length} className="px-4 py-8 text-center text-muted-foreground">
+                        No forecast days match this filter ({matrix.days}d horizon).
+                      </td>
+                    </tr>
+                  ) : (
+                    matrixVisibleRows.map((row) => (
+                      <tr key={row.date} className="border-b border-border/60 last:border-0 hover:bg-muted/35">
+                        <td
+                          data-col="date"
+                          data-align={matrixAligns.aligns.date ?? "left"}
+                          className={cn(
+                            "px-4 py-2.5 whitespace-nowrap tabular-nums",
+                            alignClass(matrixAligns.aligns.date ?? "left"),
+                          )}
+                        >
+                          <span className="font-medium">{formatDate(row.date)}</span>
+                          <span className="ml-2 text-xs text-muted-foreground">
+                            {format(parseISO(row.date), "EEE")}
+                          </span>
+                        </td>
+                        {matrix.banks.map((b) => {
+                          const colId = `bank_${b.id}`;
+                          const bal = row.balances[b.id] ?? 0;
+                          const align = matrixAligns.aligns[colId] ?? "right";
+                          return (
+                            <td
+                              key={b.id}
+                              data-col={colId}
+                              data-align={align}
+                              className={cn(
+                                "px-4 py-2.5 whitespace-nowrap tabular-nums",
+                                alignClass(align),
+                                bal < 0 && "bg-destructive/10 text-debit font-medium",
+                              )}
+                            >
+                              <Money amount={bal} currency={settings.currency} />
+                            </td>
+                          );
+                        })}
+                        <td
+                          data-col="total"
+                          data-align={matrixAligns.aligns.total ?? "right"}
+                          className={cn(
+                            "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
+                            alignClass(matrixAligns.aligns.total ?? "right"),
+                            row.total < 0 && "text-debit",
+                          )}
+                        >
+                          <Money amount={row.total} currency={settings.currency} />
+                        </td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t border-border bg-muted/40 text-xs">
+                    <td data-col="date" className="px-4 py-2.5 font-medium text-muted-foreground">
+                      Lowest (min)
+                    </td>
+                    {matrix.banks.map((b) => {
+                      const colId = `bank_${b.id}`;
+                      const align = matrixAligns.aligns[colId] ?? "right";
+                      return (
+                        <td
+                          key={b.id}
+                          data-col={colId}
+                          className={cn(
+                            "px-4 py-2.5 font-medium whitespace-nowrap tabular-nums",
+                            alignClass(align),
+                            b.minBalance < 0 && "text-debit",
+                          )}
+                        >
+                          <Money amount={b.minBalance} currency={settings.currency} />
+                        </td>
+                      );
+                    })}
+                    <td
+                      data-col="total"
+                      className={cn(
+                        "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
+                        alignClass(matrixAligns.aligns.total ?? "right"),
+                      )}
+                    >
+                      <Money amount={matrix.totalMin} currency={settings.currency} />
+                    </td>
+                  </tr>
+                  <tr className="border-t border-border/60 bg-muted/60 text-xs">
+                    <td data-col="date" className="px-4 py-2.5 font-semibold text-foreground">
+                      Day {matrix.days} ending
+                    </td>
+                    {matrix.banks.map((b) => {
+                      const colId = `bank_${b.id}`;
+                      const align = matrixAligns.aligns[colId] ?? "right";
+                      return (
+                        <td
+                          key={b.id}
+                          data-col={colId}
+                          className={cn(
+                            "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
+                            alignClass(align),
+                          )}
+                        >
+                          <Money amount={b.endingBalance} currency={settings.currency} />
+                        </td>
+                      );
+                    })}
+                    <td
+                      data-col="total"
+                      className={cn(
+                        "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
+                        alignClass(matrixAligns.aligns.total ?? "right"),
+                      )}
+                    >
+                      <Money amount={matrix.totalEnding} currency={settings.currency} />
+                    </td>
+                  </tr>
+                </tfoot>
+              </table>
+            </ListCard>
+          )}
+          <p className="text-xs text-muted-foreground">
+            Strict bank-assigned cash path from {formatDate(matrix.asOf)} through {formatDate(matrix.endDate)} — book balances plus dated pending checks, deposits, and transfers per bank.
+          </p>
+        </TabsContent>
+
+        <TabsContent value="path" className="min-w-0">
+      <StatStrip columns={3}>
+        <StatCard
+          label="Book cash"
+          value={<Money amount={totalCash(data)} currency={settings.currency} />}
+        />
+        <StatCard
+          label="Now + open invoices"
+          value={<Money amount={projectedCash(data)} currency={settings.currency} />}
+          hint={`Collect ${formatMoney(openReceivables(data), settings.currency)} · pending checks ${formatMoney(pendingChecksTotal(data), settings.currency)}`}
+        />
+        <StatCard
+          label={`In ${days} days`}
+          value={<Money amount={end?.cash ?? 0} currency={settings.currency} />}
+        />
+      </StatStrip>
       <Card className="mt-3">
         <CardContent className="p-4 sm:p-5">
           <p className="eyebrow">{days}-day path</p>
-          <Sparkline values={points.map((p) => p.cash)} className="mt-2 h-12 w-full" label={`${days}-day cash path`} />
+          <Sparkline
+            values={points.map((p) => p.cash)}
+            dates={points.map((p) => p.date)}
+            currency={settings.currency}
+            className="mt-2 h-12 w-full"
+            label={`${days}-day cash path`}
+          />
         </CardContent>
       </Card>
 
@@ -368,35 +898,52 @@ function ForecastPage() {
               getId={(i) => i.id}
               estimateSize={160}
             >
-              {(item) => (
-                <div className="item-card text-left">
-                  <button
-                    type="button"
-                    className="item-card-title block min-w-0 break-words text-left font-medium hover:underline"
-                    onClick={() => openEdit(item)}
-                  >
-                    {item.name}
-                    {budgetUntagged(item.name) ? <span className="text-muted-foreground"> · Untagged</span> : null}
-                  </button>
-                  <span className="item-card-meta block break-words text-muted-foreground">
-                    {item.kind === "inflow" ? "Inflow" : "Outflow"} · from {item.startMonth}
-                  </span>
-                  <Money
-                    amount={signedAmount(item)}
-                    currency={settings.currency}
-                    signed
-                    className="item-card-amount mt-1 font-medium tabular-nums"
-                  />
-                  <div className="mt-2" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
-                    <RowActions
-                      items={[
-                        { label: "Edit", onSelect: () => openEdit(item) },
-                        { label: "Remove", onSelect: () => setDropId(item.id), danger: true },
-                      ]}
-                    />
+              {(item) => {
+                const openBudgetMenu = (e: React.MouseEvent) => {
+                  openMenu(e, [
+                    { label: "Edit budget item", icon: <Edit className="size-3.5" />, onSelect: () => openEdit(item) },
+                    "separator",
+                    ...copyMoneyEntries(item.amount, settings.currency, "monthly amount"),
+                    { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
+                    "separator",
+                    { label: "Remove item", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDropId(item.id) },
+                  ]);
+                };
+                return (
+                  <div className="item-card text-left" onContextMenu={openBudgetMenu}>
+                    <div className="flex items-start justify-between gap-2">
+                      <button
+                        type="button"
+                        className="item-card-title block min-w-0 flex-1 break-words text-left font-medium hover:underline"
+                        onClick={() => openEdit(item)}
+                      >
+                        {item.name}
+                        {budgetUntagged(item.name) ? <span className="text-muted-foreground"> · Untagged</span> : null}
+                      </button>
+                      <CardMoreButton onMenu={openBudgetMenu} label={`Actions for ${item.name}`} />
+                    </div>
+                    <span className="item-card-meta block break-words text-muted-foreground">
+                      {item.kind === "inflow" ? "Inflow" : "Outflow"} · from {item.startMonth}
+                    </span>
+                    <div className="item-card-footer mt-auto flex items-baseline justify-between gap-3 border-t border-border/50 pt-2">
+                      <Money
+                        amount={signedAmount(item)}
+                        currency={settings.currency}
+                        signed
+                        className="item-card-amount font-semibold tabular-nums"
+                      />
+                      <div onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
+                        <RowActions
+                          items={[
+                            { label: "Edit", onSelect: () => openEdit(item) },
+                            { label: "Remove", onSelect: () => setDropId(item.id), danger: true },
+                          ]}
+                        />
+                      </div>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              }}
             </CardGrid>
           ) : (
             <ListCard
@@ -501,6 +1048,17 @@ function ForecastPage() {
                             title="Double-tap, double-click, or press Enter to edit"
                             onClick={() => pointer.setActiveId(item.id)}
                             onDoubleClick={() => openEdit(item)}
+                            onContextMenu={(e) => {
+                              pointer.setActiveId(item.id);
+                              openMenu(e, [
+                                { label: "Edit budget item", icon: <Edit className="size-3.5" />, onSelect: () => openEdit(item) },
+                                "separator",
+                                ...copyMoneyEntries(item.amount, settings.currency, "monthly amount"),
+                                { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
+                                "separator",
+                                { label: "Remove item", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDropId(item.id) },
+                              ]);
+                            }}
                           >
                             <td
                               className={cn("px-4 py-2", alignClass(budgetAligns.aligns.name ?? "left"))}
@@ -559,6 +1117,8 @@ function ForecastPage() {
           )}
         </CardContent>
       </Card>
+        </TabsContent>
+      </Tabs>
 
       <Dialog open={open} onOpenChange={(on) => (!on ? closeDialog() : undefined)}>
         <DialogContent>
@@ -617,6 +1177,24 @@ function ForecastPage() {
           setDropId(null);
         }}
       />
+      {forecastTab === "matrix" ? (
+        <ListPrint
+          title={`Daily bank balances (${matrix.days} days · ${formatDate(matrix.asOf)} – ${formatDate(matrix.endDate)})`}
+          columns={matrixPrintColumns}
+          rows={matrixPrintRows}
+        />
+      ) : (
+        <ListPrint
+          title={`Cash forecast & monthly budget (${days} days)`}
+          columns={[
+            { key: "name", label: "Name" },
+            { key: "kind", label: "Direction" },
+            { key: "start", label: "Start month" },
+            { key: "amount", label: "Monthly amount", align: "right" },
+          ]}
+          rows={budgetPrintRows}
+        />
+      )}
     </AppShell>
   );
 }

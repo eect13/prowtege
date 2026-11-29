@@ -11,9 +11,8 @@ if ! command -v node >/dev/null 2>&1; then
   exit 1
 fi
 
-echo "Building Finance Manager (web / PWA)..."
+echo "Building Prowtege installers..."
 echo "Leave this window open. First build can take a few minutes."
-echo "This is not a Tauri .exe — Remix from Grok publishes the app."
 echo
 node scripts/deploy.mjs
 echo

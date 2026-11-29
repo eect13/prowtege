@@ -12,11 +12,14 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { Minus, Plus, Printer, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Columns2, FileText, Minus, Plus, Printer, Rows3, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Money } from "@/components/money";
 import { CheckBadge, ReceiptBadge, ReconBadge, StatusLabel } from "@/components/status-badge";
+import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
+import { usePersistStatus } from "@/lib/finance/persist-status";
 import { formatDate, todayIso } from "@/lib/finance/format";
 import { KIND_LABEL, type BalancedCashLine, type CashLine } from "@/lib/finance/register";
 import { REGISTER_COL_CLASS, REGISTER_COLS, type RegisterColId, type RegisterCols } from "@/lib/finance/types";
@@ -34,15 +37,17 @@ export type PrintPaper =
   | "a5"
   | "b4"
   | "b5";
-export type PrintScale = "fit" | number;
+export type PrintScale = "fit" | "fit-page" | number;
 export type PrintViewZoom = "fit" | number;
+export type PrintViewMode = "continuous" | "single" | "grid";
 export type PageRange = { from: number; to: number };
 
-const ORIENT_KEY = "finance-manager-print-orient";
-const PAPER_KEY = "finance-manager-print-paper";
-const SCALE_KEY = "finance-manager-print-scale";
-const SCALE_LAST_KEY = "finance-manager-print-scale-last";
-const VIEW_ZOOM_KEY = "finance-manager-print-view-zoom";
+const ORIENT_KEY = "prowtege-print-orient";
+const PAPER_KEY = "prowtege-print-paper";
+const SCALE_KEY = "prowtege-print-scale";
+const SCALE_LAST_KEY = "prowtege-print-scale-last";
+const VIEW_ZOOM_KEY = "prowtege-print-view-zoom";
+const VIEW_MODE_KEY = "prowtege-print-view-mode";
 const ZOOM_STEPS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const TYPE_MIN = 40;
 const TYPE_MAX = 150;
@@ -71,6 +76,7 @@ export type PrintLayout = {
   paper: PrintPaper;
   scale: PrintScale;
   viewZoom: PrintViewZoom;
+  viewMode: PrintViewMode;
 };
 
 function isPrintPaper(v: string | null): v is PrintPaper {
@@ -78,20 +84,12 @@ function isPrintPaper(v: string | null): v is PrintPaper {
 }
 
 function readOrient(): PrintOrient {
-  try {
-    return localStorage.getItem(ORIENT_KEY) === "landscape" ? "landscape" : "portrait";
-  } catch {
-    return "portrait";
-  }
+  return readStoragePref(ORIENT_KEY) === "landscape" ? "landscape" : "portrait";
 }
 
 function readPaper(): PrintPaper {
-  try {
-    const v = localStorage.getItem(PAPER_KEY);
-    if (isPrintPaper(v)) return v;
-  } catch {
-    /* ignore */
-  }
+  const v = readStoragePref(PAPER_KEY);
+  if (isPrintPaper(v)) return v;
   return "letter";
 }
 
@@ -119,34 +117,40 @@ function parseTypeInput(raw: string): number | null {
 
 
 function readScale(): PrintScale {
-  try {
-    const v = localStorage.getItem(SCALE_KEY);
-    if (v === "fit" || v === null) return "fit";
-    const n = Number(v);
-    if (Number.isFinite(n)) return clampType(n);
-  } catch {
-    /* ignore */
-  }
+  const v = readStoragePref(SCALE_KEY);
+  if (v === "fit" || v === null) return "fit";
+  if (v === "fit-page") return "fit-page";
+  const n = Number(v);
+  if (Number.isFinite(n)) return clampType(n);
   return "fit";
 }
 
 function readViewZoom(): PrintViewZoom {
-  try {
-    const v = localStorage.getItem(VIEW_ZOOM_KEY);
-    if (v === "fit" || v === null) return "fit";
-    const n = Number(v);
-    if (Number.isFinite(n) && n >= 0.25 && n <= 3) return n;
-  } catch {
-    /* ignore */
-  }
+  const v = readStoragePref(VIEW_ZOOM_KEY);
+  if (v === "fit" || v === null) return "fit";
+  const n = Number(v);
+  if (Number.isFinite(n) && n >= 0.25 && n <= 3) return n;
   return "fit";
 }
 
+function readViewMode(): PrintViewMode {
+  const v = readStoragePref(VIEW_MODE_KEY);
+  if (v === "single" || v === "grid" || v === "continuous") return v;
+  return "continuous";
+}
+
 function readLayout(): PrintLayout {
-  return { orient: readOrient(), paper: readPaper(), scale: readScale(), viewZoom: readViewZoom() };
+  return {
+    orient: readOrient(),
+    paper: readPaper(),
+    scale: readScale(),
+    viewZoom: readViewZoom(),
+    viewMode: readViewMode(),
+  };
 }
 
 let rangeState: PageRange = { ...RANGE_ALL };
+let activeSinglePage = 1;
 
 
 export function pageBox(orient: PrintOrient, paper: PrintPaper) {
@@ -171,7 +175,7 @@ function pageHeightPx(orient: PrintOrient, paper: PrintPaper) {
   return box.unit === "mm" ? (box.h / 25.4) * 96 : box.h * 96;
 }
 
-function printableHeightPx(orient: PrintOrient, paper: PrintPaper) {
+export function printableHeightPx(orient: PrintOrient, paper: PrintPaper) {
   return Math.max(48, pageHeightPx(orient, paper) - (MARGIN.top + MARGIN.bottom) * 96);
 }
 
@@ -221,10 +225,10 @@ function pageSizeCss(orient: PrintOrient, paper: PrintPaper): string {
   return `${box.w}${box.unit} ${box.h}${box.unit}`;
 }
 
-function applyPageSize(layout: PrintLayout = readLayout()) {
+function applyPageSize(layout: Pick<PrintLayout, "orient" | "paper" | "scale"> = readLayout()) {
   if (typeof document === "undefined") return;
   const box = pageBox(layout.orient, layout.paper);
-  const type = layout.scale === "fit" ? 1 : layout.scale / 100;
+  const type = typeof layout.scale === "number" ? layout.scale / 100 : 1;
   document.body.dataset.printOrient = layout.orient;
   document.body.dataset.printPaper = layout.paper;
   document.body.dataset.printScale = String(layout.scale);
@@ -266,10 +270,18 @@ function applyPageSize(layout: PrintLayout = readLayout()) {
 }
 
 const previewSubs = new Set<() => void>();
-const DEFAULT_LAYOUT: PrintLayout = { orient: "portrait", paper: "letter", scale: "fit", viewZoom: "fit" };
+const DEFAULT_LAYOUT: PrintLayout = {
+  orient: "portrait",
+  paper: "letter",
+  scale: "fit",
+  viewZoom: "fit",
+  viewMode: "continuous",
+};
 let layoutSnapshot: PrintLayout = DEFAULT_LAYOUT;
 let lastFitScale = 1;
 let printingSnap = false;
+let previewOpenSnap = false;
+let lastKnownPageCount = 1;
 
 function notifyPreview() {
   previewSubs.forEach((fn) => fn());
@@ -281,8 +293,19 @@ function setPrinting(on: boolean) {
   notifyPreview();
 }
 
+function setPreviewOpen(on: boolean) {
+  if (previewOpenSnap === on) return;
+  previewOpenSnap = on;
+  notifyPreview();
+}
+
 function usePrinting() {
   return useSyncExternalStore(subscribePreview, () => printingSnap, () => false);
+}
+
+/** Reactive flag: true while the Print Preview overlay or native print mode is active. */
+export function usePrintPreviewOpen(): boolean {
+  return useSyncExternalStore(subscribePreview, () => previewOpenSnap || printingSnap, () => false);
 }
 
 function snapshotLayout(): PrintLayout {
@@ -292,7 +315,8 @@ function snapshotLayout(): PrintLayout {
     prev.orient === next.orient &&
     prev.paper === next.paper &&
     prev.scale === next.scale &&
-    prev.viewZoom === next.viewZoom
+    prev.viewZoom === next.viewZoom &&
+    prev.viewMode === next.viewMode
   ) {
     return prev;
   }
@@ -328,18 +352,17 @@ function usePrintRange(): [PageRange, (range: PageRange) => void] {
 }
 
 function persistLayout(next: Partial<PrintLayout>) {
-  try {
-    if (next.orient) localStorage.setItem(ORIENT_KEY, next.orient);
-    if (next.paper) localStorage.setItem(PAPER_KEY, next.paper);
-    if (next.scale !== undefined) {
-      localStorage.setItem(SCALE_KEY, String(next.scale));
-      if (typeof next.scale === "number") localStorage.setItem(SCALE_LAST_KEY, String(next.scale));
-    }
-    if (next.viewZoom !== undefined) {
-      localStorage.setItem(VIEW_ZOOM_KEY, String(next.viewZoom));
-    }
-  } catch {
-    /* ignore */
+  if (next.orient) writeStoragePref(ORIENT_KEY, next.orient);
+  if (next.paper) writeStoragePref(PAPER_KEY, next.paper);
+  if (next.scale !== undefined) {
+    writeStoragePref(SCALE_KEY, String(next.scale));
+    if (typeof next.scale === "number") writeStoragePref(SCALE_LAST_KEY, String(next.scale));
+  }
+  if (next.viewZoom !== undefined) {
+    writeStoragePref(VIEW_ZOOM_KEY, String(next.viewZoom));
+  }
+  if (next.viewMode !== undefined) {
+    writeStoragePref(VIEW_MODE_KEY, next.viewMode);
   }
   applyPageSize(snapshotLayout());
   notifyPreview();
@@ -359,6 +382,21 @@ export function setPrintScale(scale: PrintScale) {
 
 export function setPrintViewZoom(viewZoom: PrintViewZoom) {
   persistLayout({ viewZoom });
+}
+
+export function setPrintViewMode(viewMode: PrintViewMode) {
+  persistLayout({ viewMode });
+}
+
+export function setActiveSinglePage(page: number) {
+  const clamped = Math.max(1, Math.min(lastKnownPageCount, Math.trunc(page) || 1));
+  if (activeSinglePage === clamped) return;
+  activeSinglePage = clamped;
+  notifyPreview();
+}
+
+export function useActiveSinglePage(): number {
+  return useSyncExternalStore(subscribePreview, () => activeSinglePage, () => 1);
 }
 
 export function getPrintOrient(): PrintOrient {
@@ -381,6 +419,7 @@ function PrintStatus({ line }: { line: CashLine }) {
 export function closePrintPreview() {
   document.body.classList.remove("print-preview", "printing");
   setPrinting(false);
+  setPreviewOpen(false);
   notifyPreview();
 }
 
@@ -409,10 +448,20 @@ export function nativePrint() {
 
 /** Opens the on-screen sheet. System print is a second click — window.print is blocked in this preview. */
 export function requestPrint() {
+  const status = usePersistStatus.getState();
+  status.beginBusy("Preparing print preview…", 35);
   rangeState = { ...RANGE_ALL };
+  activeSinglePage = 1;
   applyPageSize();
+  setPreviewOpen(true);
   document.body.classList.add("print-preview");
   notifyPreview();
+  requestAnimationFrame(() => {
+    status.setBusyProgress(80, "Paginating sheets…");
+    requestAnimationFrame(() => {
+      status.endBusy();
+    });
+  });
 }
 
 function ToolGroup({ label, children }: { label: string; children: ReactNode }) {
@@ -480,6 +529,7 @@ function currentVisiblePage(total: number): number {
 export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number; pageCount: number }) {
   const layout = usePrintLayout();
   const [range, setRange] = usePrintRange();
+  const singlePage = useActiveSinglePage();
   const box = pageBox(layout.orient, layout.paper);
   const suggest = suggestedType(layout.orient, layout.paper);
   const sizeLabel = `${box.w}${box.unit === "in" ? '"' : "mm"} × ${box.h}${box.unit === "in" ? '"' : "mm"}`;
@@ -490,6 +540,7 @@ export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number;
   const current = layout.viewZoom === "fit" ? (viewPercent ?? 100) / 100 : layout.viewZoom;
   const shown = shownRange(range, pageCount);
   const isAll = isSentinelAll(range) || (shown.from === 1 && shown.to === pageCount);
+  const clampedSingle = Math.max(shown.from, Math.min(shown.to, singlePage));
   const [fromDraft, setFromDraft] = useState(String(shown.from));
   const [toDraft, setToDraft] = useState(String(shown.to));
   const [fromError, setFromError] = useState(false);
@@ -557,11 +608,16 @@ export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number;
           <span className="print-status-full">
             {box.paperLabel} {box.orientLabel.toLowerCase()} · {sizeLabel} · {pageCount}{" "}
             {pageCount === 1 ? "page" : "pages"}
-            {layout.scale === "fit" ? " · fit columns" : ` · type ${layout.scale}%`}
+            {layout.scale === "fit"
+              ? " · fit columns"
+              : layout.scale === "fit-page"
+                ? " · fit 1 page"
+                : ` · type ${layout.scale}%`}
             <span className="print-stage-hint"> · camera zoom does not print</span>
           </span>
           <span className="print-status-short">
-            {box.paperLabel} · {pageCount}p{layout.scale === "fit" ? " · fit" : ` · ${layout.scale}%`}
+            {box.paperLabel} · {pageCount}p
+            {layout.scale === "fit" ? " · fit" : layout.scale === "fit-page" ? " · 1p" : ` · ${layout.scale}%`}
           </span>
         </p>
         <div className="print-stage-actions">
@@ -704,24 +760,35 @@ export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number;
         <span className="print-page-total">of {pageCount}</span>
       </ToolGroup>
       <ToolGroup label="On paper">
-        <Button size="sm" variant={layout.scale === "fit" ? "default" : "outline"} aria-pressed={layout.scale === "fit"} onClick={() => { setTypeDraft(""); setPrintScale("fit"); }} title="Full size type from View — squeeze columns onto the page">
-          <span className="print-label-full">Fit type</span>
-          <span className="print-label-short">Fit</span>
-        </Button>
-        <Button size="sm" className="print-type-preset" variant={layout.scale === 100 ? "default" : "outline"} aria-pressed={layout.scale === 100} onClick={() => setPrintScale(100)} title="Print at View type size — packs as many lines as that size allows">
-          100%
-        </Button>
-        <Button
-          size="sm"
-          className="print-type-preset"
-          variant={layout.scale === suggest ? "default" : "outline"}
-          aria-pressed={layout.scale === suggest}
-          title={`Smaller type (${suggest}%) packs more register lines on ${box.paperLabel} ${box.orientLabel.toLowerCase()}`}
-          aria-label={`Suggested type ${suggest} percent`}
-          onClick={() => setPrintScale(suggest)}
-        >
-          {suggest}%
-        </Button>
+        <Tip label="Full size type from View — squeeze columns onto the page">
+          <Button size="sm" variant={layout.scale === "fit" ? "default" : "outline"} aria-pressed={layout.scale === "fit"} onClick={() => { setTypeDraft(""); setPrintScale("fit"); }}>
+            <span className="print-label-full">Fit type</span>
+            <span className="print-label-short">Fit</span>
+          </Button>
+        </Tip>
+        <Tip label="Scale the report to fit onto one single page">
+          <Button size="sm" variant={layout.scale === "fit-page" ? "default" : "outline"} aria-pressed={layout.scale === "fit-page"} onClick={() => { setTypeDraft(""); setPrintScale("fit-page"); }}>
+            <span className="print-label-full">Fit 1 page</span>
+            <span className="print-label-short">1p</span>
+          </Button>
+        </Tip>
+        <Tip label="Print at View type size — packs as many lines as that size allows">
+          <Button size="sm" className="print-type-preset" variant={layout.scale === 100 ? "default" : "outline"} aria-pressed={layout.scale === 100} onClick={() => setPrintScale(100)}>
+            100%
+          </Button>
+        </Tip>
+        <Tip label={`Smaller type (${suggest}%) packs more register lines on ${box.paperLabel} ${box.orientLabel.toLowerCase()}`}>
+          <Button
+            size="sm"
+            className="print-type-preset"
+            variant={layout.scale === suggest ? "default" : "outline"}
+            aria-pressed={layout.scale === suggest}
+            aria-label={`Suggested type ${suggest} percent`}
+            onClick={() => setPrintScale(suggest)}
+          >
+            {suggest}%
+          </Button>
+        </Tip>
         <input
           className="print-page-input print-type-input"
           type="text"
@@ -755,11 +822,73 @@ export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number;
         />
         <span className="print-page-total">%</span>
       </ToolGroup>
+      <ToolGroup label="Preview mode">
+        <Tip label="Single page — flip page by page (← / →)">
+          <Button
+            size="sm"
+            variant={layout.viewMode === "single" ? "default" : "outline"}
+            aria-pressed={layout.viewMode === "single"}
+            onClick={() => setPrintViewMode("single")}
+          >
+            <FileText className="size-3.5" />
+            <span className="print-label-full">Single</span>
+          </Button>
+        </Tip>
+        <Tip label="Continuous vertical scroll">
+          <Button
+            size="sm"
+            variant={layout.viewMode === "continuous" ? "default" : "outline"}
+            aria-pressed={layout.viewMode === "continuous"}
+            onClick={() => setPrintViewMode("continuous")}
+          >
+            <Rows3 className="size-3.5" />
+            <span className="print-label-full">Scroll</span>
+          </Button>
+        </Tip>
+        <Tip label="Multi-page 2-up spread grid">
+          <Button
+            size="sm"
+            variant={layout.viewMode === "grid" ? "default" : "outline"}
+            aria-pressed={layout.viewMode === "grid"}
+            onClick={() => setPrintViewMode("grid")}
+          >
+            <Columns2 className="size-3.5" />
+            <span className="print-label-full">2-up</span>
+          </Button>
+        </Tip>
+        {layout.viewMode === "single" && pageCount > 1 ? (
+          <>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label="Previous page"
+              disabled={clampedSingle <= shown.from}
+              onClick={() => setActiveSinglePage(Math.max(shown.from, clampedSingle - 1))}
+            >
+              <ChevronLeft className="size-3.5" />
+            </Button>
+            <span className="print-page-total tabular-nums">
+              {clampedSingle}/{shown.to}
+            </span>
+            <Button
+              size="sm"
+              variant="outline"
+              aria-label="Next page"
+              disabled={clampedSingle >= shown.to}
+              onClick={() => setActiveSinglePage(Math.min(shown.to, clampedSingle + 1))}
+            >
+              <ChevronRight className="size-3.5" />
+            </Button>
+          </>
+        ) : null}
+      </ToolGroup>
       <ToolGroup label="Preview zoom">
-        <Button size="sm" variant={layout.viewZoom === "fit" ? "default" : "outline"} aria-pressed={layout.viewZoom === "fit"} onClick={() => setPrintViewZoom("fit")} title="Fit one whole page in the window — camera only, not printed">
-          <span className="print-label-full">Fit view</span>
-          <span className="print-label-short">View</span>
-        </Button>
+        <Tip label="Fit one whole page in the window — camera only, not printed">
+          <Button size="sm" variant={layout.viewZoom === "fit" ? "default" : "outline"} aria-pressed={layout.viewZoom === "fit"} onClick={() => setPrintViewZoom("fit")}>
+            <span className="print-label-full">Fit view</span>
+            <span className="print-label-short">View</span>
+          </Button>
+        </Tip>
         <Button size="sm" variant="outline" aria-label="Zoom out" disabled={current <= ZOOM_STEPS[0]} onClick={() => bumpViewZoom(current, -1)}>
           <Minus />
         </Button>
@@ -784,6 +913,47 @@ export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number;
 
 const PREVIEW_PAD = 1;
 
+type PageSlice = { top: number; height: number };
+
+/**
+ * Computes clean vertical slices that snap page breaks UP to the top of any
+ * table row (`tr`) or heading (`h2`, `h3`, `.print-letterhead`) that straddles a boundary.
+ * Eliminates sliced-in-half text rows across multi-page previews and prints.
+ */
+function computeSnappedSlices(root: HTMLElement, innerH: number): PageSlice[] {
+  const totalH = Math.max(1, root.scrollHeight);
+  if (totalH <= innerH + 2) return [{ top: 0, height: totalH }];
+
+  const rootTop = root.getBoundingClientRect().top;
+  const atomic = Array.from(root.querySelectorAll<HTMLElement>("tr, h2, h3, .print-letterhead"))
+    .map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top - rootTop, bottom: r.bottom - rootTop, height: r.height };
+    })
+    .filter((b) => b.height > 0 && b.height < innerH * 0.85)
+    .sort((a, b) => a.top - b.top);
+
+  const slices: PageSlice[] = [];
+  let cursor = 0;
+  let guard = 0;
+  while (cursor < totalH - 2 && guard++ < 500) {
+    let end = Math.min(totalH, cursor + innerH);
+    if (end < totalH - 2) {
+      // If any atomic row/heading straddles `end`, snap `end` cleanly above it.
+      for (const box of atomic) {
+        if (box.top > cursor + 24 && box.top < end && box.bottom > end + 0.5) {
+          end = Math.floor(box.top);
+          break;
+        }
+      }
+    }
+    const height = Math.max(24, end - cursor);
+    slices.push({ top: cursor, height });
+    cursor += height;
+  }
+  return slices.length > 0 ? slices : [{ top: 0, height: totalH }];
+}
+
 function PagedSheets({
   children,
   startPage,
@@ -798,8 +968,10 @@ function PagedSheets({
   const layout = usePrintLayout();
   const printing = usePrinting();
   const [range] = usePrintRange();
+  const singlePage = useActiveSinglePage();
   const measureRef = useRef<HTMLDivElement>(null);
-  const [count, setCount] = useState(1);
+  const [slices, setSlices] = useState<PageSlice[]>([{ top: 0, height: 1000 }]);
+  const [fitPageScale, setFitPageScale] = useState(1);
   const [liveFrom, setLiveFrom] = useState(1);
   const [liveTo, setLiveTo] = useState(1 + PREVIEW_PAD);
   const innerH = printableHeightPx(layout.orient, layout.paper);
@@ -814,9 +986,22 @@ function PagedSheets({
     let raf = 0;
     function measure() {
       const h = Math.max(1, root.scrollHeight);
-      const n = Math.max(1, Math.ceil(h / innerH - 0.02));
-      setCount((c) => (c === n ? c : n));
-      onCountRef.current(n);
+      if (layout.scale === "fit-page") {
+        const s = h > innerH ? Math.max(0.35, Math.min(1, (innerH - 4) / h)) : 1;
+        setFitPageScale((prev) => (Math.abs(prev - s) < 0.005 ? prev : s));
+        setSlices([{ top: 0, height: h }]);
+        onCountRef.current(1);
+        return;
+      }
+      setFitPageScale(1);
+      const next = computeSnappedSlices(root, innerH);
+      setSlices((prev) =>
+        prev.length === next.length &&
+        prev.every((s, idx) => Math.abs(s.top - next[idx].top) < 1 && Math.abs(s.height - next[idx].height) < 1)
+          ? prev
+          : next,
+      );
+      onCountRef.current(next.length);
     }
     measure();
     const ro = new ResizeObserver(() => {
@@ -832,6 +1017,8 @@ function PagedSheets({
       ro.disconnect();
     };
   }, [innerH, layout.scale, layout.orient, layout.paper]);
+
+  const count = slices.length;
 
   useEffect(() => {
     if (printing) return;
@@ -860,17 +1047,23 @@ function PagedSheets({
     sync();
     desk.addEventListener("scroll", sync, { passive: true });
     return () => desk.removeEventListener("scroll", sync);
-  }, [printing, count, startPage, layout.orient, layout.paper]);
+  }, [printing, count, startPage, layout.orient, layout.paper, layout.viewMode]);
 
   const child: ReactElement = isValidElement(children) ? children : <article className="print-sheet">{children}</article>;
-  const pages: Array<{ page: number; live: boolean }> = [];
+  const clampedSingle = Math.max(shown.from, Math.min(shown.to, singlePage));
+  const pages: Array<{ page: number; live: boolean; slice: PageSlice; hiddenInSingle: boolean }> = [];
   let lastKeep = startPage - 1;
   for (let i = 0; i < count; i++) {
     const page = startPage + i;
     if (page < shown.from || page > shown.to) continue;
     lastKeep = page;
-    const live = printing || (page >= liveFrom - PREVIEW_PAD && page <= liveTo + PREVIEW_PAD);
-    pages.push({ page, live });
+    const hiddenInSingle = !printing && layout.viewMode === "single" && page !== clampedSingle;
+    const live =
+      printing ||
+      (layout.viewMode === "single"
+        ? page === clampedSingle
+        : page >= liveFrom - PREVIEW_PAD && page <= liveTo + PREVIEW_PAD);
+    pages.push({ page, live, slice: slices[i] ?? { top: 0, height: innerH }, hiddenInSingle });
   }
 
   return (
@@ -881,8 +1074,8 @@ function PagedSheets({
         </div>,
         document.body,
       )}
-      {pages.map(({ page, live }) => {
-        const i = page - startPage;
+      {pages.map(({ page, live, slice, hiddenInSingle }) => {
+        if (hiddenInSingle) return null;
         if (!live) {
           return (
             <article
@@ -894,6 +1087,8 @@ function PagedSheets({
             />
           );
         }
+        const scaledSingle = layout.scale === "fit-page" && fitPageScale < 0.995;
+        const singleFullPage = count === 1 && !scaledSingle;
         return (
           <article
             key={page}
@@ -901,10 +1096,30 @@ function PagedSheets({
             data-page={page}
             data-print-keep="1"
             data-last={page === lastKeep ? "1" : "0"}
-            style={{ ["--print-shift" as string]: `calc(${-i} * (var(--print-page-h) - 0.5in - 0.65in))` }}
+            style={{
+              ["--print-shift" as string]: `${-slice.top}px`,
+              ["--print-clip-h" as string]:
+                scaledSingle || singleFullPage
+                  ? "calc(100% - var(--print-margin-t, 0.5in) - var(--print-margin-b, 0.65in))"
+                  : `${Math.min(innerH, slice.height)}px`,
+            }}
           >
-            <div className="print-page-window">
-              <div className="print-page-shift">{cloneElement(child)}</div>
+            <div className={scaledSingle ? "print-page-window print-page-window-fit" : "print-page-window print-page-window-clip"}>
+              <div
+                className="print-page-shift"
+                style={
+                  scaledSingle
+                    ? {
+                        top: 0,
+                        transform: `scale(${fitPageScale})`,
+                        transformOrigin: "top left",
+                        width: `${100 / fitPageScale}%`,
+                      }
+                    : undefined
+                }
+              >
+                {cloneElement(child)}
+              </div>
             </div>
             <span className="print-printable no-print" aria-hidden="true" />
             <span className="print-page-num">
@@ -936,9 +1151,17 @@ export function PrintFrame({ children }: { children: ReactNode }) {
     running += counts[String(i)] ?? 1;
   }
   const pageCount = Math.max(1, running - 1);
+  lastKnownPageCount = pageCount;
 
   useEffect(() => {
-    applyPageSize(layout);
+    if (activeSinglePage > pageCount) {
+      activeSinglePage = pageCount;
+      notifyPreview();
+    }
+  }, [pageCount]);
+
+  useEffect(() => {
+    applyPageSize({ orient: layout.orient, paper: layout.paper, scale: layout.scale });
     function beforePrint() {
       setPrinting(true);
       document.body.classList.add("printing");
@@ -968,7 +1191,8 @@ export function PrintFrame({ children }: { children: ReactNode }) {
       const pad = desk.clientWidth < 480 ? 16 : 40;
       const w = Math.max(120, desk.clientWidth - pad);
       const h = Math.max(120, desk.clientHeight - pad);
-      const pageW = pageWidthPx(layout.orient, layout.paper);
+      const twoUp = layout.viewMode === "grid" && desk.clientWidth >= 720 && pageCount > 1;
+      const pageW = pageWidthPx(layout.orient, layout.paper) * (twoUp ? 2 : 1) + (twoUp ? 24 : 0);
       const pageH = pageHeightPx(layout.orient, layout.paper);
       const next = Math.max(0.2, Math.min(w / pageW, h / pageH));
       fitRef.current = next;
@@ -979,7 +1203,7 @@ export function PrintFrame({ children }: { children: ReactNode }) {
     const ro = new ResizeObserver(measure);
     ro.observe(desk);
     return () => ro.disconnect();
-  }, [layout.orient, layout.paper]);
+  }, [layout.orient, layout.paper, layout.viewMode, pageCount]);
 
   useEffect(() => {
     const desk = deskRef.current;
@@ -1005,13 +1229,17 @@ export function PrintFrame({ children }: { children: ReactNode }) {
   }, [pageCount]);
 
   const zoom = layout.viewZoom === "fit" ? fitScale : layout.viewZoom;
-  const type = layout.scale === "fit" ? 1 : layout.scale / 100;
+  const type = typeof layout.scale === "number" ? layout.scale / 100 : 1;
 
   return (
     <div className="print-root" style={{ ["--print-type" as string]: String(type) }}>
       <PrintToolbar viewPercent={zoom * 100} pageCount={pageCount} />
       <div className="print-desk" ref={deskRef}>
-        <div className="print-paper-stack" style={{ ["--print-preview-zoom" as string]: String(zoom) }}>
+        <div
+          className="print-paper-stack"
+          data-view-mode={layout.viewMode}
+          style={{ ["--print-preview-zoom" as string]: String(zoom) }}
+        >
           {childList.map((child, i) => (
             <PagedSheets
               key={i}
@@ -1035,6 +1263,18 @@ export function PrintStage() {
       if (e.key === "Escape") {
         closePrintPreview();
         return;
+      }
+      if (readLayout().viewMode === "single") {
+        if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          e.preventDefault();
+          setActiveSinglePage(activeSinglePage - 1);
+          return;
+        }
+        if (e.key === "ArrowRight" || e.key === "PageDown") {
+          e.preventDefault();
+          setActiveSinglePage(activeSinglePage + 1);
+          return;
+        }
       }
       if (e.key === "0" && (e.ctrlKey || e.metaKey)) {
         e.preventDefault();
@@ -1085,13 +1325,14 @@ export function RegisterPrint({
   cols: RegisterCols;
 }) {
   const layout = usePrintLayout();
+  const previewOpen = usePrintPreviewOpen();
   const [mounted, setMounted] = useState(false);
   const [chunks, setChunks] = useState<BalancedCashLine[][] | null>(null);
   const measureRef = useRef<HTMLDivElement>(null);
   const grandOut = lines.filter((l) => l.kind !== "opening").reduce((s, l) => s + l.payment, 0);
   const grandIn = lines.filter((l) => l.kind !== "opening").reduce((s, l) => s + l.deposit, 0);
   const grandLast = lines.at(-1)?.balance ?? 0;
-  const type = layout.scale === "fit" ? 1 : layout.scale / 100;
+  const type = typeof layout.scale === "number" ? layout.scale / 100 : 1;
   const typePx = Math.max(8, fontSize);
 
   useEffect(() => {
@@ -1110,7 +1351,11 @@ export function RegisterPrint({
   }, [typePx]);
 
   useLayoutEffect(() => {
-    if (!mounted) return;
+    if (!mounted || !previewOpen) return;
+    if (layout.scale === "fit-page") {
+      setChunks([lines]);
+      return;
+    }
     const root = measureRef.current;
     if (!root) return;
     const innerH = printableHeightPx(layout.orient, layout.paper);
@@ -1119,15 +1364,15 @@ export function RegisterPrint({
     const foot = root.querySelector("tfoot") as HTMLElement | null;
     const rows = Array.from(root.querySelectorAll("tbody tr")) as HTMLElement[];
     const heights = rows.map((r) => r.getBoundingClientRect().height).filter((h) => h > 0);
-    const rowH = Math.max(
-      4,
-      heights.length ? (layout.scale === "fit" ? Math.max(...heights) : Math.min(...heights)) : 18,
-    );
+    // Use 90th-percentile / max sampled row height so wrapped memo lines never overflow page bottom.
+    const sortedH = [...heights].sort((a, b) => a - b);
+    const p90 = sortedH[Math.min(sortedH.length - 1, Math.floor(sortedH.length * 0.9))] ?? 18;
+    const rowH = Math.max(8, heights.length ? p90 : 18);
     const chrome =
-      (head?.getBoundingClientRect().height ?? 40) +
-      (thead?.getBoundingClientRect().height ?? 22) +
-      (foot?.getBoundingClientRect().height ?? 22) +
-      8;
+      (head?.getBoundingClientRect().height ?? 44) +
+      (thead?.getBoundingClientRect().height ?? 24) +
+      (foot?.getBoundingClientRect().height ?? 24) +
+      14;
     const usable = Math.max(rowH, innerH - chrome);
     const per = Math.max(1, Math.floor(usable / rowH));
     const next: BalancedCashLine[][] = [];
@@ -1145,9 +1390,9 @@ export function RegisterPrint({
       }
       return next;
     });
-  }, [mounted, lines, layout.orient, layout.paper, layout.scale, cols, typePx]);
+  }, [mounted, previewOpen, lines, layout.orient, layout.paper, layout.scale, cols, typePx]);
 
-  if (!mounted) return null;
+  if (!mounted || !previewOpen) return null;
 
   const pageProps = {
     companyName,
@@ -1163,7 +1408,13 @@ export function RegisterPrint({
     cols,
     fontSize: typePx,
   };
-  const sample = lines.slice(0, Math.min(8, lines.length));
+  // Sample first 6 rows + up to 6 rows with the longest party/memo text so wrapped rows are measured accurately.
+  const longest = [...lines]
+    .sort((a, b) => (b.party.length + b.memo.length) - (a.party.length + a.memo.length))
+    .slice(0, 6);
+  const sampleMap = new Map<string, BalancedCashLine>();
+  for (const r of [...lines.slice(0, 6), ...longest]) sampleMap.set(r.id, r);
+  const sample = [...sampleMap.values()];
 
   return (
     <>

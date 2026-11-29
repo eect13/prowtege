@@ -1,6 +1,7 @@
 import { differenceInCalendarDays, parseISO } from "date-fns";
-import { billBalance, invoiceBalance } from "./ledger";
 import { todayIso } from "./format";
+import { getFinanceIndex } from "./index-cache";
+import { billBalance, invoiceBalance } from "./ledger";
 import type { FinanceData } from "./types";
 
 export type AgeBucket = "current" | "d1_30" | "d31_60" | "d61_90" | "d90";
@@ -35,13 +36,14 @@ export interface AgingRow {
 }
 
 export function arAging(data: FinanceData, asOf = todayIso()): AgingRow[] {
+  const idx = getFinanceIndex(data);
   const rows: AgingRow[] = [];
   for (const inv of data.invoices) {
     if (inv.status === "void") continue;
     if (inv.date > asOf) continue;
     const amount = invoiceBalance(data, inv.id, asOf);
     if (amount <= 0) continue;
-    const customer = data.customers.find((c) => c.id === inv.customerId);
+    const customer = idx.customersById.get(inv.customerId);
     rows.push({
       id: inv.id,
       party: customer?.name ?? "Customer",
@@ -56,13 +58,14 @@ export function arAging(data: FinanceData, asOf = todayIso()): AgingRow[] {
 }
 
 export function apAging(data: FinanceData, asOf = todayIso()): AgingRow[] {
+  const idx = getFinanceIndex(data);
   const rows: AgingRow[] = [];
   for (const bill of data.bills) {
     if (bill.status === "void") continue;
     if (bill.date > asOf) continue;
     const amount = billBalance(bill, asOf);
     if (amount <= 0) continue;
-    const vendor = data.vendors.find((v) => v.id === bill.vendorId);
+    const vendor = idx.vendorsById.get(bill.vendorId);
     rows.push({
       id: bill.id,
       party: vendor?.name ?? "Vendor",

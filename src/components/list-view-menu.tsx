@@ -2,11 +2,14 @@ import { type ReactNode, useState } from "react";
 import { SlidersHorizontal } from "lucide-react";
 import { PhoneLayoutToggle } from "@/components/phone-layout-toggle";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import type { ListView } from "@/components/view-toggle";
+import { useListAlignMode, useStickyHeader } from "@/lib/list-prefs";
 import { isNarrowUi } from "@/lib/phone-layout";
-import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
+import { useFinanceStore } from "@/lib/finance/store";
+import { cn } from "@/lib/utils";
 
 export function ListViewMenu({
   layout,
@@ -25,9 +28,10 @@ export function ListViewMenu({
 }) {
   const phone = isNarrowUi();
   const [open, setOpen] = useState(false);
-  const data = useFinanceData();
+  const [alignMode, setAlignMode] = useListAlignMode();
+  const [stickyHeader, setStickyHeader] = useStickyHeader();
+  const fontSize = useFinanceStore((s) => s.companies[s.activeCompanyId]?.settings.registerFontSize ?? 12);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
-  const fontSize = data.settings.registerFontSize ?? 12;
 
   const body = (
     <>
@@ -43,11 +47,55 @@ export function ListViewMenu({
           <PhoneLayoutToggle value={layout} onChange={onLayout} />
         </div>
       ) : null}
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <span className="text-sm font-medium">Alignment</span>
+          <p className="text-[0.7rem] text-muted-foreground">Smart Gestalt or all centered</p>
+        </div>
+        <div className="inline-flex shrink-0 rounded-xl bg-muted p-0.5" role="group" aria-label="Column alignment mode">
+          {(["smart", "center"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              aria-pressed={alignMode === mode}
+              onClick={() => setAlignMode(mode)}
+              className={cn(
+                "rounded-lg px-2.5 py-1.5 text-xs font-medium capitalize transition-colors",
+                alignMode === mode ? "bg-card text-foreground elevation" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {mode === "smart" ? "Smart" : "Center"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="mb-3 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <span className="text-sm font-medium">Sticky headers</span>
+          <p className="text-[0.7rem] text-muted-foreground">Pin toolbar & headers on scroll</p>
+        </div>
+        <div className="inline-flex shrink-0 rounded-xl bg-muted p-0.5" role="group" aria-label="Sticky headers">
+          {[true, false].map((val) => (
+            <button
+              key={String(val)}
+              type="button"
+              aria-pressed={stickyHeader === val}
+              onClick={() => setStickyHeader(val)}
+              className={cn(
+                "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                stickyHeader === val ? "bg-card text-foreground elevation" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {val ? "On" : "Off"}
+            </button>
+          ))}
+        </div>
+      </div>
       {extra}
-      {onFitAll && !phone ? (
+      {onFitAll && layout !== "grid" ? (
         <button
           type="button"
-          className="mt-2 text-sm font-medium text-foreground"
+          className="mt-2 min-h-9 text-sm font-medium text-foreground underline-offset-4 hover:underline"
           onClick={onFitAll}
         >
           Auto-fit columns
@@ -74,14 +122,14 @@ export function ListViewMenu({
     <Button
       type="button"
       variant="outline"
-      className="h-11 min-h-11 justify-start"
+      className="h-11 min-h-11 justify-center"
       aria-label="View options"
-      title="View — layout and type size"
+      data-coach="view-menu"
     >
       <SlidersHorizontal />
-      View
+      <span>View</span>
       {hiddenCount ? (
-        <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[0.65rem] font-medium">
+        <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[0.65rem] font-medium">
           {hiddenCount}
         </span>
       ) : null}
@@ -94,14 +142,14 @@ export function ListViewMenu({
         <Button
           type="button"
           variant="outline"
-          className="h-11 min-h-11 justify-start phone-press"
+          className="h-11 min-h-11 justify-center phone-press"
           aria-label="View options"
           onClick={() => setOpen(true)}
         >
           <SlidersHorizontal />
-          View
+          <span>View</span>
           {hiddenCount ? (
-            <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[0.65rem] font-medium">
+            <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-muted px-1.5 text-[0.65rem] font-medium">
               {hiddenCount}
             </span>
           ) : null}
@@ -138,7 +186,9 @@ export function ListViewMenu({
 
   return (
     <Popover>
-      <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      <Tip label="View — layout, table alignment, sticky headers & type size">
+        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      </Tip>
       <PopoverContent className="w-80" align="end">
         {body}
       </PopoverContent>

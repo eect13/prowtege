@@ -1,32 +1,33 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FIT_VERSION } from "@/lib/finance/col-fit-mark";
-import { ACTIONS_COL_MIN } from "@/lib/finance/fit-column";
+import { ACTIONS_COL_MIN, autoFitTable } from "@/lib/finance/fit-column";
+import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
 
 export function clampCol(n: number, min = 56, max = 420) {
   return Math.min(max, Math.max(min, Math.round(n)));
 }
 
-function loadColWidths<K extends string>(
+function readStoredColWidths<K extends string>(
   storageKey: string,
   defaults: Record<K, number>,
   min: number,
   max: number,
-): Record<K, number> {
+): { widths: Record<K, number>; hasSaved: boolean } {
   const next = { ...defaults };
-  if (typeof window === "undefined") return next;
+  if (typeof window === "undefined") return { widths: next, hasSaved: false };
   try {
-    const raw = localStorage.getItem(storageKey);
-    if (!raw) return next;
+    const raw = readStoragePref(storageKey);
+    if (!raw) return { widths: next, hasSaved: false };
     const saved = JSON.parse(raw) as Record<string, unknown>;
-    if (saved._fit !== FIT_VERSION) return next;
+    if (saved._fit !== FIT_VERSION) return { widths: next, hasSaved: false };
     for (const key of Object.keys(defaults) as K[]) {
       const value = saved[key];
       if (typeof value === "number" && Number.isFinite(value)) next[key] = clampCol(value, min, max);
     }
+    return { widths: next, hasSaved: true };
   } catch {
-    /* keep defaults */
+    return { widths: next, hasSaved: false };
   }
-  return next;
 }
 
 export function useColWidths<K extends string>(
@@ -36,31 +37,63 @@ export function useColWidths<K extends string>(
 ) {
   const min = opts?.min ?? 56;
   const max = opts?.max ?? 420;
-  const [widths, setWidths] = useState<Record<K, number>>(() => loadColWidths(storageKey, defaults, min, max));
-
-  const tableRef = useCallback((_node: HTMLTableElement | null) => {
-    /* Callers still pass ref={cols.tableRef}; widths are stored px, not measured on mount. */
-  }, []);
+  const initial = readStoredColWidths(storageKey, defaults, min, max);
+  const [widths, setWidths] = useState<Record<K, number>>(initial.widths);
+  const autoFittedRef = useRef(initial.hasSaved);
+  const defaultsRef = useRef(defaults);
+  defaultsRef.current = defaults;
 
   useEffect(() => {
-    setWidths(loadColWidths(storageKey, defaults, min, max));
+    const loaded = readStoredColWidths(storageKey, defaults, min, max);
+    autoFittedRef.current = loaded.hasSaved;
+    setWidths(loaded.widths);
     // Reload when the storage key changes (party dir customer vs vendor).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey, min, max]);
 
+  const tableRef = useCallback(
+    (node: HTMLTableElement | null) => {
+      if (!node || autoFittedRef.current) return;
+      let attempts = 0;
+      const tryFit = () => {
+        if (autoFittedRef.current) return;
+        const rows = node.querySelectorAll("tbody tr");
+        if (rows.length === 0) {
+          if (attempts < 12) {
+            attempts += 1;
+            requestAnimationFrame(tryFit);
+          }
+          return;
+        }
+        const ids = Object.keys(defaultsRef.current) as K[];
+        const measured = autoFitTable(node, ids, { min, max });
+        autoFittedRef.current = true;
+        setWidths((prev) => {
+          const next = { ...prev };
+          for (const id of ids) {
+            const w = measured[id];
+            if (typeof w === "number" && Number.isFinite(w)) {
+              next[id] = clampCol(w, id === "actions" ? Math.max(min, ACTIONS_COL_MIN) : min, id === "actions" ? Math.min(max, 320) : max);
+            }
+          }
+          return next;
+        });
+      };
+      requestAnimationFrame(tryFit);
+    },
+    [min, max],
+  );
+
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify({ ...widths, _fit: FIT_VERSION }));
-      } catch {
-        /* quota */
-      }
+      writeStoragePref(storageKey, JSON.stringify({ ...widths, _fit: FIT_VERSION }));
     }, 160);
     return () => window.clearTimeout(timer);
   }, [storageKey, widths]);
 
   const setWidth = useCallback(
     (id: K, next: number) => {
+      autoFittedRef.current = true;
       const role = id === "actions" ? "actions" : undefined;
       const floor = role === "actions" ? Math.max(min, ACTIONS_COL_MIN) : min;
       const ceil = role === "actions" ? Math.min(max, 320) : max;

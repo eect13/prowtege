@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { MoreHorizontal } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { stopOpen } from "@/lib/finance/open-record";
 import { useNarrowUi } from "@/lib/phone-layout";
@@ -11,15 +12,10 @@ export type RowMenuItem = {
   danger?: boolean;
 };
 
-/** Phone: extras fold to ⋯ only when the cell is actually too tight. */
-const INLINE_FIT_MIN = 84;
-/** Below this, a primary (Collect / Pay) also folds into ⋯. */
-const PRIMARY_FIT_MIN = 120;
-
 function ItemButton({ item }: { item: RowMenuItem }) {
   return (
     <Button
-      size="sm"
+      size="row"
       variant="outline"
       className={
         item.danger
@@ -37,17 +33,18 @@ function MoreMenu({ items }: { items: RowMenuItem[] }) {
   if (items.length === 0) return null;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          size="sm"
-          variant="outline"
-          aria-label="More actions"
-          title="More actions"
-          className="size-8 shrink-0 px-0 text-muted-foreground hover:text-foreground"
-        >
-          <MoreHorizontal className="size-4" />
-        </Button>
-      </DropdownMenuTrigger>
+      <Tip label="More actions">
+        <DropdownMenuTrigger asChild>
+          <Button
+            size="row"
+            variant="outline"
+            aria-label="More actions"
+            className="size-8 min-h-8 min-w-8 shrink-0 px-0 text-muted-foreground hover:text-foreground"
+          >
+            <MoreHorizontal className="size-4" />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tip>
       <DropdownMenuContent align="end">
         {items.map((item) => (
           <DropdownMenuItem
@@ -73,37 +70,16 @@ export function RowActions({
   items,
 }: {
   primary?: ReactNode;
-  /** Used when primary is folded into ⋯ (narrow actions cell). */
+  /** Kept for callsite compatibility; narrow mode always renders primary + ⋯ menu cleanly without ResizeObserver. */
   primaryAsItem?: RowMenuItem;
   items?: RowMenuItem[];
 }) {
   const phone = useNarrowUi();
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
-  const [primaryNarrow, setPrimaryNarrow] = useState(false);
-
-  useLayoutEffect(() => {
-    if (!phone) return;
-    const el = rootRef.current;
-    if (!el) return;
-    const measure = () => {
-      const w = el.clientWidth;
-      if (w <= 0) return;
-      setNarrow(w < INLINE_FIT_MIN);
-      setPrimaryNarrow(w < PRIMARY_FIT_MIN);
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [phone]);
-
   const extra = (items ?? []).filter(Boolean);
 
   if (!phone) {
     return (
       <div
-        ref={rootRef}
         className="flex w-max min-w-max flex-nowrap items-center justify-end gap-1"
         onClick={stopOpen}
         onPointerDown={stopOpen}
@@ -116,26 +92,15 @@ export function RowActions({
     );
   }
 
-  const foldPrimary = Boolean(primary) && primaryNarrow;
-  const showInline = !narrow && extra.length > 0;
-  const menuItems: RowMenuItem[] =
-    foldPrimary && primaryAsItem ? [primaryAsItem, ...extra] : extra;
-  const showMenu = menuItems.length > 0 && (foldPrimary || !showInline);
-  const showPrimary = Boolean(primary) && !foldPrimary;
-
+  const menuItems = extra.length > 0 ? extra : primaryAsItem ? [primaryAsItem] : [];
   return (
     <div
-      ref={rootRef}
       className="flex w-full min-w-0 flex-wrap items-center justify-center gap-1"
       onClick={stopOpen}
       onPointerDown={stopOpen}
     >
-      {showPrimary ? primary : null}
-      {showInline && !foldPrimary
-        ? extra.map((item) => <ItemButton key={item.label} item={item} />)
-        : showMenu
-          ? <MoreMenu items={menuItems} />
-          : null}
+      {primary ?? null}
+      {menuItems.length > 0 ? <MoreMenu items={menuItems} /> : null}
     </div>
   );
 }

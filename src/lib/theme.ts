@@ -2,7 +2,8 @@ import { useSyncExternalStore } from "react";
 
 export type ThemeMode = "light" | "dark";
 
-const KEY = "finance-manager-theme";
+const KEY = "prowtege-theme";
+const LEGACY_KEY = "finance-manager-theme";
 const listeners = new Set<() => void>();
 
 function prefersDark(): boolean {
@@ -15,8 +16,15 @@ function isMode(value: string | null): value is ThemeMode {
 
 export function readTheme(): ThemeMode {
   if (typeof localStorage === "undefined") return "light";
-  const stored = localStorage.getItem(KEY);
-  if (isMode(stored)) return stored;
+  const stored = localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY);
+  if (isMode(stored)) {
+    try {
+      if (!localStorage.getItem(KEY)) localStorage.setItem(KEY, stored);
+    } catch {
+      /* private mode */
+    }
+    return stored;
+  }
   const mode: ThemeMode = prefersDark() ? "dark" : "light";
   try {
     localStorage.setItem(KEY, mode);

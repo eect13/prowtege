@@ -138,13 +138,7 @@ export function CustomerPayment({
         checkNumber: "",
         memo: `Payment ${seedInvoice.number}`,
       });
-      const map = allocateOldest(
-        openCustomerInvoices(data, seedInvoice.customerId).map((row) => ({ id: row.id, due: row.due })),
-        due,
-      );
-      const next: Record<string, string> = {};
-      for (const [id, value] of Object.entries(map)) next[id] = centsToField(value);
-      setApplied(next);
+      setApplied(due > 0 ? { [seedInvoice.id]: centsToField(due) } : {});
       return;
     }
     const customer = seedCustomerId ? data.customers.find((c) => c.id === seedCustomerId) : undefined;
@@ -193,11 +187,12 @@ export function CustomerPayment({
     [applied],
   );
   const invSort = useEntrySort(visibleInvoices, "date", invGetters, "asc");
-  const allocCols = useColWidths("finance-manager-receive-alloc-cols", ALLOC_COLS);
-  const allocAligns = useColAligns("finance-manager-receive-alloc-col-aligns", Object.keys(ALLOC_COLS) as Array<keyof typeof ALLOC_COLS>);
+  const allocCols = useColWidths("prowtege-receive-alloc-cols", ALLOC_COLS);
+  const allocAligns = useColAligns("prowtege-receive-alloc-col-aligns", Object.keys(ALLOC_COLS) as Array<keyof typeof ALLOC_COLS>);
   const allocRef = useRef<HTMLDivElement>(null);
 
-  const locked = receipt?.status === "void" || receipt?.recon === "reconciled";
+  const isVoid = receipt?.status === "void";
+  const isReconciled = receipt?.recon === "reconciled";
   const balance = customerId ? customerOpenBalance(data, customerId) : 0;
   const appliedTotal = Object.values(applied).reduce((sum, raw) => sum + (parseAmountToCents(raw) || 0), 0);
   const payAmount = parseAmountToCents(form.amount) || 0;
@@ -230,7 +225,6 @@ export function CustomerPayment({
   }
 
   function toggleInvoice(id: string, due: number) {
-    if (locked) return;
     const current = parseAmountToCents(applied[id]) || 0;
     const next = { ...applied, [id]: current > 0 ? "" : centsToField(due) };
     const total = Object.values(next).reduce((sum, raw) => sum + (parseAmountToCents(raw) || 0), 0);
@@ -263,8 +257,7 @@ export function CustomerPayment({
     });
   }
 
-  function save() {
-    if (locked) return;
+  function save(restoreVoid = false) {
     try {
       if (!form.customerId) {
         toast.error("Type a customer, then Quick Add.");
@@ -281,12 +274,15 @@ export function CustomerPayment({
       if (receipt) {
         updateReceipt(receipt.id, {
           date: form.date,
+          postDate: form.date,
           receivedFrom: form.receivedFrom,
           amount: payAmount || receipt.amount,
           memo: form.memo,
           method: form.method,
           checkNumber: form.checkNumber,
           bankId: form.bankId,
+          allowReconciled: true,
+          restore: restoreVoid,
         });
         const extra = Object.entries(applied)
           .filter(([id, raw]) => id !== receipt.invoiceId && (parseAmountToCents(raw) || 0) > 0)
@@ -301,7 +297,7 @@ export function CustomerPayment({
             applications: extra,
           });
         }
-        toast.success("Payment saved.");
+        toast.success(restoreVoid ? "Payment restored and saved." : "Payment saved.");
         onClose();
         return;
       }
@@ -339,7 +335,7 @@ export function CustomerPayment({
   function onFormKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     const target = e.target as HTMLElement;
-    if (target.closest("textarea, [data-party-list]")) return;
+    if (target.closest("textarea, [data-party-list], button, [role='button'], [role='combobox']")) return;
     e.preventDefault();
     save();
   }
@@ -435,15 +431,21 @@ export function CustomerPayment({
           <ReconBadge recon={receipt.recon ?? "pending"} />
         )
       ) : null}
-      {receipt?.recon === "reconciled" ? (
-        <p className="mt-2 text-sm text-muted-foreground">Reconciled — unlock from the register status column to edit.</p>
+      {isReconciled ? (
+        <div className="mt-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          Reconciled on a bank statement — saving edits resets reconciliation status to Pending and logs to Audit.
+        </div>
+      ) : null}
+      {isVoid ? (
+        <div className="mt-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          This payment is voided. Save keeps its reversal balanced, or click Restore &amp; Save to re-activate it.
+        </div>
       ) : null}
 
       <div className="txn-context mt-4">
         <Field label="Date">
           <DateInput
             value={form.date}
-            disabled={locked}
             tabIndex={-1}
             onChange={(date) => setForm((prev) => ({ ...prev, date }))}
           />
@@ -452,7 +454,6 @@ export function CustomerPayment({
           <BankCombo
             valueId={form.bankId}
             onChoose={(id) => setForm((prev) => ({ ...prev, bankId: id }))}
-            disabled={locked}
             label="Deposit to"
             placeholder="Type a bank"
           />
@@ -465,7 +466,6 @@ export function CustomerPayment({
             items={data.customers}
             valueId={customerId}
             valueName={form.receivedFrom}
-            disabled={locked}
             inputRef={customerRef}
             label="Customer"
             placeholder="Type a customer"
@@ -483,7 +483,6 @@ export function CustomerPayment({
           <Input
             ref={amountRef}
             value={form.amount}
-            disabled={locked}
             inputMode="decimal"
             autoComplete="off"
             onChange={(e) => changeAmount(e.target.value)}
@@ -492,7 +491,6 @@ export function CustomerPayment({
         <Field label={methodRefLabel(form.method)}>
           <Input
             value={form.checkNumber}
-            disabled={locked}
             placeholder={form.method === "card" ? "Last 4" : "Check / ref no."}
             autoComplete="off"
             onChange={(e) => setForm((prev) => ({ ...prev, checkNumber: e.target.value }))}
@@ -509,7 +507,6 @@ export function CustomerPayment({
                 key={opt.value}
                 type="button"
                 tabIndex={-1}
-                disabled={locked}
                 onClick={() => setMethod(opt.value)}
                 className={cn(
                   "flex min-h-11 min-w-0 w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-medium",
@@ -696,7 +693,6 @@ export function CustomerPayment({
                             <Input
                               className="ml-auto h-9 min-h-9 w-28 text-right"
                               value={applied[inv.id] ?? ""}
-                              disabled={locked}
                               inputMode="decimal"
                               autoComplete="off"
                               aria-label={`Payment for ${inv.number}`}
@@ -739,9 +735,14 @@ export function CustomerPayment({
             Back
           </Button>
         ) : null}
-        {locked ? null : (
-          <Button onClick={save}>{receipt ? "Save" : "Process payment"}</Button>
-        )}
+        {isVoid ? (
+          <Button type="button" variant="outline" onClick={() => save(true)}>
+            Restore &amp; Save
+          </Button>
+        ) : null}
+        <Button onClick={() => save(false)}>
+          {receipt ? (isVoid ? "Save (keep void)" : "Save") : "Process payment"}
+        </Button>
         {receipt?.status === "posted" && receipt.recon !== "reconciled"
           ? receiptStatusMenuItems(receipt.status, receipt.recon ?? "pending", (next) => {
               try {

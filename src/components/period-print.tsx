@@ -9,7 +9,7 @@ import { customerStatement, type CustomerStatement } from "@/lib/finance/stateme
 import type { CashLine } from "@/lib/finance/register";
 import { KIND_LABEL } from "@/lib/finance/register";
 import type { CloseSnapshot, FinanceData, ReconNamedLine, ReconStatement } from "@/lib/finance/types";
-import { PrintFrame, PrintLetterhead } from "@/components/print-preview";
+import { PrintFrame, PrintLetterhead, usePrintPreviewOpen } from "@/components/print-preview";
 import { useFinanceData } from "@/lib/finance/store";
 
 function SheetHead({ title, subtitle }: { title: string; subtitle?: string }) {
@@ -27,11 +27,12 @@ function SheetHead({ title, subtitle }: { title: string; subtitle?: string }) {
 }
 
 function usePrintPortal() {
+  const previewOpen = usePrintPreviewOpen();
   const [mounted, setMounted] = useState(false);
   useEffect(() => {
     setMounted(true);
   }, []);
-  return mounted;
+  return mounted && previewOpen;
 }
 
 

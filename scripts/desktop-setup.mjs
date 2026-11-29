@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * One-click desktop setup for Finance Manager (Tauri).
+ * One-click desktop setup for Prowtege (Tauri).
  * Usage:
  *   node scripts/desktop-setup.mjs           # install deps
  *   node scripts/desktop-setup.mjs --run     # install + open the app window
@@ -71,10 +71,10 @@ function nodeMajor() {
   return Number(process.versions.node.split(".")[0]);
 }
 
-if (!existsSync(join(ROOT, "package.json")) || !existsSync(join(ROOT, "desktop.html"))) {
+if (!existsSync(join(ROOT, "package.json")) || !existsSync(join(ROOT, "index.html"))) {
   fail(
-    "This is not the Finance Manager folder.",
-    "Unzip the GitHub download so desktop-setup.bat sits next to package.json, then run it again.",
+    "This is not the Prowtege folder.",
+    "Unzip the repository so desktop-setup.bat sits next to package.json, then run it again.",
   );
 }
 
@@ -85,7 +85,7 @@ if (nodeMajor() < 22) {
   );
 }
 
-log("Finance Manager desktop setup");
+log("Prowtege desktop setup");
 console.log(`  Node ${process.version}  ·  ${platform()}`);
 
 prependCargoBin();
@@ -235,7 +235,7 @@ if (wantBuild) {
 }
 
 if (wantRun) {
-  log("Opening Finance Manager… first launch compiles Rust (slow). Next times are faster.");
+  log("Opening Prowtege… first launch compiles Rust (slow). Next times are faster.");
   const code = run(npmCmd(), ["run", "desktop"]);
   process.exit(code);
 }

@@ -9,7 +9,7 @@ if not exist "scripts\deploy.mjs" goto :noroots
 where node >nul 2>nul
 if errorlevel 1 goto :nonode
 
-echo Building Finance Manager Windows installers...
+echo Building Prowtege Windows installers...
 echo Leave this window open. First build can take a long time.
 echo When it finishes, install the NSIS setup on this PC or another.
 echo Folders with parentheses (GitHub " (1)" unzip) are OK.
@@ -17,14 +17,14 @@ echo.
 node "%~dp0scripts\deploy.mjs"
 if errorlevel 1 goto :fail
 echo.
-echo Done. Install the NSIS setup from:
-echo   src-tauri\target\release\bundle\nsis\
+echo Done. Install the NSIS setup or MSI from:
+echo   builds\windows\
 pause
 exit /b 0
 
 :noroots
-echo ERROR: This is not the Finance Manager folder.
-echo Unzip the GitHub download so deploy.bat sits next to package.json,
+echo ERROR: This is not the Prowtege folder.
+echo Unzip the repository so deploy.bat sits next to package.json,
 echo then double-click deploy.bat.
 pause
 exit /b 1

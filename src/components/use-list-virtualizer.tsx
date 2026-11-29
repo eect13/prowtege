@@ -1,12 +1,30 @@
-import { useVirtualizer } from "@tanstack/react-virtual";
+import { observeElementRect, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { getWorkspaceScrollElement, listScrollMargin } from "@/lib/workspace-scroll";
+
+/** Prevent initial 0-height collapsed table/grid containers from deadlocking virtual range at 0 rows. */
+function observeNonZeroElementRect(
+  instance: Virtualizer<HTMLElement, Element>,
+  cb: (rect: { width: number; height: number }) => void,
+) {
+  return observeElementRect(instance, (rect) => {
+    const fallbackH = Math.max(
+      instance.scrollElement?.clientHeight ?? 0,
+      getWorkspaceScrollElement()?.clientHeight ?? 0,
+      640,
+    );
+    cb({
+      width: rect.width > 0 ? rect.width : Math.max(instance.scrollElement?.clientWidth ?? 0, 320),
+      height: rect.height >= 48 ? rect.height : fallbackH,
+    });
+  });
+}
 
 /** Match CSS `--list-cell-py` (Comfortable 0.75rem). Compact density removed. */
 export const LIST_CELL_PY_REM = 0.75;
 
-/** Match CSS `--list-card-gap` (Comfortable 0.65rem). */
-export const LIST_CARD_GAP_REM = 0.65;
+/** Match CSS `--list-card-gap` (`0.75rem` = 12px). */
+export const LIST_CARD_GAP_REM = 0.75;
 
 /** Inter-card virt gap from `--list-card-gap` — one helper for Register / Reconcile / CardGrid. */
 export function cardVirtGapPx(rootFontPx = 16): number {
@@ -71,11 +89,13 @@ export function useListVirtualizer(
   useLayoutEffect(() => {
     const node = scrollRef.current;
     setScrollEl((prev) => (prev === node ? prev : node));
-  });
+  }, [scrollRef, enabled, count]);
   const virt = useVirtualizer({
     count,
     enabled,
     getScrollElement: () => resolveScrollParent(scrollEl ?? scrollRef.current),
+    initialRect: { width: 1200, height: 640 },
+    observeElementRect: observeNonZeroElementRect,
     estimateSize: () => sizeRef.current,
     overscan: 12,
     getItemKey: (index) => keyRef.current(index),
@@ -86,13 +106,28 @@ export function useListVirtualizer(
     // Layout / count / size / scroller — virt identity would remeasure every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [count, resolvedSize, scrollEl, enabled]);
-  const items = virt.getVirtualItems();
+  const rawItems = virt.getVirtualItems();
+  const fallbackEmpty = enabled && count > 0 && rawItems.length === 0;
+  const items = fallbackEmpty
+    ? Array.from({ length: Math.min(count, 25) }, (_, i) => ({
+        index: i,
+        key: keyRef.current(i),
+        start: i * resolvedSize,
+        end: (i + 1) * resolvedSize,
+        size: resolvedSize,
+        lane: 0,
+      }))
+    : rawItems;
   const first = items[0];
   const last = items[items.length - 1];
   return {
     items,
     padTop: first ? first.start : 0,
-    padBottom: last ? Math.max(0, virt.getTotalSize() - last.end) : 0,
+    padBottom: fallbackEmpty
+      ? Math.max(0, (count - items.length) * resolvedSize)
+      : last
+        ? Math.max(0, virt.getTotalSize() - last.end)
+        : 0,
   };
 }
 
@@ -108,13 +143,13 @@ export function VirtPad({ height, colSpan }: { height: number; colSpan: number }
 export function cardLaneCount(width: number, compact?: boolean): number {
   if (compact) return 1;
   if (typeof window !== "undefined" && window.innerWidth < 768) return 1;
-  if (width >= 56 * 16) return 3;
-  if (width >= 36 * 16) return 2;
+  if (width >= 1040) return 3;
+  if (width >= 620) return 2;
   return 1;
 }
 
-/** Desk DocCards 2-col at 36rem / 3-col at 56rem; phone and compact (party split) stay 1-col. */
-export function useCardLanes(compact?: boolean): number {
+/** Measure container width (or workspace width) so CardGrid columns match actual available width. */
+export function useCardLanes(compact?: boolean, containerRef?: RefObject<HTMLElement | null>): number {
   const [lanes, setLanes] = useState(() =>
     cardLaneCount(typeof window !== "undefined" ? window.innerWidth : 390, compact),
   );
@@ -124,20 +159,22 @@ export function useCardLanes(compact?: boolean): number {
         setLanes(1);
         return;
       }
-      const ws = getWorkspaceScrollElement();
-      const w = ws?.clientWidth ?? (typeof window !== "undefined" ? window.innerWidth : 390);
+      const el = containerRef?.current ?? getWorkspaceScrollElement();
+      const w = el?.clientWidth ?? (typeof window !== "undefined" ? window.innerWidth : 390);
       setLanes(cardLaneCount(w, false));
     };
     read();
+    const el = containerRef?.current;
     const ws = getWorkspaceScrollElement();
-    const ro = typeof ResizeObserver !== "undefined" && ws ? new ResizeObserver(read) : null;
-    if (ws) ro?.observe(ws);
+    const ro = typeof ResizeObserver !== "undefined" && (el || ws) ? new ResizeObserver(read) : null;
+    if (el) ro?.observe(el);
+    if (ws && ws !== el) ro?.observe(ws);
     window.addEventListener("resize", read);
     return () => {
       ro?.disconnect();
       window.removeEventListener("resize", read);
     };
-  }, [compact]);
+  }, [compact, containerRef]);
   return compact ? 1 : lanes;
 }
 
@@ -164,14 +201,29 @@ export function useCardVirtualizer(
     const node = scrollRef.current;
     setScrollEl((prev) => (prev === node ? prev : node));
     const scroller = resolveScrollParent(node);
-    setScrollMargin(listScrollMargin(node, scroller));
-  });
+    const measureMargin = () => {
+      const next = listScrollMargin(scrollRef.current, scroller);
+      setScrollMargin((prev) => (Math.abs(prev - next) < 1 ? prev : next));
+    };
+    measureMargin();
+    if (!enabled) return;
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureMargin) : null;
+    if (scroller) ro?.observe(scroller);
+    if (node) ro?.observe(node);
+    window.addEventListener("resize", measureMargin);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measureMargin);
+    };
+  }, [scrollRef, enabled, count, lanes]);
   const laneCount = Math.max(1, lanes);
   const gapPx = cardVirtGapPx();
   const virt = useVirtualizer({
     count,
     enabled,
     getScrollElement: () => resolveScrollParent(scrollEl ?? scrollRef.current),
+    initialRect: { width: 1200, height: 640 },
+    observeElementRect: observeNonZeroElementRect,
     estimateSize: () => sizeRef.current,
     overscan: 8,
     lanes: laneCount,

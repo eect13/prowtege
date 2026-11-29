@@ -1,4 +1,4 @@
-import { invoiceBalance } from "./ledger";
+import { invoiceBalance, invoiceTotal } from "./ledger";
 import { ageBucket, type AgeBucket } from "./aging";
 import type { FinanceData } from "./types";
 
@@ -42,7 +42,7 @@ export function customerStatement(data: FinanceData, customerId: string, asOf: s
       dueDate: inv.dueDate,
       number: inv.number,
       memo: inv.notes,
-      amount: inv.lines.reduce((s, l) => s + Math.round(l.quantity * l.unitPrice), 0),
+      amount: invoiceTotal(data, inv.id),
       open,
       bucket: ageBucket(inv.dueDate, asOf),
     });

@@ -31,11 +31,13 @@ export function computeSgCpf(monthlyOrdinaryCents: number): SgCpfParts {
 export function computeSgCpfForPeriod(grossCents: number, period: PayPeriod): SgCpfParts {
   const monthly = monthlyFromPeriod(grossCents, period);
   const monthlyParts = computeSgCpf(monthly);
+  const ee = periodShare(monthlyParts.ee, period);
+  const er = periodShare(monthlyParts.er, period);
   return {
     ordinaryWage: periodShare(monthlyParts.ordinaryWage, period),
-    ee: periodShare(monthlyParts.ee, period),
-    er: periodShare(monthlyParts.er, period),
-    total: periodShare(monthlyParts.total, period),
+    ee,
+    er,
+    total: ee + er,
   };
 }
 

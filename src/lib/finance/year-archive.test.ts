@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { addExpense, createInvoice } from "./actions.ts";
 import { trialBalance } from "./ledger.ts";

@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { computeAuPayg } from "./au-bas.ts";
 import { convertCents } from "./fx.ts";

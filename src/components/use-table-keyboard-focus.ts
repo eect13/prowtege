@@ -101,6 +101,9 @@ export function useTableKeyboardFocus({
       const cur = focusedRef.current;
       const id = cur && list.includes(cur) ? cur : list[0];
       if (!id) return;
+      const targetEl = e.target instanceof Element ? e.target : null;
+      const interactiveChild = targetEl?.closest("button, a, [role='button'], [role='checkbox'], [role='menuitem'], summary");
+      if (interactiveChild && interactiveChild !== root) return;
       if (e.key === "Enter") {
         e.preventDefault();
         onOpen?.(id);
@@ -113,7 +116,7 @@ export function useTableKeyboardFocus({
         }
       }
     },
-    [enabled, focusedId, move, onOpen, onToggle],
+    [enabled, move, onOpen, onToggle],
   );
 
   // Window capture so arrows work after click-focus even if a child stole focus briefly.

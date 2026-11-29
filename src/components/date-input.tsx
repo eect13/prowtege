@@ -16,7 +16,7 @@ import { ChevronDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Input } from "@/components/ui/input";
-import { addDaysIso, getDateFormatPref, isoToTyped, maskTypedDate, todayIso, typedToIso } from "@/lib/finance/format";
+import { applyQuickBooksDateKey, getDateFormatPref, isoToTyped, todayIso, typedToIso } from "@/lib/finance/format";
 import { onViewportChange, placeFixedPopover } from "@/lib/place-fixed";
 import { cn } from "@/lib/utils";
 
@@ -145,40 +145,46 @@ export function DateInput({
           e.target.select();
         }}
         onChange={(e) => {
-          const next = maskTypedDate(e.target.value);
+          // Free-typing QuickBooks buffer: don't rewrite `/` mid-keystroke; format cleanly on Tab/Enter/Blur.
+          const next = e.target.value.replace(/[^\d/.-]/g, "");
           setText(next);
-          const iso = typedToIso(next);
-          if (iso) onChange(iso);
-          else if (allowEmpty && next === "") onChange("");
         }}
         onBlur={() => {
           setFocused(false);
           commit(text);
         }}
         onKeyDown={(e) => {
-          if (e.key === "Enter") {
+          if (e.key === "Tab") {
             commit(text);
             return;
           }
-          if (e.metaKey || e.ctrlKey || e.altKey) return;
-          if (e.key === "ArrowDown" && !disabled) {
+          if (e.key === "Enter") {
+            const iso = typedToIso(text);
+            if (iso && iso !== value) {
+              e.preventDefault();
+              onChange(iso);
+              setText(isoToTyped(iso));
+              return;
+            }
+            commit(text);
+            return;
+          }
+          if (e.metaKey || e.ctrlKey || e.altKey || disabled) return;
+          if (e.key === "ArrowDown") {
             e.preventDefault();
             setOpen(true);
             return;
           }
-          if ((e.key === "t" || e.key === "T") && !disabled) {
+          const isDashSeparator =
+            e.key === "-" &&
+            text.length > 0 &&
+            text !== isoToTyped(value) &&
+            !(e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === text.length);
+          if (isDashSeparator) return;
+          const quickIso = applyQuickBooksDateKey(typedToIso(text) || value || todayIso(), e.key);
+          if (quickIso) {
             e.preventDefault();
-            pick(todayIso());
-            return;
-          }
-          if ((e.key === "+" || e.key === "=") && !disabled && value) {
-            e.preventDefault();
-            pick(addDaysIso(value, 1));
-            return;
-          }
-          if ((e.key === "-" || e.key === "_") && !disabled && value) {
-            e.preventDefault();
-            pick(addDaysIso(value, -1));
+            pick(quickIso);
           }
         }}
       />
@@ -232,7 +238,8 @@ function DateCal({ value, onPick }: { value: string; onPick: (iso: string) => vo
   const days = eachDayOfInterval({ start: gridStart, end: gridEnd });
 
   useEffect(() => {
-    if (selected) setMonth(selected);
+    const next = isoDate(value);
+    if (next) setMonth(next);
   }, [value]);
 
   return (

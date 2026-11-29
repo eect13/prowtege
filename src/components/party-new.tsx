@@ -319,7 +319,7 @@ function PartyBillDialog({
       reference: "",
       taxRate: String(data.settings.taxEnabled ? data.settings.defaultTaxRate : 0),
     });
-  }, [open, defaultExpense]);
+  }, [open, defaultExpense, data.settings.taxEnabled, data.settings.defaultTaxRate]);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -454,14 +454,9 @@ function PartyCheckDialog({
               <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
             </Field>
           </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Issue date">
-              <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate })} />
-            </Field>
-            <Field label="Post date">
-              <DateInput value={form.postDate} onChange={(postDate) => setForm({ ...form, postDate })} />
-            </Field>
-          </div>
+          <Field label="Date">
+            <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })} />
+          </Field>
           <Field label="Charge to">
             <AccountCombo
               valueId={form.accountId}
@@ -483,7 +478,7 @@ function PartyCheckDialog({
                   checkNumber: form.checkNumber,
                   payee: vendor?.name ?? "",
                   issueDate: form.issueDate,
-                  postDate: form.postDate,
+                  postDate: form.issueDate,
                   amount: parseAmountToCents(form.amount),
                   memo: form.memo,
                   accountId: form.accountId,

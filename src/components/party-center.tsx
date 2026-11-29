@@ -40,9 +40,10 @@ import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { cn } from "@/lib/utils";
 import { customerStatement } from "@/lib/finance/statement";
 import { EMPTY_CUSTOMER, EMPTY_VENDOR, type Customer, type Vendor } from "@/lib/finance/types";
-import { ArrowLeft, ChevronDown, PanelRightClose, Plus, Printer } from "lucide-react";
+import { ArrowLeft, ChevronDown, Copy, ExternalLink, PanelRightClose, Plus, Printer } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { toast } from "sonner";
+import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { CsvButton } from "@/components/export-menu";
 import { SortHeader } from "@/components/sort-header";
@@ -121,7 +122,7 @@ export function PartyTxnTable({
       if (!q) return true;
       return [row.date, row.type, row.number, row.memo].join(" ").toLowerCase().includes(q);
     });
-  }, [rows, query, period.inRange]);
+  }, [rows, query, period]);
   const getters = useMemo(
     () => ({
       date: (row: PartyTxn) => row.date,
@@ -144,11 +145,12 @@ export function PartyTxnTable({
     },
     [rows],
   );
-  const colAligns = useColAligns("finance-manager-party-txn-col-aligns", Object.keys(TXN_COLS) as Array<keyof typeof TXN_COLS>);
+  const { openMenu } = useContextMenu();
+  const colAligns = useColAligns("prowtege-party-txn-col-aligns", Object.keys(TXN_COLS) as Array<keyof typeof TXN_COLS>);
   const pointer = useTableKeyboardFocus({ ids, onOpen: openRow });
   const wrapRef = useRef<HTMLDivElement>(null);
-  const cols = useColWidths("finance-manager-party-txn-cols", TXN_COLS);
-  const vis = useColVisible("finance-manager-party-txn-vis", TXN_VIS_IDS);
+  const cols = useColWidths("prowtege-party-txn-cols", TXN_COLS);
+  const vis = useColVisible("prowtege-party-txn-vis", TXN_VIS_IDS);
   const listVirt = useListVirtualizer(sort.sorted.length, wrapRef, (index) => {
     const row = sort.sorted[index];
     return row ? `${row.openKind}-${row.id}` : index;
@@ -175,8 +177,17 @@ export function PartyTxnTable({
         currency,
         status: <TxnBadge row={row} />,
         onOpen: () => openTxn(row.openKind, row.id),
+        onContextMenu: (e: React.MouseEvent) => {
+          openMenu(e, [
+            { label: `Open ${row.type}`, icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(row.openKind, row.id) },
+            "separator",
+            ...copyMoneyEntries(row.amount, currency, "amount"),
+            ...(row.open > 0 ? copyMoneyEntries(row.open, currency, "open balance") : []),
+            { label: "Copy number", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.number, "number") },
+          ]);
+        },
       })),
-    [sort.sorted, currency],
+    [sort.sorted, currency, openMenu],
   );
 
   return (
@@ -268,6 +279,16 @@ export function PartyTxnTable({
                         e.preventDefault();
                         openTxn(row.openKind, row.id);
                       }
+                    }}
+                    onContextMenu={(e) => {
+                      pointer.setActiveId(key);
+                      openMenu(e, [
+                        { label: `Open ${row.type}`, icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(row.openKind, row.id) },
+                        "separator",
+                        ...copyMoneyEntries(row.amount, currency, "amount"),
+                        ...(row.open > 0 ? copyMoneyEntries(row.open, currency, "open balance") : []),
+                        { label: "Copy number", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.number, "number") },
+                      ]);
                     }}
                   >
                     <td className={cn("col-txn-date px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatRegisterDate(row.date)}</td>
@@ -641,7 +662,8 @@ function PartyDirectoryTable({
   currency: string;
   vis: ReturnType<typeof useColVisible>;
 }) {
-  const cols = useColWidths(`finance-manager-${kindLabel}-dir-cols`, DIR_COLS);
+  const { openMenu } = useContextMenu();
+  const cols = useColWidths(`prowtege-${kindLabel}-dir-cols`, DIR_COLS);
   const gridRef = useRef<HTMLDivElement>(null);
   const getters = useMemo(
     () => ({
@@ -655,13 +677,14 @@ function PartyDirectoryTable({
   );
   const sort = useEntrySort(list, "name", getters, "asc");
   const ids = useMemo(() => sort.sorted.map((row) => row.id), [sort.sorted]);
-  const colAligns = useColAligns(`finance-manager-${kindLabel}-dir-col-aligns`, Object.keys(DIR_COLS) as Array<keyof typeof DIR_COLS>);
+  const colAligns = useColAligns(`prowtege-${kindLabel}-dir-col-aligns`, Object.keys(DIR_COLS) as Array<keyof typeof DIR_COLS>);
   const pointer = useTableKeyboardFocus({ ids, onOpen, onActive: onHighlight });
+  const { setActiveId } = pointer;
   const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.id ?? index);
 
   useEffect(() => {
-    if (selectedId) pointer.setActiveId(selectedId);
-  }, [selectedId, pointer.setActiveId]);
+    if (selectedId) setActiveId(selectedId);
+  }, [selectedId, setActiveId]);
 
   function fit(id: keyof typeof DIR_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
@@ -722,6 +745,18 @@ function PartyDirectoryTable({
                       e.preventDefault();
                       onOpen(row.id);
                     }}
+                    onContextMenu={(e) => {
+                      pointer.setActiveId(row.id);
+                      openMenu(e, [
+                        { label: "View transactions", onSelect: () => onSelect(row.id) },
+                        { label: `Edit ${kindLabel} details`, icon: <ExternalLink className="size-3.5" />, onSelect: () => onOpen(row.id) },
+                        "separator",
+                        ...copyMoneyEntries(row.balance, currency, "open balance"),
+                        { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.title, "name") },
+                        ...(row.email ? [{ label: "Copy email", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.email!, "email") }] : []),
+                        ...(row.phone ? [{ label: "Copy phone", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.phone!, "phone") }] : []),
+                      ]);
+                    }}
                     onKeyDown={(e) => {
                       if (e.key === "Enter" && e.currentTarget === e.target) {
                         e.preventDefault();
@@ -763,6 +798,7 @@ function PartyDirectoryCards({
   onOpen: (id: string) => void;
   currency: string;
 }) {
+  const { openMenu } = useContextMenu();
   return (
     <CardGrid
       items={list}
@@ -782,6 +818,15 @@ function PartyDirectoryCards({
             onDoubleClick={(e) => {
               e.preventDefault();
               onOpen(item.id);
+            }}
+            onContextMenu={(e) => {
+              openMenu(e, [
+                { label: "View transactions", onSelect: () => onSelect(item.id) },
+                { label: `Edit ${kindLabel} details`, icon: <ExternalLink className="size-3.5" />, onSelect: () => onOpen(item.id) },
+                "separator",
+                ...copyMoneyEntries(item.balance, currency, "open balance"),
+                { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.title, "name") },
+              ]);
             }}
           >
             <span className="item-card-title block truncate font-medium">{item.title}</span>
@@ -835,7 +880,7 @@ function PartySplit({
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [view, setView] = useListView(`${kindLabel}-dir`);
-  const dirVis = useColVisible(`finance-manager-${kindLabel}-dir-vis`, DIR_VIS_IDS);
+  const dirVis = useColVisible(`prowtege-${kindLabel}-dir-vis`, DIR_VIS_IDS);
   const [balFilter, setBalFilter] = useState<"all" | "open" | "zero">("all");
   const [detailTab, setDetailTab] = useState("transactions");
   const tapOpens = useTapOpens();
@@ -987,7 +1032,7 @@ function PartyDetail({
         <div className="flex flex-wrap gap-2 no-print">{actions}</div>
       </header>
       <Tabs
-        className="px-5 pb-5"
+        className="min-w-0 max-w-full px-5 pb-5"
         {...(tab != null && onTab ? { value: tab, onValueChange: onTab } : { defaultValue: "transactions" })}
       >
         <TabsList className="no-print">

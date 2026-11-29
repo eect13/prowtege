@@ -44,12 +44,20 @@ export function FilterPills<T extends string>({
   label?: string;
 }) {
   return (
-    <div className={cn("filter-pills no-print", className)} role="group" aria-label={label}>
+    <div
+      className={cn(
+        "filter-pills no-print max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        className,
+      )}
+      role="group"
+      aria-label={label}
+    >
       {options.map((opt) => (
         <Button
           key={opt.id}
           type="button"
           size="sm"
+          className="min-h-11 shrink-0 md:min-h-9"
           variant={value === opt.id ? "default" : "ghost"}
           aria-pressed={value === opt.id}
           onClick={() => onChange(opt.id)}

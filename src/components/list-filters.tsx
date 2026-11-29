@@ -1,10 +1,12 @@
-import { useCallback, useState, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { Filter } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { datePresetRange, type DatePreset } from "@/lib/finance/register";
+import { useGlobalPeriod } from "@/lib/period-store";
+import { type DatePreset } from "@/lib/finance/register";
 import type { SortDir } from "@/lib/finance/sort";
 import { cn } from "@/lib/utils";
 import { usePhoneUi } from "@/lib/phone-layout";
@@ -24,45 +26,8 @@ export function applySortValue(set: (column: string, dir?: SortDir) => void, val
   set(key || "date", dir === "desc" ? "desc" : "asc");
 }
 
-export function useListPeriod(defaultPreset: DatePreset = "all") {
-  const seed = datePresetRange(defaultPreset === "custom" ? "all" : defaultPreset);
-  const [preset, setPreset] = useState<DatePreset>(defaultPreset);
-  const [from, setFrom] = useState(seed.from);
-  const [to, setTo] = useState(seed.to);
-
-  const applyPreset = useCallback((next: DatePreset) => {
-    setPreset(next);
-    if (next === "custom") return;
-    const range = datePresetRange(next);
-    setFrom(range.from);
-    setTo(range.to);
-  }, []);
-
-  const setDateFrom = useCallback((value: string) => {
-    setPreset("custom");
-    setFrom(value);
-  }, []);
-
-  const setDateTo = useCallback((value: string) => {
-    setPreset("custom");
-    setTo(value);
-  }, []);
-
-  const inRange = useCallback(
-    (date: string) => {
-      if (!date) return true;
-      if (from && date < from) return false;
-      if (to && date > to) return false;
-      return true;
-    },
-    [from, to],
-  );
-
-  const reset = useCallback(() => {
-    applyPreset(defaultPreset);
-  }, [applyPreset, defaultPreset]);
-
-  return { preset, from, to, applyPreset, setDateFrom, setDateTo, inRange, reset };
+export function useListPeriod(_defaultPreset: DatePreset = "month") {
+  return useGlobalPeriod();
 }
 
 export function listFiltersActiveCount({
@@ -119,12 +84,12 @@ export function ListFiltersPanel({
       {dateOn ? (
         <div className="grid gap-2">
           <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">Dates</p>
-          <div className="grid grid-cols-3 gap-1.5" role="group" aria-label="Date range">
+          <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Date range">
             <Button
               type="button"
               size="sm"
               variant={datePreset === "month" ? "default" : "outline"}
-              className="h-10 min-h-10"
+              className="h-11 min-h-11"
               aria-pressed={datePreset === "month"}
               onClick={() => onPreset?.("month")}
             >
@@ -133,8 +98,18 @@ export function ListFiltersPanel({
             <Button
               type="button"
               size="sm"
+              variant={datePreset === "quarter" ? "default" : "outline"}
+              className="h-11 min-h-11"
+              aria-pressed={datePreset === "quarter"}
+              onClick={() => onPreset?.("quarter")}
+            >
+              This quarter
+            </Button>
+            <Button
+              type="button"
+              size="sm"
               variant={datePreset === "year" ? "default" : "outline"}
-              className="h-10 min-h-10"
+              className="h-11 min-h-11"
               aria-pressed={datePreset === "year"}
               onClick={() => onPreset?.("year")}
             >
@@ -144,7 +119,7 @@ export function ListFiltersPanel({
               type="button"
               size="sm"
               variant={datePreset === "all" ? "default" : "outline"}
-              className="h-10 min-h-10"
+              className="h-11 min-h-11"
               aria-pressed={datePreset === "all"}
               onClick={() => onPreset?.("all")}
             >
@@ -159,7 +134,7 @@ export function ListFiltersPanel({
                 value={dateFrom ?? ""}
                 onChange={(e) => onDateFrom?.(e.target.value)}
                 aria-label="From date"
-                className="h-10 min-h-10"
+                className="h-11 min-h-11"
               />
             </label>
             <label className="grid gap-1">
@@ -169,7 +144,7 @@ export function ListFiltersPanel({
                 value={dateTo ?? ""}
                 onChange={(e) => onDateTo?.(e.target.value)}
                 aria-label="To date"
-                className="h-10 min-h-10"
+                className="h-11 min-h-11"
               />
             </label>
           </div>
@@ -179,7 +154,7 @@ export function ListFiltersPanel({
         <div key={select.label} className="grid gap-1.5">
           <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">{select.label}</p>
           <Select value={select.value} onValueChange={select.onChange}>
-            <SelectTrigger className="h-10 min-h-10" aria-label={select.label}>
+            <SelectTrigger className="h-11 min-h-11" aria-label={select.label}>
               <SelectValue placeholder={select.label} />
             </SelectTrigger>
             <SelectContent>
@@ -194,10 +169,10 @@ export function ListFiltersPanel({
       ))}
       {extra}
       {sortValue && sortOptions && onSort ? (
-        <div className="grid gap-1.5 md:hidden">
+        <div className="grid gap-1.5">
           <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">Sort</p>
           <Select value={sortValue} onValueChange={onSort}>
-            <SelectTrigger className="h-10 min-h-10" aria-label="Sort">
+            <SelectTrigger className="h-11 min-h-11" aria-label="Sort">
               <SelectValue placeholder="Sort" />
             </SelectTrigger>
             <SelectContent>
@@ -213,7 +188,7 @@ export function ListFiltersPanel({
       {active && onClear ? (
         <button
           type="button"
-          className="text-left text-sm font-medium text-muted-foreground phone-press"
+          className="inline-flex min-h-11 items-center text-left text-sm font-medium text-muted-foreground phone-press"
           onClick={onClear}
         >
           {dateOn && defaultPreset === "month" ? "Back to this month" : "Clear filters"}
@@ -257,7 +232,8 @@ export function ListFilters({
 }) {
   const phone = usePhoneUi();
   const dateOn = Boolean(onPreset);
-  const filterable = dateOn || selects.length > 0;
+  const hasSort = Boolean(sortValue && sortOptions?.length && onSort);
+  const filterable = dateOn || selects.length > 0 || Boolean(extra) || hasSort;
   if (!filterable && !embedded) return null;
   const active = listFiltersActiveCount({ dateOn, datePreset, defaultPreset, selects });
 
@@ -292,22 +268,23 @@ export function ListFilters({
 
   return (
     <Popover>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          className="h-11 min-h-11 justify-start"
-          aria-label="Filters"
-          title="Filters — date range, type (sort via column headers on desk)"
-        >
-          <Filter />
-          Filters
-          {active ? (
-            <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[0.65rem] font-medium text-primary-foreground">
-              {active}
-            </span>
-          ) : null}
-        </Button>
-      </PopoverTrigger>
+      <Tip label="Filter by date range and type (click column headers to sort)">
+        <PopoverTrigger asChild>
+          <Button
+            variant="outline"
+            className="h-11 min-h-11 justify-center"
+            aria-label="Filters"
+          >
+            <Filter />
+            <span>Filters</span>
+            {active ? (
+              <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[0.65rem] font-medium text-primary-foreground">
+                {active}
+              </span>
+            ) : null}
+          </Button>
+        </PopoverTrigger>
+      </Tip>
       <PopoverContent
         className="w-80"
         align="end"

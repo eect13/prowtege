@@ -3,14 +3,19 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { DateInput } from "@/components/date-input";
-import { FilterPills, ListToolbar } from "@/components/filter-pills";
+import { ListToolbar } from "@/components/filter-pills";
+import { ListFilters } from "@/components/list-filters";
 import { ListViewMenu } from "@/components/list-view-menu";
+import { SmartDataTable } from "@/components/smart-data-table";
+import { useColVisible, viewColumnExtra } from "@/components/column-chips";
 import { useListView } from "@/components/view-toggle";
 import { Money } from "@/components/money";
 import { PeriodPackPrint } from "@/components/period-print";
-import { requestPrint } from "@/components/print-preview";
+import { requestPrint, usePrintPreviewOpen } from "@/components/print-preview";
+import { useReportViewCount } from "@/components/status-bar";
 import { SortHeader } from "@/components/sort-header";
 import { listColClass, listColWidthStyle } from "@/components/list-table";
 import { useColWidths } from "@/components/use-col-widths";
@@ -23,6 +28,7 @@ import { formatDate } from "@/lib/finance/format";
 import { auditRows, exportCsv } from "@/lib/finance/export";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
+import { runtimeDevicePhrase } from "@/lib/runtime";
 import type { AuditEvent } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
 
@@ -42,8 +48,13 @@ function ClosePage() {
   const totals = useMemo(() => closeTotals(data, through), [data, through]);
   const snapshot = (data.closeHistory ?? []).filter((s) => !s.reopenedAt).at(-1) ?? (data.closeHistory ?? []).at(-1);
   const audit = [...(data.audit ?? [])].slice(-50).reverse();
+  const printOpen = usePrintPreviewOpen();
+  useReportViewCount("audit events", audit.length);
   const [checkFilter, setCheckFilter] = useState<"all" | "blocked" | "clear">("all");
+  const [checkQuery, setCheckQuery] = useState("");
   const [checkView, setCheckView] = useListView("close-check");
+  const checkVis = useColVisible("prowtege-close-check-vis", CHECK_VIS_IDS);
+  const checkFitRef = useRef<(() => void) | null>(null);
 
   return (
     <AppShell
@@ -63,7 +74,13 @@ function ClosePage() {
           </Button>
           <Button
             variant="outline"
-            onClick={() => exportCsv(`audit-${new Date().toISOString().slice(0, 10)}.csv`, auditRows(data))}
+            onClick={() => {
+              void exportCsv(`audit-${new Date().toISOString().slice(0, 10)}.csv`, auditRows(data)).then((saved) => {
+                if (saved) {
+                  toast.success("Exported audit CSV.");
+                }
+              });
+            }}
           >
             Export audit
           </Button>
@@ -76,13 +93,19 @@ function ClosePage() {
       }
     >
       <div className="close-page">
-      <PeriodPackPrint data={data} through={through} snapshot={snapshot} />
+      {printOpen ? <PeriodPackPrint data={data} through={through} snapshot={snapshot} /> : null}
 
       <div className="close-sticky mb-4">
         <div className="close-meta">
           <div>
             <p className="mb-1 text-xs text-muted-foreground">Close through</p>
-            <DateInput value={through} onChange={setThrough} />
+            <DateInput
+              value={through}
+              onChange={(next) => {
+                setThrough(next);
+                setPacketPrinted(false);
+              }}
+            />
           </div>
           <div>
             <p className="eyebrow">Open AR</p>
@@ -109,24 +132,42 @@ function ClosePage() {
         <p className="mb-4 text-sm text-muted-foreground">Currently closed through {formatDate(closed)}.</p>
       ) : null}
 
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <FilterPills
-          value={checkFilter}
-          onChange={setCheckFilter}
-          label="Checklist"
-          options={[
-            { id: "all", label: "All" },
-            { id: "blocked", label: "Blocked" },
-            { id: "clear", label: "Clear" },
+      <ListToolbar query={checkQuery} onQuery={setCheckQuery} placeholder="Search close checklist" label="Search checklist">
+        <ListFilters
+          selects={[
+            {
+              label: "Status",
+              value: checkFilter,
+              options: [
+                { value: "all", label: "All checks" },
+                { value: "blocked", label: "Blocked only" },
+                { value: "clear", label: "Clear only" },
+              ],
+              onChange: (v) => setCheckFilter(v as typeof checkFilter),
+            },
           ]}
+          onClear={() => {
+            setCheckFilter("all");
+            setCheckQuery("");
+          }}
         />
-        <ListViewMenu layout={checkView} onLayout={setCheckView} />
-      </div>
+        <ListViewMenu
+          layout={checkView}
+          onLayout={setCheckView}
+          hiddenCount={checkView === "list" ? checkVis.hiddenCount : undefined}
+          extra={checkView === "list" ? viewColumnExtra(CHECK_CHIPS, checkVis) : undefined}
+          onFitAll={checkView === "list" ? () => checkFitRef.current?.() : undefined}
+        />
+      </ListToolbar>
       <ChecklistTable
         layout={checkView}
+        vis={checkVis}
+        registerFit={(fn) => { checkFitRef.current = fn; }}
         items={check.items.filter((item) => {
-          if (checkFilter === "blocked") return !item.ok;
-          if (checkFilter === "clear") return item.ok;
+          if (checkFilter === "blocked" && item.ok) return false;
+          if (checkFilter === "clear" && !item.ok) return false;
+          const q = checkQuery.trim().toLowerCase();
+          if (q && !`${item.label} ${item.detail}`.toLowerCase().includes(q)) return false;
           return true;
         })}
         onPostDue={
@@ -178,7 +219,7 @@ function ClosePage() {
       <section className="mt-8">
         <h2 className="mb-2 text-sm font-medium">Audit</h2>
         {audit.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Close, reopen, recon, merge, and recurring post here. Who is this browser.</p>
+          <p className="text-sm text-muted-foreground">Close, reopen, recon, merge, and recurring post here. Actor is {runtimeDevicePhrase()}.</p>
         ) : (
           <AuditTable rows={audit} />
         )}
@@ -254,20 +295,30 @@ function closeColWidthStyle(id: string, width: number, flexId: string): CSSPrope
 }
 
 const CHECK_COLS = { check: 200, status: 136, detail: 360 } as const;
+const CHECK_CHIPS = [
+  { id: "check", label: "Check" },
+  { id: "status", label: "Status" },
+  { id: "detail", label: "Detail" },
+] as const;
+const CHECK_VIS_IDS = CHECK_CHIPS.map((c) => c.id);
 
 function ChecklistTable({
   items,
   onPostDue,
   dueLabel,
   layout = "list",
+  vis,
+  registerFit,
 }: {
   items: CloseCheck[];
   onPostDue?: () => void;
   dueLabel?: string;
   layout?: "list" | "grid";
+  vis: ReturnType<typeof useColVisible>;
+  registerFit?: (fn: () => void) => void;
 }) {
-  const cols = useColWidths("finance-manager-close-check-cols", CHECK_COLS, { min: 120 });
-  const colAligns = useColAligns("finance-manager-close-check-col-aligns-v2", Object.keys(CHECK_COLS) as Array<keyof typeof CHECK_COLS>, { detail: "left" });
+  const cols = useColWidths("prowtege-close-check-cols", CHECK_COLS, { min: 120 });
+  const colAligns = useColAligns("prowtege-close-check-col-aligns-v2", Object.keys(CHECK_COLS) as Array<keyof typeof CHECK_COLS>, { detail: "left" });
   const gridRef = useRef<HTMLDivElement>(null);
   const getters = useMemo(
     () => ({
@@ -291,11 +342,43 @@ function ChecklistTable({
     ids: sort.sorted.map((i) => i.id),
     onOpen: openCheck,
   });
+  const { openMenu } = useContextMenu();
+
+  function openCheckMenu(e: React.MouseEvent, item: CloseCheck) {
+    openMenu(e, [
+      ...(item.href
+        ? [
+            {
+              id: "open",
+              label: "Open section",
+              onSelect: () => navigate({ to: item.href! }),
+            },
+          ]
+        : []),
+      ...(item.id === "recurring" && onPostDue && dueLabel
+        ? [
+            {
+              id: "post-due",
+              label: `Post due (${dueLabel})`,
+              onSelect: () => onPostDue(),
+            },
+          ]
+        : []),
+      {
+        id: "copy-check",
+        label: "Copy check detail",
+        onSelect: () => void copyText(`${item.label} — ${item.detail}`, "Checklist item"),
+      },
+    ]);
+  }
   function fit(id: keyof typeof CHECK_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
     if (!table) return;
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
   }
+  registerFit?.(() => {
+    for (const c of CHECK_CHIPS) fit(c.id, c.label);
+  });
   if (layout === "grid") {
     return (
       <div className="item-cards">
@@ -313,6 +396,7 @@ function ChecklistTable({
                 tabIndex={open ? 0 : undefined}
                 title={open ? "Tap to open" : undefined}
                 onClick={open}
+                onContextMenu={(e) => openCheckMenu(e, item)}
                 onKeyDown={
                   open
                     ? (e) => {
@@ -354,6 +438,7 @@ function ChecklistTable({
       ref={pointer.bindContainer(gridRef)}
       tabIndex={0}
       className="list-card outline-none"
+      {...vis.hideAttrs}
       onMouseDown={(e) => {
         const t = e.target as HTMLElement | null;
         if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
@@ -364,7 +449,7 @@ function ChecklistTable({
       <table ref={cols.tableRef} className="text-sm" style={closeListTableStyle(cols.tableWidth)}>
         <colgroup>
           {(Object.keys(CHECK_COLS) as Array<keyof typeof CHECK_COLS>).map((id) => (
-            <col key={id} className={closeColClass(id, "detail")} style={closeColWidthStyle(id, cols.widths[id], "detail")} />
+            <col key={id} className={closeColClass(id, "detail")} style={vis.on[id] === false ? { width: 0, display: "none" } : closeColWidthStyle(id, cols.widths[id], "detail")} data-col={id} />
           ))}
         </colgroup>
         <thead>
@@ -389,6 +474,7 @@ function ChecklistTable({
                 data-focused={pointer.activeId === item.id ? "true" : undefined}
                 data-row-id={item.id}
                 aria-current={pointer.activeId === item.id ? "true" : undefined}
+                onContextMenu={(e) => openCheckMenu(e, item)}
                 title={
                   item.href
                     ? tapOpens
@@ -411,7 +497,7 @@ function ChecklistTable({
                 <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
                   <span className={item.ok ? "text-emerald-700 dark:text-emerald-400" : "text-foreground/80"}>{item.ok ? "Clear" : "Blocked"}</span>
                 </td>
-                <td className={cn("px-4 py-3 col-fill", alignClass(colAligns.aligns.detail ?? "left"))} data-col="detail" data-align={colAligns.aligns.detail ?? "left"}>
+                <td className={cn("px-4 py-3", alignClass(colAligns.aligns.detail ?? "left"))} data-col="detail" data-align={colAligns.aligns.detail ?? "left"}>
                   <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
                     <span className="min-w-0 flex-1">
                       {item.href ? (
@@ -446,8 +532,6 @@ function ChecklistTable({
   );
 }
 
-const SNAP_COLS = { bank: 200, balance: 140, statement: 160 } as const;
-
 function SnapshotTable({
   banks,
   currency,
@@ -455,189 +539,85 @@ function SnapshotTable({
   banks: Array<{ bankId: string; nickname: string; balance: number; lastStatementDate: string }>;
   currency: string;
 }) {
-  const cols = useColWidths("finance-manager-close-snap-cols", SNAP_COLS);
-  const colAligns = useColAligns("finance-manager-close-snap-col-aligns", Object.keys(SNAP_COLS) as Array<keyof typeof SNAP_COLS>);
-  const gridRef = useRef<HTMLDivElement>(null);
-  const getters = useMemo(
-    () => ({
-      bank: (b: (typeof banks)[number]) => b.nickname,
-      balance: (b: (typeof banks)[number]) => b.balance,
-      statement: (b: (typeof banks)[number]) => b.lastStatementDate,
-    }),
-    [],
-  );
-  const sort = useEntrySort(banks, "bank", getters, "asc");
-  const pointer = useTableKeyboardFocus({
-    ids: sort.sorted.map((b) => b.bankId),
-  });
-  function fit(id: keyof typeof SNAP_COLS, label: string) {
-    const table = gridRef.current?.querySelector("table");
-    if (!table) return;
-    cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
-  }
   return (
-    <div
-      ref={pointer.bindContainer(gridRef)}
-      tabIndex={0}
-      className="list-card outline-none"
-      onMouseDown={(e) => {
-        const t = e.target as HTMLElement | null;
-        if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
-        (e.currentTarget as HTMLElement).focus({ preventScroll: true });
-      }}
-    >
-      <div className="list-grid">
-      <table ref={cols.tableRef} className="text-sm" style={closeListTableStyle(cols.tableWidth)}>
-        <colgroup>
-          {(Object.keys(SNAP_COLS) as Array<keyof typeof SNAP_COLS>).map((id) => (
-            <col key={id} className={closeColClass(id, "bank")} style={closeColWidthStyle(id, cols.widths[id], "bank")} />
-          ))}
-        </colgroup>
-        <thead>
-          <tr className="border-b border-border text-muted-foreground">
-            <SortHeader label="Bank" column="bank" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.bank} onWidth={(n) => cols.setWidth("bank", n)} onFit={() => fit("bank", "Bank")} align={colAligns.aligns.bank ?? "center"} onAlign={(a) => colAligns.setAlign("bank", a)} />
-            <SortHeader label="Balance" column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", "Balance")} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} />
-            <SortHeader label="Statement" column="statement" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.statement} onWidth={(n) => cols.setWidth("statement", n)} onFit={() => fit("statement", "Statement")} align={colAligns.aligns.statement ?? "center"} onAlign={(a) => colAligns.setAlign("statement", a)} />
-          </tr>
-        </thead>
-        <tbody>
-          {sort.sorted.map((b) => (
-            <tr
-              key={b.bankId}
-              className="border-b border-border/70 last:border-0"
-              data-focused={pointer.activeId === b.bankId ? "true" : undefined}
-              data-row-id={b.bankId}
-              aria-current={pointer.activeId === b.bankId ? "true" : undefined}
-              onClick={() => pointer.setActiveId(b.bankId)}
-            >
-              <td className={cn("px-4 py-3", alignClass(colAligns.aligns.bank ?? "center"))} data-col="bank" data-align={colAligns.aligns.bank ?? "center"}>{b.nickname}</td>
-              <td className={cn("px-4 py-3", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
-                <Money amount={b.balance} currency={currency} />
-              </td>
-              <td className={cn("px-4 py-3", alignClass(colAligns.aligns.statement ?? "center"))} data-col="statement" data-align={colAligns.aligns.statement ?? "center"}>{b.lastStatementDate ? formatDate(b.lastStatementDate) : "—"}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      </div>
-    </div>
+    <SmartDataTable
+      storageKey="prowtege-close-snap"
+      rows={banks}
+      rowKey={(b) => b.bankId}
+      defaultSortKey="bank"
+      searchPlaceholder="Search snapshot bank…"
+      searchText={(b) => `${b.nickname} ${b.lastStatementDate || ""}`}
+      columns={[
+        { id: "bank", label: "Bank", defaultWidth: 220, fill: true, sortValue: (b) => b.nickname, render: (b) => b.nickname },
+        {
+          id: "balance",
+          label: "Balance",
+          defaultWidth: 160,
+          sortValue: (b) => b.balance,
+          cellClassName: "tabular-nums whitespace-nowrap font-medium",
+          render: (b) => <Money amount={b.balance} currency={currency} />,
+        },
+        {
+          id: "statement",
+          label: "Statement",
+          defaultWidth: 150,
+          sortValue: (b) => b.lastStatementDate || "",
+          cellClassName: "tabular-nums",
+          render: (b) => (b.lastStatementDate ? formatDate(b.lastStatementDate) : "—"),
+        },
+      ]}
+      renderCard={(b) => ({
+        title: b.nickname,
+        subtitle: b.lastStatementDate ? `Statement ${formatDate(b.lastStatementDate)}` : "No statement",
+        amount: <Money amount={b.balance} currency={currency} />,
+      })}
+    />
   );
 }
 
-const AUDIT_COLS = {
-  when: 180,
-  who: 120,
-  action: 120,
-  detail: 240,
-  old: 140,
-  next: 140,
-} as const;
-
 function AuditTable({ rows }: { rows: AuditEvent[] }) {
-  const [query, setQuery] = useState("");
   const [action, setAction] = useState("all");
   const actions = useMemo(() => {
     const set = new Set(rows.map((r) => r.action).filter(Boolean));
     return ["all", ...[...set].sort()];
   }, [rows]);
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return rows.filter((ev) => {
-      if (action !== "all" && ev.action !== action) return false;
-      if (!q) return true;
-      return [ev.who, ev.action, ev.detail, ev.old, ev.new, new Date(ev.at).toLocaleString()].join(" ").toLowerCase().includes(q);
-    });
-  }, [rows, query, action]);
-  const getters = useMemo(
-    () => ({
-      when: (e: AuditEvent) => e.at,
-      who: (e: AuditEvent) => e.who,
-      action: (e: AuditEvent) => e.action,
-      detail: (e: AuditEvent) => e.detail,
-      old: (e: AuditEvent) => e.old,
-      next: (e: AuditEvent) => e.new,
-    }),
-    [],
+  const filtered = useMemo(
+    () => (action === "all" ? rows : rows.filter((ev) => ev.action === action)),
+    [rows, action],
   );
-  const sort = useEntrySort(filtered, "when", getters, "desc");
-  const cols = useColWidths("finance-manager-audit-cols", AUDIT_COLS);
-  const colAligns = useColAligns("finance-manager-audit-col-aligns", Object.keys(AUDIT_COLS) as Array<keyof typeof AUDIT_COLS>, { detail: "left" });
-  const gridRef = useRef<HTMLDivElement>(null);
-  const pointer = useTableKeyboardFocus({
-    ids: sort.sorted.map((e) => e.id),
-  });
-  function fit(id: keyof typeof AUDIT_COLS, label: string) {
-    const table = gridRef.current?.querySelector("table");
-    if (!table) return;
-    cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
-  }
   return (
-    <div>
-      <ListToolbar query={query} onQuery={setQuery} placeholder="Search audit" label="Search audit">
-        <FilterPills
-          value={action}
-          onChange={setAction}
-          label="Action"
-          options={actions.map((id) => ({ id, label: id === "all" ? "All" : id }))}
-        />
-      </ListToolbar>
-      <div
-        ref={pointer.bindContainer(gridRef)}
-        tabIndex={0}
-        className="list-card outline-none"
-        onMouseDown={(e) => {
-          const t = e.target as HTMLElement | null;
-          if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
-          (e.currentTarget as HTMLElement).focus({ preventScroll: true });
-        }}
-      >
-        <div className="list-grid">
-      <table ref={cols.tableRef} className="text-sm" style={closeListTableStyle(cols.tableWidth)}>
-          <colgroup>
-            {(Object.keys(AUDIT_COLS) as Array<keyof typeof AUDIT_COLS>).map((id) => (
-              <col key={id} className={closeColClass(id, "detail")} style={closeColWidthStyle(id, cols.widths[id], "detail")} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              <SortHeader label="When" column="when" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.when} onWidth={(n) => cols.setWidth("when", n)} onFit={() => fit("when", "When")} align={colAligns.aligns.when ?? "center"} onAlign={(a) => colAligns.setAlign("when", a)} />
-              <SortHeader label="Who" column="who" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.who} onWidth={(n) => cols.setWidth("who", n)} onFit={() => fit("who", "Who")} align={colAligns.aligns.who ?? "center"} onAlign={(a) => colAligns.setAlign("who", a)} />
-              <SortHeader label="Action" column="action" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.action} onWidth={(n) => cols.setWidth("action", n)} onFit={() => fit("action", "Action")} align={colAligns.aligns.action ?? "center"} onAlign={(a) => colAligns.setAlign("action", a)} />
-              <SortHeader label="Detail" column="detail" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.detail} onWidth={(n) => cols.setWidth("detail", n)} onFit={() => fit("detail", "Detail")} align={colAligns.aligns.detail ?? "left"} onAlign={(a) => colAligns.setAlign("detail", a)} fill />
-              <SortHeader label="Old" column="old" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.old} onWidth={(n) => cols.setWidth("old", n)} onFit={() => fit("old", "Old")} align={colAligns.aligns.old ?? "center"} onAlign={(a) => colAligns.setAlign("old", a)} />
-              <SortHeader label="New" column="next" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.next} onWidth={(n) => cols.setWidth("next", n)} onFit={() => fit("next", "New")} align={colAligns.aligns.next ?? "center"} onAlign={(a) => colAligns.setAlign("next", a)} />
-            </tr>
-          </thead>
-          <tbody>
-            {sort.sorted.length === 0 ? (
-              <tr>
-                <td colSpan={6} className="px-4 py-6 text-center text-muted-foreground">
-                  No events match.
-                </td>
-              </tr>
-            ) : (
-              sort.sorted.map((ev) => (
-                <tr
-                  key={ev.id}
-                  className="border-b border-border/70 last:border-0"
-                  data-focused={pointer.activeId === ev.id ? "true" : undefined}
-                  data-row-id={ev.id}
-                  aria-current={pointer.activeId === ev.id ? "true" : undefined}
-                  onClick={() => pointer.setActiveId(ev.id)}
-                >
-                  <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.when ?? "center"))} data-col="when" data-align={colAligns.aligns.when ?? "center"}>{new Date(ev.at).toLocaleString()}</td>
-                  <td className={cn("px-4 py-3", alignClass(colAligns.aligns.who ?? "center"))} data-col="who" data-align={colAligns.aligns.who ?? "center"}>{ev.who || "this browser"}</td>
-                  <td className={cn("px-4 py-3", alignClass(colAligns.aligns.action ?? "center"))} data-col="action" data-align={colAligns.aligns.action ?? "center"}>{ev.action}</td>
-                  <td className={cn("px-4 py-3 col-fill", alignClass(colAligns.aligns.detail ?? "left"))} data-col="detail" data-align={colAligns.aligns.detail ?? "left"}>{ev.detail}</td>
-                  <td className={cn("px-4 py-3", alignClass(colAligns.aligns.old ?? "center"))} data-col="old" data-align={colAligns.aligns.old ?? "center"}>{ev.old}</td>
-                  <td className={cn("px-4 py-3", alignClass(colAligns.aligns.next ?? "center"))} data-col="next" data-align={colAligns.aligns.next ?? "center"}>{ev.new}</td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-        </div>
-      </div>
-    </div>
+    <SmartDataTable
+      storageKey="prowtege-close-audit"
+      rows={filtered}
+      rowKey={(ev) => ev.id}
+      defaultSortKey="when"
+      defaultSortDir="desc"
+      searchPlaceholder="Search audit events…"
+      searchText={(ev) => [ev.who, ev.action, ev.detail, ev.old, ev.new, new Date(ev.at).toLocaleString()].join(" ")}
+      selects={[
+        {
+          label: "Action",
+          value: action,
+          options: actions.map((id) => ({ value: id, label: id === "all" ? "All actions" : id })),
+          onChange: setAction,
+        },
+      ]}
+      onClearFilters={() => setAction("all")}
+      empty="No events match."
+      columns={[
+        { id: "when", label: "When", defaultWidth: 170, sortValue: (e) => e.at, cellClassName: "whitespace-nowrap tabular-nums", render: (e) => new Date(e.at).toLocaleString() },
+        { id: "who", label: "Who", defaultWidth: 120, sortValue: (e) => e.who, render: (e) => e.who || runtimeDevicePhrase() },
+        { id: "action", label: "Action", defaultWidth: 120, sortValue: (e) => e.action, render: (e) => e.action },
+        { id: "detail", label: "Detail", defaultWidth: 260, fill: true, sortValue: (e) => e.detail, render: (e) => e.detail },
+        { id: "old", label: "Old", defaultWidth: 130, sortValue: (e) => e.old, render: (e) => e.old || "—" },
+        { id: "next", label: "New", defaultWidth: 130, sortValue: (e) => e.new, render: (e) => e.new || "—" },
+      ]}
+      renderCard={(e) => ({
+        title: e.detail || e.action,
+        subtitle: `${new Date(e.at).toLocaleString()} · ${e.who || runtimeDevicePhrase()}`,
+        badge: <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">{e.action}</span>,
+        details: e.old || e.new ? [{ label: "Old", value: e.old || "—" }, { label: "New", value: e.new || "—" }] : undefined,
+      })}
+    />
   );
 }

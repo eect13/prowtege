@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { normalizeBooks } from "./normalize.ts";
 import { createBill, createCashSale, payEmployee, payEmployees, updateReceipt } from "./actions.ts";

@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useState, useTransition } from "react";
 import { usePhoneUi } from "@/lib/phone-layout";
+import { useSyncBusyStatus } from "@/components/status-bar";
 import { Check, ChevronDown } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
@@ -39,13 +40,17 @@ export function CompanySwitcher({ className }: { className?: string } = {}) {
   );
   const [newOpen, setNewOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [switching, startSwitch] = useTransition();
+  useSyncBusyStatus(switching, "Switching company…");
   const phone = usePhoneUi();
   const active = companies[activeId];
   const name = active?.settings.companyName ?? "Company";
 
   function pick(id: string) {
-    switchCompany(id);
     setPickerOpen(false);
+    startSwitch(() => {
+      switchCompany(id);
+    });
   }
 
   const trigger = (

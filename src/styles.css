@@ -23,8 +23,8 @@
   --color-accent-foreground: #1a1916;
   --color-destructive: #9b3a2f;
   --color-destructive-foreground: #fbfaf6;
-  --color-border: #d9d3c5;
-  --color-input: #d4cec0;
+  --color-border: #968f7f;
+  --color-input: #8f8879;
   --color-ring: #243542;
   --color-sidebar: #ebe6db;
   --color-sidebar-foreground: #1a1916;
@@ -49,12 +49,12 @@
 :root {
   color-scheme: light;
   --app-ui-zoom: 1;
-  /* Shared list/grid spacing — Comfortable only (Options density removed) */
+  /* Shared list/grid spacing — Comfortable (uniform 12px card gap and inset) */
   --list-cell-px: 0.85rem;
   --list-cell-py: 0.75rem;
-  --list-card-gap: 0.65rem;
-  /* Gestalt: inset >= gap so the card group breathes from chrome more than cards from each other */
-  --list-grid-inset: 0.85rem;
+  --list-card-gap: 0.75rem;
+  /* Gestalt: uniform 12px outer inset and 12px inner card gap across all card grids */
+  --list-grid-inset: 0.75rem;
   --list-check-col: 2.75rem;
   --list-check-pad-x: 0.25rem;
   --list-actions-px: 0.75rem;
@@ -63,19 +63,6 @@
   --list-tick-hit: 2.25rem;
   --list-type: 12px;
   --register-font: 12px;
-}
-:root[data-list-density="comfortable"] {
-  --list-cell-px: 0.85rem;
-  --list-cell-py: 0.75rem;
-  --list-card-gap: 0.65rem;
-  /* Gestalt: inset >= gap so the card group breathes from chrome more than cards from each other */
-  --list-grid-inset: 0.85rem;
-  --list-check-col: 2.75rem;
-  --list-check-pad-x: 0.25rem;
-  --list-actions-px: 0.75rem;
-  --list-actions-min: 4rem;
-  --list-flex-min: 9rem;
-  --list-tick-hit: 2.25rem;
 }
 
 /* Display zoom scales the workspace only — NOT html.
@@ -113,8 +100,8 @@
   --color-accent-foreground: #ece8df;
   --color-destructive: #e09288;
   --color-destructive-foreground: #1a1916;
-  --color-border: #4a463c;
-  --color-input: #4a463c;
+  --color-border: #6f6a5e;
+  --color-input: #757063;
   --color-ring: #d6cfc0;
   --color-sidebar: #191816;
   --color-sidebar-foreground: #ece8df;
@@ -182,6 +169,25 @@
 
   .app-mark-ink {
     fill: var(--color-primary-foreground);
+  }
+
+  @keyframes appAgentPulse {
+    0%, 100% {
+      transform: translateY(0) scale(1);
+    }
+    50% {
+      transform: translateY(-2px) scale(1.03);
+    }
+  }
+
+  .app-agent-pulse {
+    animation: appAgentPulse 1.6s ease-in-out infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-agent-pulse {
+      animation: none;
+    }
   }
 
   .desk-stats {
@@ -258,13 +264,11 @@
   }
 
   .close-sticky {
-    position: sticky;
-    top: 0;
-    z-index: 4;
-    margin-inline: -0.75rem;
-    padding: 0.65rem 0.75rem 0.85rem;
-    background: var(--color-background);
-    box-shadow: 0 1px 0 color-mix(in oklab, var(--color-foreground) 8%, transparent);
+    position: relative;
+    z-index: 1;
+    padding: 0.65rem 0 0.85rem;
+    background: transparent;
+    border-bottom: 1px solid color-mix(in oklab, var(--color-foreground) 8%, transparent);
   }
 
   .proof-board {
@@ -386,6 +390,8 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
+    padding-bottom: 0.75rem;
+    mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%);
   }
 
   .app-header-bar {
@@ -783,9 +789,9 @@
   }
 
   [data-open="true"]:focus-visible {
-    outline: none;
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
     background-color: color-mix(in oklab, var(--color-primary) 9%, var(--color-card));
-    box-shadow: none;
   }
 
   .register-matrix {
@@ -922,6 +928,12 @@
   }
 
   .register-matrix .register-bank-select {
+    display: inline-flex !important;
+    align-items: center;
+    justify-content: center;
+    width: auto !important;
+    max-width: 100%;
+    white-space: nowrap !important;
     height: 1.85em;
     min-height: 1.85em;
     font-size: 1em;
@@ -1049,15 +1061,16 @@
   }
 
   .item-card:focus-visible {
-    outline: none;
+    outline: 2px solid var(--color-ring);
+    outline-offset: 2px;
     background: color-mix(in oklab, var(--color-primary) 9%, var(--color-card));
-    box-shadow: none;
   }
 
   .workspace-split {
     display: grid;
     gap: 1rem;
     grid-template-columns: 1fr;
+    align-items: start;
   }
 
   .reports-aging {
@@ -1874,6 +1887,21 @@
     zoom: var(--print-preview-zoom, 1);
   }
 
+  .print-paper-stack[data-view-mode="grid"] {
+    display: grid;
+    grid-template-columns: repeat(2, auto);
+    justify-content: center;
+    align-items: start;
+    gap: 1.25rem;
+  }
+
+  @media (max-width: 719px) {
+    .print-paper-stack[data-view-mode="grid"] {
+      grid-template-columns: 1fr;
+      justify-items: center;
+    }
+  }
+
   @supports not (zoom: 1) {
     .print-paper-stack {
       transform: scale(var(--print-preview-zoom, 1));
@@ -1904,6 +1932,24 @@
     overflow: hidden;
   }
 
+  .print-page-window.print-page-window-clip {
+    width: calc(100% - var(--print-margin-l, 0.5in) - var(--print-margin-r, 0.5in));
+    height: var(--print-clip-h, calc(100% - var(--print-margin-t, 0.5in) - var(--print-margin-b, 0.65in)));
+    max-height: calc(100% - var(--print-margin-t, 0.5in) - var(--print-margin-b, 0.65in));
+    margin: var(--print-margin-t, 0.5in) var(--print-margin-r, 0.5in) 0 var(--print-margin-l, 0.5in);
+  }
+
+  .print-page-window.print-page-window-fit {
+    width: calc(100% - var(--print-margin-l, 0.5in) - var(--print-margin-r, 0.5in));
+    height: calc(100% - var(--print-margin-t, 0.5in) - var(--print-margin-b, 0.65in));
+    margin: var(--print-margin-t, 0.5in) var(--print-margin-r, 0.5in) 0 var(--print-margin-l, 0.5in);
+  }
+
+  .print-page-window-clip .print-sheet,
+  .print-page-window-fit .print-sheet {
+    padding: 0;
+  }
+
   .print-page-shift {
     position: relative;
     top: var(--print-shift, 0);
@@ -1921,9 +1967,13 @@
     position: absolute;
     left: -12000px;
     top: 0;
-    width: var(--print-page-w, 8.5in);
+    width: calc(var(--print-page-w, 8.5in) - var(--print-margin-l, 0.5in) - var(--print-margin-r, 0.5in));
     visibility: hidden;
     pointer-events: none;
+  }
+
+  .print-measure .print-sheet {
+    padding: 0;
   }
 
   @media (max-width: 639px) {
@@ -2492,6 +2542,16 @@ body[data-print-paper="a5"] .register-print-head {
 
 @media print {
   .print-sheet,
+  body.printing .print-page-window-clip,
+  body.printing .print-page-window-fit {
+    margin: 0 !important;
+    width: 100% !important;
+  }
+
+  body.printing .print-paper-stack[data-view-mode="grid"] {
+    display: block !important;
+  }
+
   body.printing .print-sheet {
     font-size: calc(var(--register-font, 12px) * var(--print-type, 1));
     padding: 0;
@@ -2652,6 +2712,16 @@ body[data-print-paper="a5"] .register-print-head {
     page-break-after: auto;
   }
 
+  body.printing .print-page-window-clip,
+  body.printing .print-page-window-fit {
+    margin: 0 !important;
+    width: 100% !important;
+  }
+
+  body.printing .print-paper-stack[data-view-mode="grid"] {
+    display: block !important;
+  }
+
   body.printing .print-sheet {
     display: block;
     width: 100%;
@@ -2794,6 +2864,12 @@ body[data-print-paper="a5"] .register-print-head {
 
 /* Unlayered so register type size beats Tailwind h-11 / text-sm / text-xs. */
 .register-matrix .register-bank-select {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: auto !important;
+  max-width: 100%;
+  white-space: nowrap !important;
   height: 1.85em;
   min-height: 1.85em;
   font-size: 1em;
@@ -3684,10 +3760,7 @@ html.tauri-android .app-header-inner {
   }
 }
 
-/* Options page — phone polish (v3.62.24) */
-.options-jump {
-  display: none;
-}
+/* Options page — phone & desktop layout polish */
 .options-switch-row {
   display: flex;
   align-items: center;
@@ -3704,19 +3777,6 @@ html.tauri-android .app-header-inner {
   display: block;
 }
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
-  .options-jump {
-    display: flex;
-    flex-wrap: nowrap;
-    gap: 0.4rem;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    padding: 0.15rem 0 0.55rem;
-    margin-bottom: 0.15rem;
-    scrollbar-width: none;
-  }
-  .options-jump::-webkit-scrollbar {
-    display: none;
-  }
   .options-jump-chip {
     flex: 0 0 auto;
     display: inline-flex;
@@ -3867,7 +3927,14 @@ html.tauri-android .app-header-inner {
   .recon-phone-list:not(.is-list) li {
     margin: 0;
   }
-  .register-select-bar.phone-safe-bar,
+  .register-select-bar {
+    position: fixed;
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: calc(4.5rem + env(safe-area-inset-bottom, 0px));
+    z-index: 42;
+    margin-top: 0 !important;
+  }
   .recon-finish-bar.phone-safe-bar {
     position: sticky;
     bottom: 0;
@@ -4077,7 +4144,7 @@ body.is-phone-move-dragging {
   padding: var(--list-grid-inset);
 }
 .register-desk-grid[data-layout="grid"] > ul {
-  max-width: min(52rem, 100%);
+  max-width: 100%;
 }
 .register-desk-grid[data-layout="grid"] > ul > li,
 .register-phone-list:not(.is-list) > ul > li,
@@ -4327,7 +4394,8 @@ body.is-phone-move-dragging {
   padding-inline: 0.15rem;
 }
 .options-shortcut-keys {
-  flex: 0 0 7.5rem;
+  flex: 0 0 auto;
+  min-width: 7.5rem;
   display: inline-flex;
   justify-content: flex-end;
   padding: 0.15rem 0.45rem;
@@ -4412,9 +4480,8 @@ body.is-phone-move-dragging {
   margin-inline-start: 0;
 }
 
-/* Density: SortHeader hit target follows --list-* */
-:root[data-list-density="comfortable"] .sort-header-main,
-:root:not([data-list-density]) .sort-header-main {
+/* SortHeader hit target follows --list-* */
+.sort-header-main {
   min-height: 2.5rem;
 }
 
@@ -5982,7 +6049,7 @@ body.is-phone-move-dragging {
   --color-table-title: var(--color-muted-foreground);
   --color-table-select: color-mix(in oklab, var(--color-primary) 12%, var(--color-table));
   --color-table-hover: color-mix(in oklab, var(--color-foreground) 4%, var(--color-table));
-  --color-table-divider: color-mix(in oklab, var(--color-border) 80%, transparent);
+  --color-table-divider: color-mix(in oklab, var(--color-border) 50%, transparent);
   --color-party-pane: var(--color-table);
 }
 .dark {
@@ -5991,7 +6058,7 @@ body.is-phone-move-dragging {
   --color-table-title: var(--color-muted-foreground);
   --color-table-select: color-mix(in oklab, var(--color-primary) 16%, var(--color-table));
   --color-table-hover: color-mix(in oklab, var(--color-foreground) 6%, var(--color-table));
-  --color-table-divider: color-mix(in oklab, var(--color-border) 80%, transparent);
+  --color-table-divider: color-mix(in oklab, var(--color-border) 50%, transparent);
   --color-party-pane: var(--color-table);
 }
 
@@ -6225,7 +6292,9 @@ thead button.sort-header-label:hover {
 }
 
 .list-grid td.col-actions button,
-.list-grid td[data-col="actions"] button {
+.list-grid td.col-actions a,
+.list-grid td[data-col="actions"] button,
+.list-grid td[data-col="actions"] a {
   height: 2.15em;
   min-height: 2.15em;
   font-size: 1em;
@@ -6241,7 +6310,8 @@ thead button.sort-header-label:hover {
   padding-right: 0;
 }
 
-.list-grid td.col-actions button svg {
+.list-grid td.col-actions button svg,
+.list-grid td.col-actions a svg {
   width: 1em;
   height: 1em;
 }
@@ -6773,13 +6843,19 @@ button.party-card-row {
   padding: var(--list-grid-inset);
 }
 
+.item-card {
+  display: flex;
+  flex-direction: column;
+}
 .register-phone-card,
 .recon-phone-card,
 .item-card,
 .party-card-row,
 a.party-card-row,
 button.party-card-row {
-  border-radius: 1rem;
+  width: 100%;
+  height: 100%;
+  border-radius: 0.875rem;
   /* Density tokens beat leftover Tailwind px-* / py-* on cards */
   padding: var(--list-cell-py) var(--list-cell-px) !important;
   min-height: 0;
@@ -6843,8 +6919,10 @@ button.party-card-row {
 }
 .item-card-virt > .item-card,
 .item-card-virt > .party-card-row,
-.item-card-virt > button {
+.item-card-virt > button,
+.item-card-virt > div {
   width: 100%;
+  height: 100%;
 }
 
 /* v3.63.18 — phone empty Grid pad, Close clip, sheet overflow, register money */
@@ -6956,16 +7034,34 @@ button.party-card-row {
     line-height: 1.4 !important;
   }
   .register-toolbar-actions {
+    display: flex !important;
     flex-wrap: wrap !important;
-    justify-content: flex-start;
+    align-items: center;
+    justify-content: center;
+    width: 100%;
+    gap: 0.5rem;
   }
-  .register-toolbar-actions > * {
-    flex: 0 1 auto !important;
+  .register-toolbar-actions > span[aria-hidden] {
+    display: none !important;
+  }
+  .register-toolbar-actions > .filter-pills {
+    flex: 1 0 100% !important;
+    max-width: none !important;
+    width: 100%;
+    justify-content: center;
+    flex-wrap: nowrap !important;
+    overflow-x: auto;
+  }
+  .register-toolbar-actions > :not(.filter-pills) {
+    flex: 1 1 calc(50% - 0.25rem) !important;
+    max-width: none !important;
     min-width: 0;
   }
   .filter-pills {
-    flex-wrap: wrap;
-    overflow: visible;
+    flex-wrap: nowrap;
+    justify-content: center;
+    width: 100%;
+    overflow-x: auto;
   }
   .list-grid td.col-actions,
   .list-grid td[data-col="actions"] {
@@ -6981,11 +7077,20 @@ button.party-card-row {
     justify-content: center;
   }
   .list-grid td.col-actions button,
-  .list-grid td[data-col="actions"] button {
+  .list-grid td.col-actions a,
+  .list-grid td[data-col="actions"] button,
+  .list-grid td[data-col="actions"] a {
     height: 2rem !important;
     min-height: 2rem !important;
     padding-left: 0.5rem !important;
     padding-right: 0.5rem !important;
+  }
+  .list-grid td.col-actions button.size-8,
+  .list-grid td.col-actions button.px-0 {
+    width: 2rem !important;
+    min-width: 2rem !important;
+    padding-left: 0 !important;
+    padding-right: 0 !important;
   }
 }
 
@@ -7048,4 +7153,200 @@ button.party-card-row {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* =============================================================================
+   Context menu & responsive scrollable tabs (v4.0.0)
+   Unlayered z-index 220 stays above .dialog-sheet (60), Confirm (80), & poppers (120).
+   ============================================================================= */
+.prowtege-context-menu {
+  z-index: 220;
+}
+
+.scrollable-tabs-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.scrollable-tabs-nudge {
+  position: absolute;
+  top: 50%;
+  z-index: 10;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  transform: translateY(-50%);
+  border-radius: 9999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  color: var(--color-foreground);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.14);
+}
+.scrollable-tabs-nudge-left {
+  left: 0.25rem;
+}
+.scrollable-tabs-nudge-right {
+  right: 0.25rem;
+}
+@media (hover: none) and (pointer: coarse) {
+  .scrollable-tabs-nudge {
+    display: none;
+  }
+}
+
+/* =============================================================================
+   Sticky Header Toggle (v4.1.0+)
+   ============================================================================= */
+html[data-sticky-header="off"] .close-sticky,
+html[data-sticky-header="off"] .register-sticky-chrome,
+html[data-sticky-header="off"] .recon-aging.is-sticky,
+html[data-sticky-header="off"] .list-grid thead th,
+html[data-sticky-header="off"] .register-matrix thead th,
+html[data-sticky-header="off"] .recon-table-card thead th,
+html[data-sticky-header="off"] .party-dir-table thead th,
+html[data-sticky-header="off"] .party-txn-table thead th,
+html[data-sticky-header="off"] .register-matrix thead th.col-date,
+html[data-sticky-header="off"] .recon-table-card thead th[data-col="date"],
+html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
+  position: static !important;
+  top: auto !important;
+  left: auto !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
+  html[data-sticky-header="off"] .app-zoom-root,
+  html[data-sticky-header="off"] .app-workspace {
+    height: auto !important;
+    min-height: 100dvh;
+    overflow: visible !important;
+  }
+  html[data-sticky-header="off"] main[data-workspace-scroll] {
+    overflow-y: visible !important;
+  }
+}
+
+@keyframes statusProgressSlide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+.status-progress-bar {
+  animation: statusProgressSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+/* =============================================================================
+   v5.1.0 — 2-Pane Options Console + Non-Blocking Floating Coach Dock
+   ============================================================================= */
+
+.options-console {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: 1fr;
+  align-items: start;
+}
+
+.options-nav-mobile {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.4rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 0.15rem 0 0.35rem;
+  scrollbar-width: none;
+}
+.options-nav-mobile::-webkit-scrollbar {
+  display: none;
+}
+
+.options-nav-desktop {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .options-console {
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 1.5rem;
+  }
+  .options-nav-mobile {
+    display: none;
+  }
+  .options-nav-desktop {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    position: sticky;
+    top: 1rem;
+  }
+}
+
+.options-nav-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  border-radius: 0.75rem;
+  padding: 0.6rem 0.8rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--color-muted-foreground);
+  text-align: left;
+  transition: background-color 140ms ease, color 140ms ease;
+}
+.options-nav-btn:hover {
+  background: color-mix(in oklab, var(--color-muted) 75%, transparent);
+  color: var(--color-foreground);
+}
+.options-nav-btn[aria-current="page"] {
+  background: color-mix(in oklab, var(--color-primary) 12%, var(--color-card));
+  color: var(--color-primary);
+  font-weight: 600;
+}
+
+.coach-dock {
+  position: fixed;
+  right: 1rem;
+  bottom: 2.75rem;
+  z-index: 48;
+  width: min(24rem, calc(100vw - 1.5rem));
+  border-radius: 1rem;
+  border: 1px solid var(--color-border);
+  background: color-mix(in oklab, var(--color-card) 96%, transparent);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 12px 32px -8px rgb(0 0 0 / 0.22);
+}
+
+@media (max-width: 767px) {
+  .coach-dock {
+    right: 0.75rem;
+    left: 0.75rem;
+    width: auto;
+    bottom: 4.5rem;
+  }
+}
+
+@keyframes coachSpotlightPulse {
+  0%, 100% {
+    box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 55%, transparent);
+  }
+  50% {
+    box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-primary) 22%, transparent);
+  }
+}
+
+[data-coach-active="true"] {
+  outline: 2px solid var(--color-primary) !important;
+  outline-offset: 2px;
+  border-radius: 0.75rem;
+  animation: coachSpotlightPulse 1.6s ease-in-out infinite;
 }

@@ -3,6 +3,7 @@ import { parseDateFormat } from "./format";
 import { parseMethod } from "./methods";
 import { ensureRegisterOrder } from "./register";
 import { capAuditEvents } from "./audit-cap";
+import { stripDangerousKeys } from "./schemas";
 import type { Employee, PayType,  Account, AuditEvent, Bank, Bill, CheckRecord, CloseSnapshot, Customer, FinanceData, Invoice, JournalEntry, Receipt, ReconStatement, Vendor } from "./types";
 
 function asArray<T>(value: unknown): T[] {
@@ -10,7 +11,8 @@ function asArray<T>(value: unknown): T[] {
 }
 
 export function normalizeBooks(raw: unknown): FinanceData {
-  const p = (raw && typeof raw === "object" ? raw : {}) as Partial<FinanceData> & Record<string, unknown>;
+  const safeRaw = raw && typeof raw === "object" ? stripDangerousKeys(raw) : raw;
+  const p = (safeRaw && typeof safeRaw === "object" ? safeRaw : {}) as Partial<FinanceData> & Record<string, unknown>;
   const rawSettings =
     p.settings && typeof p.settings === "object" && !Array.isArray(p.settings)
       ? (p.settings as unknown as Record<string, unknown>)
@@ -24,6 +26,7 @@ export function normalizeBooks(raw: unknown): FinanceData {
     registerFontSize: Number.isFinite(font) ? Math.min(18, Math.max(10, Math.round(font))) : 12,
     registerColumns: normalizeRegisterCols(merged.registerColumns),
     closedThrough: typeof merged.closedThrough === "string" ? merged.closedThrough : "",
+    allowEditClosedPeriods: Boolean(merged.allowEditClosedPeriods),
     useThousandSeparators: merged.useThousandSeparators !== false,
     decimalPlaces: Number.isFinite(decimals) ? Math.min(4, Math.max(0, Math.round(decimals))) : 2,
     dateFormat: parseDateFormat(merged.dateFormat),
@@ -56,8 +59,8 @@ export function normalizeBooks(raw: unknown): FinanceData {
   }));
   const receipts = asArray<Receipt>(p.receipts).map((r, i) => {
     let recon = parseRecon(r.recon);
-    // Voided receipts never clear the bank — heal legacy void+cleared stubs.
-    if (r.status === "void" && recon !== "reconciled") recon = "pending";
+    // Voided or held (undeposited safekeep) receipts never clear the bank.
+    if ((r.status === "void" || r.status === "held") && recon !== "reconciled") recon = "pending";
     return {
       ...r,
       lines: Array.isArray(r.lines) ? r.lines : [],
@@ -65,6 +68,10 @@ export function normalizeBooks(raw: unknown): FinanceData {
       memo: r.memo ?? "",
       method: parseMethod(r.method),
       checkNumber: r.checkNumber ?? "",
+      ...(typeof r.postDate === "string" && r.postDate ? { postDate: r.postDate } : {}),
+      ...(typeof r.issuingBank === "string" && r.issuingBank ? { issuingBank: r.issuingBank } : {}),
+      ...(typeof r.accountId === "string" && r.accountId ? { accountId: r.accountId } : {}),
+      ...(typeof r.depositedDate === "string" && r.depositedDate ? { depositedDate: r.depositedDate } : {}),
       sortOrder: typeof r.sortOrder === "number" ? r.sortOrder : i,
       recon,
       createdAt: typeof r.createdAt === "number" ? r.createdAt : i,
@@ -143,8 +150,15 @@ export function normalizeBooks(raw: unknown): FinanceData {
     notes: e.notes ?? "",
     sortOrder: typeof e.sortOrder === "number" ? e.sortOrder : i,
   }));
-  const banks = ensureSafekeeping(asArray<Bank>(p.banks), asArray<Account>(p.accounts));
-  const accounts = ensureSystemAccounts(banks.accounts, settings.modulePhPayroll);
+  const normalizedBanks = asArray<Bank>(p.banks).map((b) => {
+    const isSk = Boolean(b.isSafekeeping) || b.id === "bank-safe" || /-sk$/i.test((b.nickname || "").trim());
+    return {
+      ...b,
+      ...(isSk ? { isSafekeeping: true } : {}),
+      ...(b.parentBankId ? { parentBankId: b.parentBankId } : {}),
+    };
+  });
+  const accounts = ensureSystemAccounts(asArray<Account>(p.accounts), settings.modulePhPayroll);
   const registerOrderRaw =
     p.registerOrder && typeof p.registerOrder === "object" && !Array.isArray(p.registerOrder)
       ? (p.registerOrder as Record<string, unknown>)
@@ -156,7 +170,7 @@ export function normalizeBooks(raw: unknown): FinanceData {
 
   const base: FinanceData = {
     settings,
-    banks: banks.banks,
+    banks: normalizedBanks,
     accounts,
     customers,
     vendors,
@@ -193,44 +207,12 @@ export function normalizeBooks(raw: unknown): FinanceData {
     registerOrder: registerOrderSeed,
     nextNumbers: {
       invoice: nextNumbers.invoice ?? 1,
-      check: {
-        ...nextNumbers.check,
-        "bank-safe": nextNumbers.check?.["bank-safe"] ?? 1,
-      },
+      check: { ...(nextNumbers.check ?? {}) },
       receipt: nextNumbers.receipt ?? 1,
       bill: nextNumbers.bill ?? 1,
     },
   };
   return { ...base, registerOrder: ensureRegisterOrder(base) };
-}
-
-const SAFE_BANK: Bank = {
-  id: "bank-safe",
-  name: "Undeposited funds",
-  nickname: "Safekeeping",
-  accountNumber: "On hand",
-  openingBalance: 0,
-  accountId: "acct-1030",
-  archived: false,
-};
-
-const SAFE_ACCOUNT: Account = {
-  id: "acct-1030",
-  code: "1030",
-  name: "Cash — Safekeeping",
-  type: "asset",
-  bankId: "bank-safe",
-  system: true,
-};
-
-function ensureSafekeeping(banks: Bank[], accounts: Account[]): { banks: Bank[]; accounts: Account[] } {
-  if (banks.some((b) => b.id === SAFE_BANK.id || /safekeeping/i.test(b.nickname))) {
-    return { banks, accounts };
-  }
-  return {
-    banks: [...banks, SAFE_BANK],
-    accounts: accounts.some((a) => a.id === SAFE_ACCOUNT.id) ? accounts : [...accounts, SAFE_ACCOUNT],
-  };
 }
 
 

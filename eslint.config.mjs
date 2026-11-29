@@ -10,10 +10,16 @@ export default tseslint.config(
   {
     ignores: [
       "dist/**",
+      "builds/**",
+      "web/**",
       ".output/**",
       ".vercel/**",
       ".nitro/**",
+      "src-tauri/target/**",
+      "src-tauri/gen/**",
       "node_modules/**",
+      "test-results/**",
+      "playwright-report/**",
       "src/routeTree.gen.ts",
     ],
   },

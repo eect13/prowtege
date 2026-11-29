@@ -24,9 +24,20 @@ export function DialogOverlay({ className, ...props }: React.ComponentProps<type
   );
 }
 
-export function DialogContent({ className, overlayClassName, children, onPointerDownOutside, onInteractOutside, onFocusOutside, onPointerDown, ...props }: React.ComponentProps<typeof DialogPrimitive.Content> & { overlayClassName?: string }) {
-  const sheetRef = React.useRef<HTMLDivElement>(null);
+export function DialogContent({ ref, className, overlayClassName, children, onPointerDownOutside, onInteractOutside, onFocusOutside, onPointerDown, ...props }: React.ComponentProps<typeof DialogPrimitive.Content> & { overlayClassName?: string }) {
+  const sheetRef = React.useRef<HTMLDivElement | null>(null);
+  const setSheetRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      sheetRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+    },
+    [ref],
+  );
   const drag = React.useRef({ on: false, sx: 0, sy: 0, ox: 0, oy: 0 });
+  const dragCleanupRef = React.useRef<(() => void) | null>(null);
+
+  React.useEffect(() => () => dragCleanupRef.current?.(), []);
 
   function keepDateCal(event: { target: EventTarget | null; preventDefault: () => void }) {
     const node = event.target;
@@ -42,32 +53,42 @@ export function DialogContent({ className, overlayClassName, children, onPointer
     const sheet = sheetRef.current;
     if (!sheet) return;
     event.preventDefault();
+    dragCleanupRef.current?.();
     const ox = Number.parseFloat(sheet.style.getPropertyValue("--dialog-x") || "0") || 0;
     const oy = Number.parseFloat(sheet.style.getPropertyValue("--dialog-y") || "0") || 0;
+    const rect = sheet.getBoundingClientRect();
+    const minDx = 16 - rect.right + 48;
+    const maxDx = window.innerWidth - 16 - rect.left - 48;
+    const minDy = 16 - rect.top;
+    const maxDy = window.innerHeight - 48 - rect.top;
     drag.current = { on: true, sx: event.clientX, sy: event.clientY, ox, oy };
     sheet.dataset.dragging = "true";
     function move(ev: PointerEvent) {
       if (!drag.current.on || !sheetRef.current) return;
-      const x = drag.current.ox + (ev.clientX - drag.current.sx);
-      const y = drag.current.oy + (ev.clientY - drag.current.sy);
-      sheetRef.current.style.setProperty("--dialog-x", `${x}px`);
-      sheetRef.current.style.setProperty("--dialog-y", `${y}px`);
+      const dx = Math.min(maxDx, Math.max(minDx, ev.clientX - drag.current.sx));
+      const dy = Math.min(maxDy, Math.max(minDy, ev.clientY - drag.current.sy));
+      sheetRef.current.style.setProperty("--dialog-x", `${drag.current.ox + dx}px`);
+      sheetRef.current.style.setProperty("--dialog-y", `${drag.current.oy + dy}px`);
     }
     function up() {
       drag.current.on = false;
       if (sheetRef.current) delete sheetRef.current.dataset.dragging;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+      dragCleanupRef.current = null;
     }
+    dragCleanupRef.current = up;
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
   }
 
   return (
     <DialogPortal>
       <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content
-        ref={sheetRef}
+        ref={setSheetRef}
         className={cn(
           "dialog-sheet z-50 grid w-[calc(100%-2rem)] max-w-lg min-w-0 max-h-[min(90dvh,44rem)] overflow-x-auto overflow-y-auto rounded-3xl bg-card p-6 text-card-foreground elevation overscroll-contain",
           className,

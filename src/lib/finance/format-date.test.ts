@@ -1,6 +1,6 @@
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
-import { maskTypedDate, setDateFormatPref, typedToIso } from "./format.ts";
+import { applyQuickBooksDateKey, maskTypedDate, setDateFormatPref, typedToIso } from "./format.ts";
 
 /** Pinned so expandYear(26) / expandYear(92) match the documented books. */
 const TODAY = "2026-09-27";
@@ -95,5 +95,24 @@ describe("date mask and typedToIso are the same calendar day", () => {
       assert.notEqual(month, 13, `${input} → ${shown}`);
       assert.equal(typedToIso(shown, TODAY), typedToIso(input, TODAY), `${input} → ${shown}`);
     }
+  });
+
+  it("supports free-typing QuickBooks formats (120526, 12-5-26, 5) and W/K/M/H/Y/R/T hotkeys", () => {
+    setDateFormatPref("MDY");
+    assert.equal(typedToIso("120526", TODAY), "2026-12-05");
+    assert.equal(typedToIso("12-5-26", TODAY), "2026-12-05");
+    assert.equal(typedToIso("12.5.26", TODAY), "2026-12-05");
+    assert.equal(typedToIso("5", TODAY), "2026-09-05");
+    assert.equal(typedToIso("12/5", TODAY), "2026-12-05");
+
+    assert.equal(applyQuickBooksDateKey("2026-09-16", "t", TODAY), TODAY);
+    assert.equal(applyQuickBooksDateKey("2026-09-16", "+", TODAY), "2026-09-17");
+    assert.equal(applyQuickBooksDateKey("2026-09-16", "-", TODAY), "2026-09-15");
+    assert.equal(applyQuickBooksDateKey("2026-09-16", "w", TODAY), "2026-09-13");
+    assert.equal(applyQuickBooksDateKey("2026-09-16", "k", TODAY), "2026-09-19");
+    assert.equal(applyQuickBooksDateKey("2026-09-16", "m", TODAY), "2026-09-01");
+    assert.equal(applyQuickBooksDateKey("2026-09-16", "h", TODAY), "2026-09-30");
+    assert.equal(applyQuickBooksDateKey("2026-09-16", "y", TODAY), "2026-01-01");
+    assert.equal(applyQuickBooksDateKey("2026-09-16", "r", TODAY), "2026-12-31");
   });
 });

@@ -2,20 +2,25 @@ import { cn } from "@/lib/utils";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
+import { Copy, Edit, Trash2, Wallet } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { DateInput } from "@/components/date-input";
 import { Field } from "@/components/field";
 import { BankCombo } from "@/components/bank-combo";
 import { CardGrid } from "@/components/doc-cards";
+import { CardMoreButton } from "@/components/card-actions";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { useListView } from "@/components/view-toggle";
 import { FilterPills, ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue } from "@/components/list-filters";
+import { useReportViewCount } from "@/components/status-bar";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
 import { Money } from "@/components/money";
 import { ActionsHeader, SortHeader } from "@/components/sort-header";
 import { RowActions } from "@/components/row-actions";
+import { StatCard, StatStrip } from "@/components/stat-strip";
 import { Badge } from "@/components/ui/badge";
 import { useColWidths } from "@/components/use-col-widths";
 import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
@@ -23,18 +28,19 @@ import { useColAligns, alignClass } from "@/components/use-col-aligns";
 import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/column-chips";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { computePhPayroll, employeePayAlreadyPosted, periodPayAmount, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "@/lib/finance/ph-payroll";
 import { useEntrySort } from "@/lib/finance/sort";
 import { EMPTY_EMPLOYEE, type Employee, type PayPeriod, type PayType } from "@/lib/finance/types";
 import { stopOpen } from "@/lib/finance/open-record";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
+import { usePhoneUi } from "@/lib/phone-layout";
 
 export const Route = createFileRoute("/employees")({ component: EmployeesPage });
 
@@ -117,6 +123,9 @@ function toForm(e?: Employee | null): FormState {
 
 function EmployeesPage() {
   const data = useFinanceData();
+  const idx = getFinanceIndex(data);
+  const phone = usePhoneUi();
+  const { openMenu } = useContextMenu();
   const phPayroll = data.settings.modulePhPayroll;
   const addEmployee = useFinanceStore((s) => s.addEmployee);
   const updateEmployee = useFinanceStore((s) => s.updateEmployee);
@@ -137,13 +146,13 @@ function EmployeesPage() {
       name: (e: Employee) => e.name,
       title: (e: Employee) => e.title || "",
       rate: (e: Employee) => e.rate,
-      bank: (e: Employee) => data.banks.find((b) => b.id === e.bankId)?.nickname ?? "",
+      bank: (e: Employee) => (e.bankId ? idx.banksById.get(e.bankId)?.nickname ?? "" : ""),
       hireDate: (e: Employee) => e.hireDate || "",
       status: (e: Employee) => (e.active ? "0-active" : "1-inactive"),
       payType: (e: Employee) => e.payType,
       order: (e: Employee) => e.sortOrder,
     }),
-    [data.banks],
+    [idx],
   );
 
   const filtered = useMemo(() => {
@@ -153,15 +162,16 @@ function EmployeesPage() {
       if (statusFilter === "inactive" && e.active) return false;
       if (payTypeFilter !== "all" && e.payType !== payTypeFilter) return false;
       if (!q) return true;
-      const bank = data.banks.find((b) => b.id === e.bankId)?.nickname ?? "";
+      const bank = e.bankId ? idx.banksById.get(e.bankId)?.nickname ?? "" : "";
       return [e.name, e.title, e.email, e.phone, e.notes, bank, e.payType].join(" ").toLowerCase().includes(q);
     });
-  }, [data.employees, data.banks, query, statusFilter, payTypeFilter]);
+  }, [data.employees, idx, query, statusFilter, payTypeFilter]);
 
   const sort = useEntrySort(filtered, "name", getters, "asc");
-  const cols = useColWidths("finance-manager-employees-cols", EMP_COLS);
-  const vis = useColVisible("finance-manager-employees-vis", EMP_VIS_IDS);
-  const colAligns = useColAligns("finance-manager-employees-col-aligns-v3", Object.keys(EMP_COLS) as Array<keyof typeof EMP_COLS>, { name: "left", rate: "right" });
+  useReportViewCount("employees", sort.sorted.length);
+  const cols = useColWidths("prowtege-employees-cols", EMP_COLS);
+  const vis = useColVisible("prowtege-employees-vis", EMP_VIS_IDS);
+  const colAligns = useColAligns("prowtege-employees-col-aligns-v3", Object.keys(EMP_COLS) as Array<keyof typeof EMP_COLS>, { name: "left", rate: "right" });
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((e) => e.id),
     onOpen: (id) => {
@@ -238,7 +248,7 @@ function EmployeesPage() {
         payPeriod: form.payPeriod,
         notes: form.notes,
         active: form.active,
-        statutory: phPayroll ? form.statutory : false,
+        statutory: phPayroll ? form.statutory : editing ? editing.statutory : false,
       };
       if (editing) {
         updateEmployee(editing.id, payload);
@@ -251,6 +261,26 @@ function EmployeesPage() {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save employee.");
     }
+  }
+
+  function employeeContextMenu(ev: React.MouseEvent, emp: Employee) {
+    const items: ContextMenuEntry[] = [
+      ...(emp.active ? [{ label: "Post paycheck…", icon: <Wallet className="size-3.5" />, onSelect: () => openPay(emp) }] : []),
+      { label: "Edit employee", icon: <Edit className="size-3.5" />, onSelect: () => openEdit(emp) },
+      {
+        label: emp.active ? "Mark Inactive" : "Mark Active",
+        onSelect: () => {
+          updateEmployee(emp.id, { active: !emp.active });
+          toast.success(emp.active ? `${emp.name} marked inactive.` : `${emp.name} marked active.`);
+        },
+      },
+      "separator",
+      ...copyMoneyEntries(emp.rate, data.settings.currency, emp.payType === "hourly" ? "hourly rate" : "salary"),
+      ...(emp.email ? [{ label: "Copy email", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(emp.email, "email") }] : []),
+      "separator",
+      { label: "Delete employee", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDropId(emp.id) },
+    ];
+    openMenu(ev, items);
   }
 
   function openPay(e: Employee) {
@@ -286,11 +316,18 @@ function EmployeesPage() {
   function runPayAll() {
     try {
       const result = payEmployees({ date: runDate, bankId: runBankId || undefined });
-      const hourly = result.skippedHourly
-        ? ` ${result.skippedHourly} hourly ${result.skippedHourly === 1 ? "person needs" : "people need"} hours — post those one at a time.`
-        : "";
+      const parts: string[] = [];
+      if (result.skippedAlreadyPaid > 0) {
+        parts.push(`${result.skippedAlreadyPaid} already paid this period`);
+      }
+      if (result.skippedHourly > 0) {
+        parts.push(
+          `${result.skippedHourly} hourly ${result.skippedHourly === 1 ? "person needs" : "people need"} hours`,
+        );
+      }
+      const extra = parts.length > 0 ? ` (${parts.join("; ")}.)` : "";
       toast.success(
-        result.posted === 1 ? `1 paycheck posted.${hourly}` : `${result.posted} paychecks posted.${hourly}`,
+        result.posted === 1 ? `1 paycheck posted.${extra}` : `${result.posted} paychecks posted.${extra}`,
       );
       setRunOpen(false);
     } catch (err) {
@@ -325,26 +362,11 @@ function EmployeesPage() {
         </>
       }
     >
-      <section className="mb-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <Card>
-          <CardContent className="p-3 sm:p-5">
-            <p className="eyebrow">Active</p>
-            <p className="mt-2 text-2xl font-medium tabular-nums">{activeCount}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 sm:p-5">
-            <p className="eyebrow">On file</p>
-            <p className="mt-2 text-2xl font-medium tabular-nums">{(data.employees ?? []).length}</p>
-          </CardContent>
-        </Card>
-        <Card>
-          <CardContent className="p-3 sm:p-5">
-            <p className="eyebrow">Showing</p>
-            <p className="mt-2 text-2xl font-medium tabular-nums">{sort.sorted.length}</p>
-          </CardContent>
-        </Card>
-      </section>
+      <StatStrip columns={3} compactMobile>
+        <StatCard label="Active" value={activeCount} />
+        <StatCard label="On file" value={(data.employees ?? []).length} />
+        <StatCard label="Showing" value={sort.sorted.length} />
+      </StatStrip>
 
       <ListToolbar
         query={query}
@@ -362,6 +384,7 @@ function EmployeesPage() {
             { id: "inactive", label: "Inactive" },
           ]}
         />
+        <span aria-hidden className="hidden h-5 w-px bg-border sm:inline-block" />
         <FilterPills
           label="Pay type"
           value={payTypeFilter}
@@ -405,37 +428,50 @@ function EmployeesPage() {
           estimateSize={176}
         >
           {(e) => {
-            const bank = data.banks.find((b) => b.id === e.bankId);
+            const bank = e.bankId ? idx.banksById.get(e.bankId) : undefined;
             return (
-              <div className="item-card text-left">
-                <span className="flex items-start justify-between gap-2">
-                  <button type="button" className="item-card-title block min-w-0 break-words text-left font-medium hover:underline" onClick={() => openEdit(e)}>
+              <div className="item-card text-left" onContextMenu={(ev) => employeeContextMenu(ev, e)}>
+                <div className="flex items-start justify-between gap-2">
+                  <button type="button" className="item-card-title block min-w-0 flex-1 break-words text-left font-medium hover:underline" onClick={() => openEdit(e)}>
                     {e.name}
                   </button>
-                  <Badge variant={e.active ? "default" : "voided"}>{e.active ? "Active" : "Inactive"}</Badge>
-                </span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Badge variant={e.active ? "default" : "voided"}>{e.active ? "Active" : "Inactive"}</Badge>
+                    <CardMoreButton onMenu={(ev) => employeeContextMenu(ev, e)} label={`Actions for ${e.name}`} />
+                  </div>
+                </div>
                 <span className="item-card-meta block break-words text-muted-foreground">
                   {[e.title, e.payType === "hourly" ? "Hourly" : "Salary", bank?.nickname].filter(Boolean).join(" · ")}
                 </span>
-                <Money amount={e.rate} currency={data.settings.currency} className="item-card-amount mt-1 font-medium tabular-nums" />
-                <span className="item-card-meta text-muted-foreground">{e.payType === "hourly" ? "/ hr" : "/ mo"}</span>
-                <div className="mt-2" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
-                  <RowActions
-                    primary={
-                      <Button size="sm" variant="outline" disabled={!e.active} onClick={() => openPay(e)}>
+                <div className="item-card-footer mt-auto flex items-baseline justify-between gap-3 border-t border-border/50 pt-2">
+                  <span className="inline-flex items-baseline gap-1">
+                    <Money amount={e.rate} currency={data.settings.currency} className="item-card-amount font-semibold tabular-nums" />
+                    <span className="item-card-meta text-muted-foreground">{e.payType === "hourly" ? "/ hr" : "/ mo"}</span>
+                  </span>
+                  <div onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
+                    {phone ? (
+                      <Button size="row" variant="outline" disabled={!e.active} onClick={() => openPay(e)}>
                         Pay
                       </Button>
-                    }
-                    primaryAsItem={
-                      e.active
-                        ? { label: "Pay", onSelect: () => openPay(e) }
-                        : undefined
-                    }
-                    items={[
-                      { label: "Edit", onSelect: () => openEdit(e) },
-                      { label: "Delete", onSelect: () => setDropId(e.id), danger: true },
-                    ]}
-                  />
+                    ) : (
+                      <RowActions
+                        primary={
+                          <Button size="row" variant="outline" disabled={!e.active} onClick={() => openPay(e)}>
+                            Pay
+                          </Button>
+                        }
+                        primaryAsItem={
+                          e.active
+                            ? { label: "Pay", onSelect: () => openPay(e) }
+                            : undefined
+                        }
+                        items={[
+                          { label: "Edit", onSelect: () => openEdit(e) },
+                          { label: "Delete", onSelect: () => setDropId(e.id), danger: true },
+                        ]}
+                      />
+                    )}
+                  </div>
                 </div>
               </div>
             );
@@ -474,7 +510,7 @@ function EmployeesPage() {
               {listVirt.items.map((v) => {
                 const e = sort.sorted[v.index];
                 if (!e) return null;
-                const bank = data.banks.find((b) => b.id === e.bankId);
+                const bank = e.bankId ? idx.banksById.get(e.bankId) : undefined;
                 return (
                   <tr
                     key={e.id}
@@ -485,12 +521,16 @@ function EmployeesPage() {
                     title="Double-tap, double-click, or press Enter to open"
                     onClick={() => pointer.setActiveId(e.id)}
                     onDoubleClick={() => openEdit(e)}
+                    onContextMenu={(ev) => {
+                      pointer.setActiveId(e.id);
+                      employeeContextMenu(ev, e);
+                    }}
                   >
                     <td className={cn("px-4 py-3", alignClass(colAligns.aligns.name ?? "left"))} data-col="name" data-align={colAligns.aligns.name ?? "left"}>
                       <button type="button" className="font-medium hover:underline" onClick={() => openEdit(e)}>
                         {e.name}
                       </button>
-                      {e.email ? <p className="text-xs text-muted-foreground">{e.email}</p> : null}
+                      {e.email ? <p className="max-w-full truncate text-xs text-muted-foreground" title={e.email}>{e.email}</p> : null}
                     </td>
                     <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.title ?? "center"))} data-col="title" data-align={colAligns.aligns.title ?? "center"}>{e.title || "—"}</td>
                     <td className={cn("px-4 py-3", alignClass(colAligns.aligns.rate ?? "right"))} data-col="rate" data-align={colAligns.aligns.rate ?? "right"}>
@@ -504,7 +544,7 @@ function EmployeesPage() {
                     <td className="col-actions" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
                       <RowActions
                         primary={
-                          <Button size="sm" variant="outline" disabled={!e.active} onClick={() => openPay(e)}>
+                          <Button size="row" variant="outline" disabled={!e.active} onClick={() => openPay(e)}>
                             Pay
                           </Button>
                         }
@@ -768,10 +808,13 @@ function PayPreview({
   currency: string;
 }) {
   const h = Number(hours);
+  const explicit = parseAmountToCents(amount);
   const gross =
-    emp.payType === "hourly" && Number.isFinite(h) && h > 0
-      ? Math.round(h * emp.rate)
-      : parseAmountToCents(amount);
+    explicit > 0
+      ? explicit
+      : emp.payType === "hourly" && Number.isFinite(h) && h > 0
+        ? Math.round(h * emp.rate)
+        : 0;
   const parts = computePhPayroll({
     gross,
     period: emp.payPeriod ?? "monthly",

@@ -13,6 +13,7 @@ import { customerRows } from "@/lib/finance/export";
 import { formatMoney } from "@/lib/finance/format";
 import { customerOpenBalance } from "@/lib/finance/ledger";
 import { useFinanceData } from "@/lib/finance/store";
+import { useReportViewCount } from "@/components/status-bar";
 
 export const Route = createFileRoute("/customers")({ component: CustomersPage });
 
@@ -20,8 +21,9 @@ const DIR_VIS = ["name", "contact", "email", "phone", "balance"] as const;
 
 function CustomersPage() {
   const data = useFinanceData();
-  const vis = useColVisible("finance-manager-customer-dir-vis", DIR_VIS);
+  const vis = useColVisible("prowtege-customer-dir-vis", DIR_VIS);
   const totalOpen = data.customers.reduce((sum, c) => sum + customerOpenBalance(data, c.id), 0);
+  useReportViewCount("customers", data.customers.length);
 
   return (
     <AppShell

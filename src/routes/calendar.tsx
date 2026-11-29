@@ -8,7 +8,7 @@ function CalendarPage() {
   return (
     <AppShell
       title="Calendar"
-      description="Cash as a month board. Click a card to open it. Drag a card onto another day to reschedule."
+      description="Configurable Month, Week, and Agenda cash board. Click a card to edit, or use ⋯ / right-click → Move to date."
       wide
     >
       <CashCalendar />

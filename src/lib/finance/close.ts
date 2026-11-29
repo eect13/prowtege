@@ -1,7 +1,7 @@
 import { endOfMonth, format, parseISO, startOfMonth } from "date-fns";
 import { formatDate, todayIso } from "./format";
 import { openPayables, openReceivables, trialBalance } from "./ledger";
-import { bookBalanceOn, lastReconForBank, unclearedLines } from "./reconcile";
+import { bookBalanceOn, lastReconForBank, reconcileSnapshot } from "./reconcile";
 import type { FinanceData, RecurringItem } from "./types";
 
 export interface CloseCheck {
@@ -39,13 +39,14 @@ export function closeChecklist(
   const items: CloseCheck[] = [];
   const live = data.banks.filter((b) => !b.archived);
   for (const bank of live) {
-    const lastRec = lastReconForBank(data, bank.id);
+    const snap = reconcileSnapshot(data, bank.id, through);
+    const lastRec = snap.latest;
     const last = lastRec?.statementDate ?? "";
     const stamped = (bank.lastStatementDate ?? "").trim();
-    const uncleared = unclearedLines(data, bank.id, through);
-    const recd = last !== "" && last >= through;
-    const nothing = uncleared.length === 0 && last === "";
-    const book = bookBalanceOn(data, bank.id, through);
+    const uncleared = snap.uncleared;
+    const recd = (last !== "" && last >= through) || (stamped !== "" && stamped >= through);
+    const nothing = uncleared.length === 0 && last === "" && stamped === "";
+    const book = snap.book;
     const skipEmpty = nothing && book === (bank.openingBalance ?? 0);
     const ok = recd || skipEmpty;
     items.push({
@@ -53,7 +54,7 @@ export function closeChecklist(
       label: `${bank.nickname} statement`,
       ok,
       detail: recd
-        ? `Finished ${formatDate(last)}`
+        ? `Finished ${formatDate(last || stamped)}`
         : skipEmpty
           ? "No activity — nothing to rec"
           : last

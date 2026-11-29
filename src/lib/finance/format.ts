@@ -1,4 +1,4 @@
-import { format, parseISO, isValid } from "date-fns";
+import { endOfMonth, endOfWeek, endOfYear, format, isValid, parseISO, startOfMonth, startOfWeek, startOfYear } from "date-fns";
 
 /** Live prefs synced from FinanceData.settings (default: grouping on, 2 decimals). */
 export type MoneyFormatPrefs = {
@@ -74,20 +74,41 @@ function resolvePrefs(opts?: MoneyFormatOpts): MoneyFormatPrefs {
   };
 }
 
-function formatPlain(value: number, prefs: MoneyFormatPrefs): string {
+const MAX_FORMATTERS = 64;
+const formatterCache = new Map<string, Intl.NumberFormat | null>();
+
+function getCachedFormatter(key: string, create: () => Intl.NumberFormat): Intl.NumberFormat | null {
+  if (formatterCache.has(key)) return formatterCache.get(key) ?? null;
+  let fmt: Intl.NumberFormat | null;
   try {
-    return new Intl.NumberFormat("en-PH", {
-      useGrouping: prefs.useThousandSeparators,
-      minimumFractionDigits: prefs.decimalPlaces,
-      maximumFractionDigits: prefs.decimalPlaces,
-    }).format(value);
+    fmt = create();
   } catch {
-    const fixed = value.toFixed(prefs.decimalPlaces);
-    if (!prefs.useThousandSeparators) return fixed;
-    const [whole, frac] = fixed.split(".");
-    const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-    return frac !== undefined ? `${grouped}.${frac}` : grouped;
+    fmt = null;
   }
+  if (formatterCache.size >= MAX_FORMATTERS) {
+    const oldest = formatterCache.keys().next().value;
+    if (oldest !== undefined) formatterCache.delete(oldest);
+  }
+  formatterCache.set(key, fmt);
+  return fmt;
+}
+
+function formatPlain(value: number, prefs: MoneyFormatPrefs): string {
+  const fmt = getCachedFormatter(
+    `plain:${prefs.useThousandSeparators ? 1 : 0}:${prefs.decimalPlaces}`,
+    () =>
+      new Intl.NumberFormat("en-PH", {
+        useGrouping: prefs.useThousandSeparators,
+        minimumFractionDigits: prefs.decimalPlaces,
+        maximumFractionDigits: prefs.decimalPlaces,
+      }),
+  );
+  if (fmt) return fmt.format(value);
+  const fixed = value.toFixed(prefs.decimalPlaces);
+  if (!prefs.useThousandSeparators) return fixed;
+  const [whole, frac] = fixed.split(".");
+  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return frac !== undefined ? `${grouped}.${frac}` : grouped;
 }
 
 export function formatMoney(amount: number, currency = "PHP", opts?: MoneyFormatOpts): string {
@@ -98,17 +119,19 @@ export function formatMoney(amount: number, currency = "PHP", opts?: MoneyFormat
   const digits = code === "JPY" && opts?.decimalPlaces === undefined && moneyFormatPrefs.decimalPlaces === 2
     ? 0
     : prefs.decimalPlaces;
-  try {
-    return new Intl.NumberFormat("en-PH", {
-      style: "currency",
-      currency: code,
-      useGrouping: prefs.useThousandSeparators,
-      minimumFractionDigits: digits,
-      maximumFractionDigits: digits,
-    }).format(value);
-  } catch {
-    return `${formatPlain(value, { ...prefs, decimalPlaces: digits })} ${code}`;
-  }
+  const fmt = getCachedFormatter(
+    `cur:${code}:${prefs.useThousandSeparators ? 1 : 0}:${digits}`,
+    () =>
+      new Intl.NumberFormat("en-PH", {
+        style: "currency",
+        currency: code,
+        useGrouping: prefs.useThousandSeparators,
+        minimumFractionDigits: digits,
+        maximumFractionDigits: digits,
+      }),
+  );
+  if (fmt) return fmt.format(value);
+  return `${formatPlain(value, { ...prefs, decimalPlaces: digits })} ${code}`;
 }
 
 export function formatCompact(amount: number, currency = "PHP", opts?: MoneyFormatOpts): string {
@@ -116,27 +139,29 @@ export function formatCompact(amount: number, currency = "PHP", opts?: MoneyForm
   const value = amount / 100;
   const code = (currency ?? "").trim();
   if (!code) {
-    try {
-      return new Intl.NumberFormat("en-PH", {
+    const fmt = getCachedFormatter(
+      `compact-plain:${prefs.useThousandSeparators ? 1 : 0}`,
+      () =>
+        new Intl.NumberFormat("en-PH", {
+          notation: "compact",
+          useGrouping: prefs.useThousandSeparators,
+          maximumFractionDigits: 1,
+        }),
+    );
+    return fmt ? fmt.format(value) : formatPlain(value, { ...prefs, decimalPlaces: 0 });
+  }
+  const fmt = getCachedFormatter(
+    `compact:${code}:${prefs.useThousandSeparators ? 1 : 0}`,
+    () =>
+      new Intl.NumberFormat("en-PH", {
+        style: "currency",
+        currency: code,
         notation: "compact",
         useGrouping: prefs.useThousandSeparators,
         maximumFractionDigits: 1,
-      }).format(value);
-    } catch {
-      return formatPlain(value, { ...prefs, decimalPlaces: 0 });
-    }
-  }
-  try {
-    return new Intl.NumberFormat("en-PH", {
-      style: "currency",
-      currency: code,
-      notation: "compact",
-      useGrouping: prefs.useThousandSeparators,
-      maximumFractionDigits: 1,
-    }).format(value);
-  } catch {
-    return formatPlain(value, { ...prefs, decimalPlaces: 0 });
-  }
+      }),
+  );
+  return fmt ? fmt.format(value) : formatPlain(value, { ...prefs, decimalPlaces: 0 });
 }
 
 /** Display dates using Options → Display (default MM/DD/YYYY, e.g. 09/30/2026). */
@@ -216,15 +241,17 @@ export function parseAmountToCents(raw: string | null | undefined): number {
   if (cleaned.startsWith("+")) cleaned = cleaned.slice(1);
   cleaned = cleaned.replace(/,/g, "");
   if (!cleaned) return 0;
-  const match = /^(\d+)(?:\.(\d{0,4})\d*)?$/.exec(cleaned);
-  if (!match) {
+  const match = /^(\d*)(?:\.(\d*))?$/.exec(cleaned);
+  if (!match || (!match[1] && !match[2])) {
     const n = Number(cleaned);
     if (!Number.isFinite(n)) return 0;
     return Math.round(n * 100) * (neg ? -1 : 1);
   }
-  const whole = Number(match[1]);
-  const frac = (match[2] ?? "").padEnd(2, "0").slice(0, 2);
-  const cents = whole * 100 + Number(frac || "0");
+  const whole = Number(match[1] || "0");
+  const rawFrac = match[2] ?? "";
+  const frac2 = rawFrac.padEnd(2, "0").slice(0, 2);
+  const carry = rawFrac.length >= 3 && rawFrac[2] >= "5" ? 1 : 0;
+  const cents = whole * 100 + Number(frac2) + carry;
   return neg ? -cents : cents;
 }
 
@@ -408,11 +435,36 @@ function isoFromDigits(digits: string, today: string, dmy: boolean): string {
   return "";
 }
 
+/**
+ * QuickBooks Desktop date shortcuts:
+ * - T = today
+ * - + / - = next / previous day
+ * - W / K = start / end of weeK (Sunday / Saturday)
+ * - M / H = start / end of montH
+ * - Y / R = start / end of yeaR
+ */
+export function applyQuickBooksDateKey(currentIso: string, key: string, today = todayIso()): string | null {
+  const baseStr = /^\d{4}-\d{2}-\d{2}$/.test(currentIso) && isValid(parseISO(currentIso)) ? currentIso : today;
+  const baseDate = parseISO(baseStr);
+  const k = key.toLowerCase();
+  if (k === "t") return today;
+  if (key === "+" || key === "=") return addDaysIso(baseStr, 1);
+  if (key === "-" || key === "_") return addDaysIso(baseStr, -1);
+  if (k === "w") return format(startOfWeek(baseDate, { weekStartsOn: 0 }), "yyyy-MM-dd");
+  if (k === "k") return format(endOfWeek(baseDate, { weekStartsOn: 0 }), "yyyy-MM-dd");
+  if (k === "m") return format(startOfMonth(baseDate), "yyyy-MM-dd");
+  if (k === "h") return format(endOfMonth(baseDate), "yyyy-MM-dd");
+  if (k === "y") return format(startOfYear(baseDate), "yyyy-MM-dd");
+  if (k === "r") return format(endOfYear(baseDate), "yyyy-MM-dd");
+  return null;
+}
+
 export function typedToIso(raw: string, today = todayIso()): string {
   const trimmed = raw.trim();
   if (!trimmed) return "";
   if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed) && isValid(parseISO(trimmed))) return trimmed;
+  const normalized = trimmed.replace(/[-.]+/g, "/");
   const dmy = dateFormatPref === "DMY";
-  if (trimmed.includes("/")) return isoFromSlashed(trimmed, today, dmy);
-  return isoFromDigits(trimmed.replace(/\D/g, ""), today, dmy);
+  if (normalized.includes("/")) return isoFromSlashed(normalized, today, dmy);
+  return isoFromDigits(normalized.replace(/\D/g, ""), today, dmy);
 }

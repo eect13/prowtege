@@ -1,5 +1,6 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { useRef } from "react";
+import { CardMoreButton, useCardLongPress } from "@/components/card-actions";
 import { ListEmpty } from "@/components/list-table";
 import { Money } from "@/components/money";
 import { useCardLanes, useCardVirtualizer } from "@/components/use-list-virtualizer";
@@ -23,7 +24,7 @@ export function CardGrid<T>({
   children: (item: T) => ReactNode;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
-  const lanes = useCardLanes(compact);
+  const lanes = useCardLanes(compact, wrapRef);
   const virt = useCardVirtualizer(
     items.length,
     wrapRef,
@@ -36,11 +37,15 @@ export function CardGrid<T>({
     items.length > 0,
   );
   if (items.length === 0) return <ListEmpty>{empty}</ListEmpty>;
+  const gap = virt.gap;
+  const colWidth = lanes === 1 ? "100%" : `calc((100% - ${(lanes - 1) * gap}px) / ${lanes})`;
   return (
     <div ref={wrapRef} className={cn("item-cards item-cards-virt", className)} style={{ height: virt.totalSize }}>
       {virt.items.map((v) => {
         const item = items[v.index];
         if (!item) return null;
+        const colLeft =
+          lanes === 1 ? "0px" : `calc(${v.lane} * ((100% - ${(lanes - 1) * gap}px) / ${lanes} + ${gap}px))`;
         return (
           <div
             key={String(v.key)}
@@ -50,10 +55,8 @@ export function CardGrid<T>({
             style={{
               position: "absolute",
               top: 0,
-              left: `calc(${v.lane} * 100% / ${lanes})`,
-              width: `calc(100% / ${lanes})`,
-              paddingLeft: v.lane > 0 ? virt.gap / 2 : 0,
-              paddingRight: v.lane < lanes - 1 ? virt.gap / 2 : 0,
+              left: colLeft,
+              width: colWidth,
               transform: `translateY(${Math.max(0, v.start - virt.scrollMargin)}px)`,
             }}
           >
@@ -84,26 +87,80 @@ export function DocCards({
     currency?: string;
     status?: ReactNode;
     onOpen: () => void;
+    onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
+    onDelete?: () => void;
+    deleteDisabled?: boolean;
   }>;
 }) {
   return (
     <CardGrid items={rows} empty={empty} getId={(row) => row.id}>
       {(row) => (
-        <button type="button" className="item-card" onClick={row.onOpen}>
-          <span className="flex items-start justify-between gap-2">
-            <span className="item-card-title block min-w-0 break-words font-medium">{row.title}</span>
-            {row.status ? <span className="shrink-0">{row.status}</span> : null}
-          </span>
-          {row.meta ? <span className="item-card-meta block break-words text-muted-foreground">{row.meta}</span> : null}
+        <DocCardItem row={row} />
+      )}
+    </CardGrid>
+  );
+}
+
+function DocCardItem({
+  row,
+}: {
+  row: {
+    id: string;
+    title: string;
+    meta?: string;
+    amount?: number;
+    amountClassName?: string;
+    open?: number | null;
+    balance?: number | null;
+    currency?: string;
+    status?: ReactNode;
+    onOpen: () => void;
+    onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
+    onDelete?: () => void;
+    deleteDisabled?: boolean;
+  };
+}) {
+  const longPress = useCardLongPress((pos) => {
+    row.onContextMenu?.(pos as unknown as MouseEvent<HTMLElement>);
+  });
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      className="item-card cursor-pointer text-left"
+      onClick={row.onOpen}
+      onContextMenu={row.onContextMenu}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          row.onOpen();
+        }
+      }}
+      {...(row.onContextMenu ? longPress : {})}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <span className="item-card-title block min-w-0 flex-1 break-words font-medium">{row.title}</span>
+        <div className="flex shrink-0 items-center gap-1">
+          {row.status ? <span className="shrink-0">{row.status}</span> : null}
+          {row.onContextMenu ? (
+            <CardMoreButton onMenu={(e) => row.onContextMenu?.(e)} label={`Actions for ${row.title}`} />
+          ) : null}
+        </div>
+      </div>
+      {row.meta ? <span className="item-card-meta block break-words text-muted-foreground">{row.meta}</span> : null}
+      {row.amount != null || row.open != null || row.balance != null ? (
+        <div className="item-card-footer mt-auto flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-border/50 pt-2">
           {row.amount != null ? (
             <Money
               amount={row.amount}
               currency={row.currency ?? ""}
-              className={cn("item-card-amount mt-1 font-medium tabular-nums", row.amountClassName)}
+              className={cn("item-card-amount font-semibold tabular-nums", row.amountClassName)}
             />
-          ) : null}
+          ) : (
+            <span />
+          )}
           {row.open != null || row.balance != null ? (
-            <div className="item-card-meta mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-muted-foreground">
+            <div className="item-card-meta flex flex-wrap items-baseline gap-x-3 gap-y-1 text-muted-foreground">
               {row.open != null ? (
                 <span className="whitespace-nowrap">
                   Open{" "}
@@ -126,8 +183,8 @@ export function DocCards({
               ) : null}
             </div>
           ) : null}
-        </button>
-      )}
-    </CardGrid>
+        </div>
+      ) : null}
+    </div>
   );
 }

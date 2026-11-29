@@ -6,15 +6,18 @@ import { AccountCombo } from "@/components/account-combo";
 import { DocCards } from "@/components/doc-cards";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { useListView } from "@/components/view-toggle";
-import { Plus, Printer } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Copy, ExternalLink, Plus, Printer, Trash2 } from "lucide-react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { DragHandle } from "@/components/drag-handle";
 import { CsvButton } from "@/components/export-menu";
 import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue, useListPeriod } from "@/components/list-filters";
+import { useReportViewCount } from "@/components/status-bar";
+import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
 import { RowActions } from "@/components/row-actions";
 import { Field } from "@/components/field";
@@ -86,6 +89,7 @@ const BILL_VIS_IDS = BILL_CHIPS.map((c) => c.id);
 
 function BillsPage() {
   const data = useFinanceData();
+  const { openMenu } = useContextMenu();
   const createBill = useFinanceStore((s) => s.createBill);
   const addVendor = useFinanceStore((s) => s.addVendor);
   const payBill = useFinanceStore((s) => s.payBill);
@@ -100,9 +104,11 @@ function BillsPage() {
   const [payId, setPayId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Bill | null>(null);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [view, setView] = useListView("bills");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "paid" | "void">("all");
-  const period = useListPeriod("all");
+  const idx = getFinanceIndex(data);
+  const period = useListPeriod("month");
   const [payForm, setPayForm] = useState({ amount: "", date: today, bankId: "" });
   const [form, setForm] = useState({
     vendorId: "",
@@ -119,28 +125,40 @@ function BillsPage() {
     () => ({
       order: (b: Bill) => b.sortOrder,
       number: (b: Bill) => b.number,
-      vendor: (b: Bill) => data.vendors.find((v) => v.id === b.vendorId)?.name ?? "",
+      vendor: (b: Bill) => idx.vendorsById.get(b.vendorId)?.name ?? "",
       date: (b: Bill) => b.date,
       due: (b: Bill) => b.dueDate,
       amount: (b: Bill) => b.amount,
       balance: (b: Bill) => billBalance(b),
       status: (b: Bill) => b.status,
     }),
-    [data.vendors],
+    [idx],
   );
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return data.bills.filter((b) => {
       if (statusFilter === "open" && (b.status === "paid" || b.status === "void")) return false;
       if (statusFilter === "paid" && b.status !== "paid") return false;
       if (statusFilter === "void" && b.status !== "void") return false;
       if (!period.inRange(b.date)) return false;
       if (!q) return true;
-      const name = data.vendors.find((v) => v.id === b.vendorId)?.name ?? "";
+      const name = idx.vendorsById.get(b.vendorId)?.name ?? "";
       return [b.number, name, b.memo, b.reference].join(" ").toLowerCase().includes(q);
     });
-  }, [data.bills, data.vendors, query, statusFilter, period.inRange]);
+  }, [data.bills, idx, deferredQuery, statusFilter, period]);
+  const outsideOpenCount = useMemo(
+    () =>
+      data.bills.filter(
+        (b) =>
+          b.status !== "void" &&
+          b.status !== "paid" &&
+          !period.inRange(b.date) &&
+          billBalance(b) > 0,
+      ).length,
+    [data.bills, period],
+  );
   const sort = useEntrySort(filtered, dragEnabled ? "order" : "date", getters, "desc");
+  useReportViewCount("bills", sort.sorted.length);
   const dragOn = dragEnabled && sort.key === "order";
   const drag = useRowDrag(
     dragOn,
@@ -149,11 +167,11 @@ function BillsPage() {
   );
 
   const paying = data.bills.find((b) => b.id === payId);
-  const cols = useColWidths("finance-manager-bills-cols", BILL_COLS);
-  const vis = useColVisible("finance-manager-bills-vis", BILL_VIS_IDS);
+  const cols = useColWidths("prowtege-bills-cols", BILL_COLS);
+  const vis = useColVisible("prowtege-bills-vis", BILL_VIS_IDS);
   const gridRef = useRef<HTMLDivElement>(null);
   const openBill = useCallback((id: string) => openTxn("bill", id), []);
-  const colAligns = useColAligns("finance-manager-bills-col-aligns", Object.keys(BILL_COLS) as Array<keyof typeof BILL_COLS>);
+  const colAligns = useColAligns("prowtege-bills-col-aligns", Object.keys(BILL_COLS) as Array<keyof typeof BILL_COLS>);
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((b) => b.id),
     onOpen: openBill,
@@ -238,6 +256,21 @@ function BillsPage() {
         />
       </ListToolbar>
 
+      {outsideOpenCount > 0 ? (
+        <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200">
+          <span>
+            {outsideOpenCount} open unpaid {outsideOpenCount === 1 ? "bill sits" : "bills sit"} outside this date period.
+          </span>
+          <button
+            type="button"
+            className="font-medium underline underline-offset-2 hover:opacity-80"
+            onClick={() => period.applyPreset("all")}
+          >
+            Show all dates
+          </button>
+        </div>
+      ) : null}
+
       {view === "grid" ? (
         <DocCards
           empty={data.bills.length === 0 ? "No bills yet." : "No bills match this search or filter."}
@@ -246,12 +279,54 @@ function BillsPage() {
             const overdue = due > 0 && bill.dueDate < today && bill.status !== "void" && bill.status !== "paid";
             return {
               id: bill.id,
-              title: `${bill.number} · ${data.vendors.find((v) => v.id === bill.vendorId)?.name ?? "—"}`,
+              title: `${bill.number} · ${idx.vendorsById.get(bill.vendorId)?.name ?? "—"}`,
               meta: formatDate(bill.date),
               amount: bill.amount,
+              open: due > 0 && due !== bill.amount ? due : undefined,
               currency: data.settings.currency,
               status: <BillBadge status={bill.status} overdue={overdue} />,
               onOpen: () => openTxn("bill", bill.id),
+              onContextMenu: (e) => {
+                const canPay = due > 0 && bill.status !== "void";
+                const items: ContextMenuEntry[] = [
+                  { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bill", bill.id) },
+                  ...(canPay
+                    ? [{
+                        label: "Pay bill…",
+                        onSelect: () => {
+                          setPayId(bill.id);
+                          setPayForm({ amount: String(due / 100), date: today, bankId: data.banks.find((b) => !b.archived)?.id ?? "" });
+                        },
+                      }]
+                    : []),
+                  ...(bill.vendorId ? [{ label: "Open vendor", onSelect: () => openTxn("vendor", bill.vendorId) }] : []),
+                  ...(bill.status !== "void" && bill.status !== "paid"
+                    ? [
+                        "separator" as const,
+                        {
+                          label: "Void bill",
+                          destructive: true,
+                          onSelect: () => {
+                            try {
+                              voidBill(bill.id);
+                              toast.success("Bill voided.");
+                            } catch (err) {
+                              toast.error(err instanceof Error ? err.message : "Could not void bill.");
+                            }
+                          },
+                        },
+                      ]
+                    : []),
+                  "separator",
+                  ...copyMoneyEntries(bill.amount, data.settings.currency, "bill amount"),
+                  ...(due > 0 && due !== bill.amount ? copyMoneyEntries(due, data.settings.currency, "balance due") : []),
+                  { label: "Copy bill #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bill.number, "bill number") },
+                  "separator",
+                  { label: "Delete bill", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeleting(bill) },
+                ];
+                openMenu(e, items);
+              },
+              onDelete: () => setDeleting(bill),
             };
           })}
         />
@@ -283,7 +358,7 @@ function BillsPage() {
             {sort.sorted.length === 0 ? (
               <tr>
                 <td colSpan={dragEnabled ? 9 : 8} className="px-4 py-8 text-center text-muted-foreground">
-                  No bills yet.
+                  {data.bills.length === 0 ? "No bills yet." : "No bills match this search or filter."}
                 </td>
               </tr>
             ) : (
@@ -292,7 +367,7 @@ function BillsPage() {
               {listVirt.items.map((v) => {
                 const bill = sort.sorted[v.index];
                 if (!bill) return null;
-                const vendor = data.vendors.find((v) => v.id === bill.vendorId);
+                const vendor = idx.vendorsById.get(bill.vendorId);
                 const due = billBalance(bill);
                 const overdue = due > 0 && bill.dueDate < today && bill.status !== "void" && bill.status !== "paid";
                 const canPay = due > 0 && bill.status !== "void";
@@ -301,14 +376,14 @@ function BillsPage() {
                   setPayForm({
                     amount: String(due / 100),
                     date: today,
-                    bankId: data.banks[0]?.id ?? "",
+                    bankId: data.banks.find((b) => !b.archived)?.id ?? "",
                   });
                 };
                 const rowActions = (
                   <RowActions
                     primary={
                       canPay ? (
-                        <Button size="sm" variant="outline" onClick={openPay}>
+                        <Button size="row" variant="outline" onClick={openPay}>
                           Pay
                         </Button>
                       ) : undefined
@@ -320,8 +395,12 @@ function BillsPage() {
                             {
                               label: "Void",
                               onSelect: () => {
-                                voidBill(bill.id);
-                                toast.success("Bill voided.");
+                                try {
+                                  voidBill(bill.id);
+                                  toast.success("Bill voided.");
+                                } catch (err) {
+                                  toast.error(err instanceof Error ? err.message : "Could not void bill.");
+                                }
                               },
                             },
                           ]
@@ -341,6 +420,38 @@ function BillsPage() {
                         {...drag.bind(bill.id)}
                         {...openProps("bill", bill.id)}
                         onClick={() => pointer.setActiveId(bill.id)}
+                        onContextMenu={(e) => {
+                          pointer.setActiveId(bill.id);
+                          const items: ContextMenuEntry[] = [
+                            { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bill", bill.id) },
+                            ...(canPay ? [{ label: "Pay bill…", onSelect: openPay }] : []),
+                            ...(bill.vendorId ? [{ label: "Open vendor", onSelect: () => openTxn("vendor", bill.vendorId) }] : []),
+                            ...(bill.status !== "void" && bill.status !== "paid"
+                              ? [
+                                  "separator" as const,
+                                  {
+                                    label: "Void bill",
+                                    destructive: true,
+                                    onSelect: () => {
+                                      try {
+                                        voidBill(bill.id);
+                                        toast.success("Bill voided.");
+                                      } catch (err) {
+                                        toast.error(err instanceof Error ? err.message : "Could not void bill.");
+                                      }
+                                    },
+                                  },
+                                ]
+                              : []),
+                            "separator",
+                            ...copyMoneyEntries(bill.amount, data.settings.currency, "bill amount"),
+                            ...(due > 0 && due !== bill.amount ? copyMoneyEntries(due, data.settings.currency, "balance due") : []),
+                            { label: "Copy bill #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bill.number, "bill number") },
+                            "separator",
+                            { label: "Delete bill", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeleting(bill) },
+                          ];
+                          openMenu(e, items);
+                        }}
                       >
                         {dragEnabled ? (
                           <td className="px-4 py-3">
@@ -387,7 +498,7 @@ function BillsPage() {
         ]}
         rows={sort.sorted.map((b) => ({
           number: b.number,
-          vendor: data.vendors.find((v) => v.id === b.vendorId)?.name ?? "",
+          vendor: idx.vendorsById.get(b.vendorId)?.name ?? "",
           date: formatDate(b.date),
           due: formatDate(b.dueDate),
           amount: formatMoney(b.amount, data.settings.currency),
@@ -396,7 +507,22 @@ function BillsPage() {
         }))}
       />
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(open) => {
+          if (!open) {
+            setForm((prev) => ({
+              ...prev,
+              vendorId: "",
+              amount: "",
+              taxRate: "",
+              reference: "",
+              memo: "",
+            }));
+          }
+          setCreateOpen(open);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>New bill</DialogTitle>

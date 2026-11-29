@@ -27,6 +27,8 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { parseAmountToCents, todayIso, formatDate } from "@/lib/finance/format";
 import { useEntrySort } from "@/lib/finance/sort";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
@@ -138,90 +140,102 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
         <InvoiceBadge status={invoice.status} overdue={overdue} />
         <span className="text-sm text-muted-foreground">Due {formatDate(invoice.dueDate)}</span>
       </div>
+      {invoice.status === "void" ? (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          This invoice is voided. Save keeps its reversal balanced, or click Restore &amp; Save to make it active again.
+        </div>
+      ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Invoice date">
           <DateInput
             value={edit.date}
-            disabled={invoice.status === "void"}
             onChange={(date) => setEdit({ ...edit, date })}
           />
         </Field>
         <Field label="Due date">
           <DateInput
             value={edit.dueDate}
-            disabled={invoice.status === "void"}
             onChange={(dueDate) => setEdit({ ...edit, dueDate })}
           />
         </Field>
         <Field label="Notes">
-          <Input value={edit.notes} disabled={invoice.status === "void"} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
+          <Input value={edit.notes} onChange={(e) => setEdit({ ...edit, notes: e.target.value })} />
         </Field>
         {taxFieldVisible(data.settings.taxEnabled, invoice.taxRate) ? (
           <Field label="Tax %">
             <Input
               value={edit.taxRate}
-              disabled={invoice.status === "void"}
               inputMode="decimal"
               onChange={(e) => setEdit({ ...edit, taxRate: e.target.value })}
             />
           </Field>
         ) : null}
       </div>
-      {invoice.status === "void" ? (
-        <table className="w-full text-sm">
-          <tbody>
-            {invoice.lines.map((line) => (
-              <tr key={line.id} className="border-b border-border/70">
-                <td className="py-2">{line.description}</td>
-                <td className="py-2 text-right tabular-nums">{line.quantity}</td>
-                <td className="py-2 text-right">
-                  <Money amount={line.unitPrice} currency={data.settings.currency} />
-                </td>
-                <td className="py-2 text-right">
-                  <Money amount={Math.round(line.quantity * line.unitPrice)} currency={data.settings.currency} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      ) : (
-        <EntryLines
-          lines={edit.lines}
-          onChange={(lines) => setEdit({ ...edit, lines })}
-          dragEnabled={data.settings.dragDropEnabled}
-        />
-      )}
+      <EntryLines
+        lines={edit.lines}
+        onChange={(lines) => setEdit({ ...edit, lines })}
+        dragEnabled={data.settings.dragDropEnabled}
+      />
       <div className="grid grid-cols-3 gap-3 text-sm">
         <Meta label="Total" value={<Money amount={total} currency={data.settings.currency} />} />
         <Meta label="Balance" value={<Money amount={due} currency={data.settings.currency} />} />
         <Meta label="Payments" value={String(invoice.payments.length)} />
       </div>
       <DialogFooter className="flex-wrap gap-2">
-        {invoice.status === "void" ? null : (
+        {invoice.status === "void" ? (
           <Button
+            variant="outline"
             onClick={() => {
               try {
                 updateInvoiceRecord(invoice.id, {
                   date: edit.date,
                   dueDate: edit.dueDate,
                   notes: edit.notes,
-                  taxRate: data.settings.taxEnabled ? Number(edit.taxRate) || 0 : invoice.taxRate,
+                  taxRate: taxFieldVisible(data.settings.taxEnabled, invoice.taxRate)
+                    ? Number(edit.taxRate) || 0
+                    : invoice.taxRate,
                   lines: edit.lines.map((line) => ({
                     description: line.description,
                     quantity: Number(line.quantity) || 0,
                     unitPrice: parseAmountToCents(line.unitPrice),
                   })),
+                  restore: true,
                 });
-                toast.success("Invoice updated.");
+                toast.success("Invoice restored and saved.");
                 onClose();
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : "Could not save.");
               }
             }}
           >
-            Save
+            Restore &amp; Save
           </Button>
-        )}
+        ) : null}
+        <Button
+          onClick={() => {
+            try {
+              updateInvoiceRecord(invoice.id, {
+                date: edit.date,
+                dueDate: edit.dueDate,
+                notes: edit.notes,
+                taxRate: taxFieldVisible(data.settings.taxEnabled, invoice.taxRate)
+                  ? Number(edit.taxRate) || 0
+                  : invoice.taxRate,
+                lines: edit.lines.map((line) => ({
+                  description: line.description,
+                  quantity: Number(line.quantity) || 0,
+                  unitPrice: parseAmountToCents(line.unitPrice),
+                })),
+              });
+              toast.success("Invoice updated.");
+              onClose();
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Could not save.");
+            }
+          }}
+        >
+          {invoice.status === "void" ? "Save (keep void)" : "Save"}
+        </Button>
         <Button variant="outline" asChild>
           <Link to="/print/$invoiceId" params={{ invoiceId: invoice.id }} onClick={onClose}>
             Print
@@ -236,8 +250,12 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
           <Button
             variant="ghost"
             onClick={() => {
-              voidInvoice(invoice.id);
-              toast.success("Invoice voided.");
+              try {
+                voidInvoice(invoice.id);
+                toast.success("Invoice voided.");
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not void invoice.");
+              }
             }}
           >
             Void
@@ -280,7 +298,7 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
   const [payForm, setPayForm] = useState({
     amount: "",
     date: todayIso(),
-    bankId: data.banks[0]?.id ?? "",
+    bankId: data.banks.find((b) => !b.archived)?.id ?? "",
   });
 
   useEffect(() => {
@@ -314,24 +332,29 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
         <BillBadge status={bill.status} overdue={overdue} />
         <span className="text-sm text-muted-foreground">Due {formatDate(bill.dueDate)}</span>
       </div>
+      {bill.status === "void" ? (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          This bill is voided. Save keeps its reversal balanced, or click Restore &amp; Save to re-activate it.
+        </div>
+      ) : null}
       {bill.memo ? <p className="text-sm text-muted-foreground">{bill.memo}</p> : null}
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Bill date">
-          <DateInput value={edit.date} disabled={bill.status === "void"} onChange={(date) => setEdit({ ...edit, date })} />
+          <DateInput value={edit.date} onChange={(date) => setEdit({ ...edit, date })} />
         </Field>
         <Field label="Due date">
-          <DateInput value={edit.dueDate} disabled={bill.status === "void"} onChange={(dueDate) => setEdit({ ...edit, dueDate })} />
+          <DateInput value={edit.dueDate} onChange={(dueDate) => setEdit({ ...edit, dueDate })} />
         </Field>
         <Field label="Amount">
-          <Input value={edit.amount} disabled={bill.status === "void"} inputMode="decimal" onChange={(e) => setEdit({ ...edit, amount: e.target.value })} />
+          <Input value={edit.amount} inputMode="decimal" onChange={(e) => setEdit({ ...edit, amount: e.target.value })} />
         </Field>
         {data.settings.taxEnabled || (bill.taxRate ?? 0) > 0 ? (
           <Field label="Tax %">
-            <Input value={edit.taxRate} disabled={bill.status === "void"} inputMode="decimal" onChange={(e) => setEdit({ ...edit, taxRate: e.target.value })} />
+            <Input value={edit.taxRate} inputMode="decimal" onChange={(e) => setEdit({ ...edit, taxRate: e.target.value })} />
           </Field>
         ) : null}
         <Field label="Memo">
-          <Input value={edit.memo} disabled={bill.status === "void"} onChange={(e) => setEdit({ ...edit, memo: e.target.value })} />
+          <Input value={edit.memo} onChange={(e) => setEdit({ ...edit, memo: e.target.value })} />
         </Field>
       </div>
       <div className="grid grid-cols-2 gap-3 text-sm">
@@ -377,8 +400,9 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
         </div>
       ) : null}
       <DialogFooter className="flex-wrap gap-2">
-        {bill.status === "void" ? null : (
+        {bill.status === "void" ? (
           <Button
+            variant="outline"
             onClick={() => {
               try {
                 updateBillRecord(bill.id, {
@@ -387,17 +411,37 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
                   amount: parseAmountToCents(edit.amount),
                   memo: edit.memo,
                   taxRate: Number(edit.taxRate) || 0,
+                  restore: true,
                 });
-                toast.success("Bill updated.");
+                toast.success("Bill restored and saved.");
                 onClose();
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : "Could not save.");
               }
             }}
           >
-            Save
+            Restore &amp; Save
           </Button>
-        )}
+        ) : null}
+        <Button
+          onClick={() => {
+            try {
+              updateBillRecord(bill.id, {
+                date: edit.date,
+                dueDate: edit.dueDate,
+                amount: parseAmountToCents(edit.amount),
+                memo: edit.memo,
+                taxRate: Number(edit.taxRate) || 0,
+              });
+              toast.success("Bill updated.");
+              onClose();
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Could not save.");
+            }
+          }}
+        >
+          {bill.status === "void" ? "Save (keep void)" : "Save"}
+        </Button>
         {due > 0 && bill.status !== "void" ? (
           <Button variant="outline" onClick={() => setPaying((v) => !v)}>
             Pay
@@ -407,8 +451,12 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
           <Button
             variant="ghost"
             onClick={() => {
-              voidBill(bill.id);
-              toast.success("Bill voided.");
+              try {
+                voidBill(bill.id);
+                toast.success("Bill voided.");
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not void bill.");
+              }
             }}
           >
             Void
@@ -479,83 +527,120 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
   if (!check) return null;
 
   const bank = data.banks.find((b) => b.id === check.bankId);
-  const locked = check.status === "voided" || check.status === "bounced" || check.recon === "reconciled";
+  const isVoided = check.status === "voided" || check.status === "bounced";
+  const isReconciled = check.recon === "reconciled";
 
   return (
     <>
       <DialogHeader>
         <DialogTitle>Write check #{check.checkNumber}</DialogTitle>
         <DialogDescription>
-          {bank?.nickname ?? "Bank"} · Edit payee, dates, and amount.
+          {bank?.nickname ?? "Bank"} · All fields unlocked.
         </DialogDescription>
       </DialogHeader>
       <CheckBadge status={check.status} />
-      {check.recon === "reconciled" ? (
-        <p className="text-sm text-muted-foreground">Reconciled — unlock from the register status column to edit.</p>
+      {isReconciled ? (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          Reconciled on a bank statement — saving edits resets reconciliation status to Pending and logs to Audit.
+        </div>
+      ) : null}
+      {isVoided ? (
+        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          This check is voided/bounced. Save keeps its reversal balanced, or click Restore &amp; Save to mark Pending again.
+        </div>
       ) : null}
       <div className="txn-context">
         <Field label="Date">
-          <DateInput value={form.issueDate} disabled={locked} tabIndex={-1} onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })} />
+          <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })} />
         </Field>
         <Field label="Bank">
           <BankCombo
             valueId={form.bankId}
             onChoose={(id) => setForm({ ...form, bankId: id })}
-            disabled={locked}
             placeholder="Type a bank"
           />
         </Field>
       </div>
       <div className="grid gap-3">
         <Field label="Payee">
-          <Input value={form.payee} disabled={locked} onChange={(e) => setForm({ ...form, payee: e.target.value })} />
+          <Input value={form.payee} onChange={(e) => setForm({ ...form, payee: e.target.value })} />
         </Field>
         <Field label="Amount">
-          <Input value={form.amount} disabled={locked} inputMode="decimal" onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+          <Input value={form.amount} inputMode="decimal" onChange={(e) => setForm({ ...form, amount: e.target.value })} />
         </Field>
         <Field label="Memo">
-          <Input value={form.memo} disabled={locked} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
+          <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
         </Field>
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Check number">
-            <Input value={form.checkNumber} disabled={locked} tabIndex={-1} onChange={(e) => setForm({ ...form, checkNumber: e.target.value })} />
+            <Input
+              value={form.checkNumber}
+              inputMode="text"
+              autoCapitalize="characters"
+              onChange={(e) => setForm({ ...form, checkNumber: e.target.value })}
+            />
           </Field>
-          <Field label="Expense account">
+          <Field label="Account">
             <AccountCombo
               valueId={form.accountId}
               onChoose={(id) => setForm({ ...form, accountId: id })}
-              disabled={locked}
-              type="expense"
-              label="Expense account"
+              type={["expense", "asset", "liability", "equity"]}
+              label="Account"
             />
           </Field>
         </div>
       </div>
       <DialogFooter className="flex-wrap gap-2">
-        {locked ? null : (
+        {isVoided ? (
           <Button
+            variant="outline"
             onClick={() => {
               try {
                 updateCheck(check.id, {
                   payee: form.payee,
                   amount: parseAmountToCents(form.amount),
                   issueDate: form.issueDate,
-                  postDate: form.postDate,
+                  postDate: form.issueDate,
                   memo: form.memo,
                   checkNumber: form.checkNumber,
                   accountId: form.accountId,
                   bankId: form.bankId,
+                  allowReconciled: true,
+                  restore: true,
                 });
-                toast.success("Check updated.");
+                toast.success("Check restored and saved.");
                 onClose();
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : "Could not save.");
               }
             }}
           >
-            Save
+            Restore &amp; Save
           </Button>
-        )}
+        ) : null}
+        <Button
+          onClick={() => {
+            try {
+              updateCheck(check.id, {
+                payee: form.payee,
+                amount: parseAmountToCents(form.amount),
+                issueDate: form.issueDate,
+                postDate: form.issueDate,
+                memo: form.memo,
+                checkNumber: form.checkNumber,
+                accountId: form.accountId,
+                bankId: form.bankId,
+                allowReconciled: true,
+              });
+              toast.success("Check updated.");
+              onClose();
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Could not save.");
+            }
+          }}
+        >
+          {isVoided ? "Save (keep void)" : "Save"}
+        </Button>
         {check.status === "pending" || check.status === "cleared" ? (
           <>
             {checkStatusMenuItems(check.status, (next) => {
@@ -761,7 +846,13 @@ function BankBody({ id, onClose }: { id: string; onClose: () => void }) {
   const bank = data.banks.find((b) => b.id === id);
   const updateBank = useFinanceStore((s) => s.updateBank);
   const removeBank = useFinanceStore((s) => s.removeBank);
-  const [form, setForm] = useState({ name: "", nickname: "", accountNumber: "" });
+  const [form, setForm] = useState({
+    name: "",
+    nickname: "",
+    accountNumber: "",
+    isSafekeeping: false,
+    parentBankId: "",
+  });
   const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
@@ -769,11 +860,18 @@ function BankBody({ id, onClose }: { id: string; onClose: () => void }) {
       onClose();
       return;
     }
-    setForm({ name: bank.name, nickname: bank.nickname, accountNumber: bank.accountNumber });
+    setForm({
+      name: bank.name,
+      nickname: bank.nickname,
+      accountNumber: bank.accountNumber,
+      isSafekeeping: Boolean(bank.isSafekeeping),
+      parentBankId: bank.parentBankId ?? "",
+    });
   }, [bank, onClose]);
   if (!bank) return null;
 
   const book = bankBookBalance(data, bank.id);
+  const parentCandidates = data.banks.filter((b) => b.id !== bank.id && !b.isSafekeeping && !b.archived);
 
   return (
     <>
@@ -793,6 +891,44 @@ function BankBody({ id, onClose }: { id: string; onClose: () => void }) {
         <Field label="Account number">
           <Input value={form.accountNumber} onChange={(e) => setForm({ ...form, accountNumber: e.target.value })} />
         </Field>
+        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+          <div>
+            <p className="font-medium">Safekeeping (-SK) holding account</p>
+            <p className="text-xs text-muted-foreground">Separate from spendable cash until transferred.</p>
+          </div>
+          <input
+            type="checkbox"
+            checked={form.isSafekeeping}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                isSafekeeping: e.target.checked,
+                parentBankId: e.target.checked ? form.parentBankId : "",
+              })
+            }
+            className="size-4 accent-primary"
+          />
+        </label>
+        {form.isSafekeeping && parentCandidates.length > 0 ? (
+          <Field label="Linked parent bank (deposit target)">
+            <Select
+              value={form.parentBankId || "__none__"}
+              onValueChange={(v) => setForm({ ...form, parentBankId: v === "__none__" ? "" : v })}
+            >
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="__none__">None</SelectItem>
+                {parentCandidates.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.nickname}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
+        ) : null}
       </div>
       <DialogFooter className="flex-wrap gap-2">
         <Button
@@ -802,6 +938,8 @@ function BankBody({ id, onClose }: { id: string; onClose: () => void }) {
               name: form.name.trim(),
               nickname: form.nickname.trim() || form.name.trim(),
               accountNumber: form.accountNumber.trim() || "—",
+              isSafekeeping: form.isSafekeeping,
+              parentBankId: form.isSafekeeping && form.parentBankId ? form.parentBankId : undefined,
             });
             toast.success("Bank updated.");
             onClose();
@@ -853,8 +991,10 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
   if (!entry) return null;
 
   const canEdit =
-    (entry.sourceType === "deposit" || entry.sourceType === "expense" || entry.sourceType === "transfer") &&
-    entry.recon !== "reconciled";
+    entry.sourceType === "deposit" || entry.sourceType === "expense" || entry.sourceType === "transfer";
+  const isReconciled =
+    entry.recon === "reconciled" ||
+    Boolean(entry.reconByBank && Object.values(entry.reconByBank).some((v) => v === "reconciled"));
 
   return (
     <>
@@ -864,6 +1004,11 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
           {formatDate(entry.date)} · {entry.sourceType}
         </DialogDescription>
       </DialogHeader>
+      {isReconciled ? (
+        <div className="mb-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+          Reconciled on a bank statement — saving edits resets reconciliation status to Pending and logs to Audit.
+        </div>
+      ) : null}
       {canEdit ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Date">
@@ -887,6 +1032,7 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
                   date: form.date,
                   description: form.description,
                   amount: parseAmountToCents(form.amount),
+                  allowReconciled: true,
                 });
                 toast.success("Entry updated.");
                 onClose();
@@ -922,19 +1068,21 @@ function JournalLineTable({
   currency: string;
 }) {
   const data = useFinanceData();
+  const idx = getFinanceIndex(data);
   const wrapRef = useRef<HTMLDivElement>(null);
-  const cols = useColWidths("finance-manager-journal-line-cols", JL_COLS);
-  const colAligns = useColAligns("finance-manager-journal-line-col-aligns-v2", Object.keys(JL_COLS) as Array<keyof typeof JL_COLS>, { debit: "right", credit: "right" });
+  const cols = useColWidths("prowtege-journal-line-cols", JL_COLS);
+  const colAligns = useColAligns("prowtege-journal-line-col-aligns-v2", Object.keys(JL_COLS) as Array<keyof typeof JL_COLS>, { debit: "right", credit: "right" });
+  type SimpleLine = { id: string; accountId: string; debit: number; credit: number };
   const getters = useMemo(
     () => ({
-      account: (line: (typeof entry.lines)[number]) => {
-        const account = data.accounts.find((a) => a.id === line.accountId);
+      account: (line: SimpleLine) => {
+        const account = idx.accountsById.get(line.accountId);
         return account ? `${account.code} ${account.name}` : line.accountId;
       },
-      debit: (line: (typeof entry.lines)[number]) => line.debit,
-      credit: (line: (typeof entry.lines)[number]) => line.credit,
+      debit: (line: SimpleLine) => line.debit,
+      credit: (line: SimpleLine) => line.credit,
     }),
-    [data.accounts, entry.lines],
+    [idx],
   );
   const sort = useEntrySort(entry.lines, "account", getters, "asc");
   function fit(id: keyof typeof JL_COLS, label: string) {
@@ -976,7 +1124,7 @@ function JournalLineTable({
         </thead>
         <tbody>
           {sort.sorted.map((line) => {
-            const account = data.accounts.find((a) => a.id === line.accountId);
+            const account = idx.accountsById.get(line.accountId);
             return (
               <tr key={line.id} className="border-b border-border/70 last:border-0">
                 <td className={cn("py-2 text-muted-foreground", alignClass(colAligns.aligns.account ?? "center"), narrow && "break-words [overflow-wrap:anywhere]")} data-col="account" data-align={colAligns.aligns.account ?? "center"}>{account ? `${account.code} ${account.name}` : line.accountId}</td>

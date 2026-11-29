@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   web:
-    name: Web (npm ci, lint, typecheck, test, build)
+    name: Web (lint, typecheck, Vitest, build, E2E)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -27,7 +27,34 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: node --test scripts/vibe-installers.test.mjs
+      - run: node scripts/sync-version.mjs --check
+      - run: npm run format:check
       - run: npm run lint
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Verify 100% offline assets
+        run: |
+          test "$(find dist/assets -name '*.woff2' | wc -l)" -gt 0
+          ! grep -E "fonts\.googleapis|fonts\.gstatic" dist/index.html
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+
+  rust:
+    name: Desktop Rust (fmt, check, clippy)
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+      - run: cargo check --manifest-path src-tauri/Cargo.toml
+      - run: cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings

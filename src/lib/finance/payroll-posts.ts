@@ -1,6 +1,7 @@
-import { accountBalance } from "./ledger";
+import { getFinanceIndex } from "./index-cache";
+import { accountBalance, findAccount } from "./ledger";
 import { monthsWorkedInYear, paycheckStatutoryParts } from "./ph-bir";
-import type { Employee, FinanceData, JournalEntry } from "./types";
+import type { Employee, FinanceData } from "./types";
 
 export type PostedPay = {
   employeeId: string;
@@ -13,18 +14,12 @@ export type PostedPay = {
   extra: number;
 };
 
-function accountIdsByCode(data: FinanceData): Map<string, string> {
-  const map = new Map<string, string>();
-  for (const a of data.accounts) {
-    if (a.code && !map.has(a.code)) map.set(a.code, a.id);
-  }
-  return map;
-}
-
 export function postedEmployeePays(data: FinanceData, from: string, to: string): PostedPay[] {
-  const codes = accountIdsByCode(data);
-  const journalsById = new Map<string, JournalEntry>(data.journals.map((j) => [j.id, j]));
-  const empById = new Map((data.employees ?? []).map((e) => [e.id, e]));
+  const idx = getFinanceIndex(data);
+  const codes = new Map<string, string>();
+  for (const [code, acct] of idx.accountsByCode) codes.set(code, acct.id);
+  const journalsById = idx.journalsById;
+  const empById = idx.employeesById;
   const rows: PostedPay[] = [];
   const checks = [...(data.checks ?? [])]
     .filter((c) => c.employeeId)
@@ -51,6 +46,14 @@ export function postedEmployeePays(data: FinanceData, from: string, to: string):
   return rows;
 }
 
+export function ytdGrossByEmployee(data: FinanceData, from: string, to: string): Map<string, number> {
+  const out = new Map<string, number>();
+  for (const row of postedEmployeePays(data, from, to)) {
+    out.set(row.employeeId, (out.get(row.employeeId) ?? 0) + row.gross);
+  }
+  return out;
+}
+
 export function employeeYtdGross(data: FinanceData, employeeId: string, from: string, to: string): number {
   let total = 0;
   for (const row of postedEmployeePays(data, from, to)) {
@@ -71,11 +74,17 @@ export type WageBasis = {
 };
 
 /** YTD posted gross, else salaried monthly rate × months in year (hourly needs posts). */
-export function employeeWageBasis(data: FinanceData, employee: Employee, year: number, asOf?: string): WageBasis {
+export function employeeWageBasis(
+  data: FinanceData,
+  employee: Employee,
+  year: number,
+  asOf?: string,
+  ytdGrossOverride?: number,
+): WageBasis {
   const from = `${year}-01-01`;
   const to = asOf && asOf.startsWith(String(year)) ? asOf : `${year}-12-31`;
   const monthsCounted = monthsWorkedInYear(employee.hireDate || from, year, to);
-  const ytdGross = employeeYtdGross(data, employee.id, from, to);
+  const ytdGross = ytdGrossOverride ?? employeeYtdGross(data, employee.id, from, to);
   if (ytdGross > 0) {
     const annualized = monthsCounted > 0 ? Math.round((ytdGross * 12) / monthsCounted) : ytdGross;
     return {
@@ -117,13 +126,14 @@ export function employeeWageBasis(data: FinanceData, employee: Employee, year: n
 export function wageBasesForBooks(data: FinanceData, year: number, asOf?: string): WageBasis[] {
   const from = `${year}-01-01`;
   const to = asOf && asOf.startsWith(String(year)) ? asOf : `${year}-12-31`;
+  const byEmp = ytdGrossByEmployee(data, from, to);
   return [...(data.employees ?? [])]
-    .filter((e) => e.active || employeeYtdGross(data, e.id, from, to) > 0)
-    .map((e) => employeeWageBasis(data, e, year, asOf))
+    .filter((e) => e.active || (byEmp.get(e.id) ?? 0) > 0)
+    .map((e) => employeeWageBasis(data, e, year, asOf, byEmp.get(e.id) ?? 0))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export function accountBalanceByCode(data: FinanceData, code: string, asOf?: string): number {
-  const acct = data.accounts.find((a) => a.code === code);
+  const acct = findAccount(data, code);
   return acct ? accountBalance(data, acct.id, asOf) : 0;
 }

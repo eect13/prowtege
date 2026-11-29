@@ -1,7 +1,8 @@
 import { makeJournal } from "./ledger";
+import { validateYearArchiveJson } from "./schemas";
 import type { Bill, CheckRecord, FinanceData, Invoice, JournalEntry, Receipt, ReconStatement } from "./types";
 
-export const YEAR_ARCHIVE_KIND = "finance-manager-year";
+export const YEAR_ARCHIVE_KIND = "prowtege-year";
 
 export interface YearArchive {
   kind: typeof YEAR_ARCHIVE_KIND;
@@ -62,31 +63,107 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
     throw new Error("Close the books through that date first. Packing only takes a closed year out of the file.");
   }
 
+  const journalDateById = new Map(data.journals.map((j) => [j.id, j.date]));
+  const receiptsByInvoice = new Map<string, Receipt[]>();
+  for (const r of data.receipts) {
+    if (!r.invoiceId) continue;
+    const list = receiptsByInvoice.get(r.invoiceId) ?? [];
+    list.push(r);
+    receiptsByInvoice.set(r.invoiceId, list);
+  }
+  const jWithin = (id?: string) => !id || (journalDateById.get(id) ?? "") <= throughDate;
+
+  // Banks that have been reconciled at least once need unreconciled cash items kept live
+  // so deposits in transit and outstanding checks still clear on the next statement.
+  // Banks that have never been reconciled pack cleanly into the condensed opening journal.
+  const reconciledBanks = new Set<string>();
+  for (const bank of data.banks) {
+    if (bank.lastStatementDate) reconciledBanks.add(bank.id);
+  }
+  for (const rec of data.reconHistory ?? []) {
+    if (rec.bankId) reconciledBanks.add(rec.bankId);
+  }
+  const mustKeepForRecon = (bankId: string, recon?: string) =>
+    reconciledBanks.has(bankId) && recon !== "reconciled";
+
   const dropInvoices = new Set(
     data.invoices
-      .filter((i) => (i.status === "paid" || i.status === "void") && i.date <= throughDate)
+      .filter((i) => {
+        if ((i.status !== "paid" && i.status !== "void") || i.date > throughDate) return false;
+        if (i.payments.some((p) => p.date > throughDate || !jWithin(p.journalId))) return false;
+        const linked = receiptsByInvoice.get(i.id) ?? [];
+        if (
+          linked.some(
+            (r) =>
+              r.status === "held" ||
+              r.date > throughDate ||
+              !jWithin(r.journalId) ||
+              !jWithin(r.reversalJournalId) ||
+              (r.status !== "void" && mustKeepForRecon(r.bankId, r.recon)),
+          )
+        ) {
+          return false;
+        }
+        return jWithin(i.journalId);
+      })
       .map((i) => i.id),
   );
   const dropReceipts = new Set(
     data.receipts
       .filter((r) => {
-        if (r.invoiceId && dropInvoices.has(r.invoiceId)) return true;
-        if (r.kind === "cash-sale" && r.date <= throughDate) return true;
-        if (r.kind === "payment" && r.status === "void" && r.date <= throughDate) return true;
+        if (r.status === "held") return false;
+        // Keep unreconciled posted receipts live on reconciled banks so deposits in transit still clear.
+        if (r.status !== "void" && mustKeepForRecon(r.bankId, r.recon)) return false;
+        if (r.invoiceId) return dropInvoices.has(r.invoiceId);
+        if (r.date > throughDate || !jWithin(r.journalId) || !jWithin(r.reversalJournalId)) return false;
+        if (r.kind === "cash-sale") return true;
+        if (r.kind === "payment" && r.status === "void") return true;
         return false;
       })
       .map((r) => r.id),
   );
   const dropBills = new Set(
     data.bills
-      .filter((b) => (b.status === "paid" || b.status === "void") && b.date <= throughDate)
+      .filter((b) => {
+        if ((b.status !== "paid" && b.status !== "void") || b.date > throughDate) return false;
+        if (b.payments.some((p) => p.date > throughDate || !jWithin(p.journalId))) return false;
+        // Keep bills with any unreconciled cash payment on reconciled banks live so they clear on future statements.
+        if (b.status !== "void" && b.payments.some((p) => mustKeepForRecon(p.bankId, p.recon))) return false;
+        return jWithin(b.journalId);
+      })
       .map((b) => b.id),
   );
   const dropChecks = new Set(
     data.checks
-      .filter((c) => c.status !== "pending" && c.issueDate <= throughDate)
+      .filter(
+        (c) =>
+          c.status !== "pending" &&
+          (c.status === "voided" || c.status === "bounced" || !mustKeepForRecon(c.bankId, c.recon)) &&
+          c.issueDate <= throughDate &&
+          jWithin(c.journalId) &&
+          jWithin(c.reversalJournalId),
+      )
       .map((c) => c.id),
   );
+
+  // Build bank-account map so we never condense unreconciled direct bank journals on reconciled banks.
+  const bankByAccountId = new Map<string, string>();
+  for (const a of data.accounts) {
+    if (a.bankId) bankByAccountId.set(a.id, a.bankId);
+  }
+  const hasUnreconciledBankLeg = (j: JournalEntry): boolean => {
+    if (j.sourceType !== "deposit" && j.sourceType !== "expense" && j.sourceType !== "transfer" && j.sourceType !== "manual") {
+      return false;
+    }
+    const legMap = j.reconByBank ?? {};
+    for (const line of j.lines) {
+      const bid = bankByAccountId.get(line.accountId);
+      if (!bid) continue;
+      const legRecon = legMap[bid] ?? j.recon ?? "pending";
+      if (mustKeepForRecon(bid, legRecon)) return true;
+    }
+    return false;
+  };
 
   const keepJournalIds = new Set<string>();
   const note = (id?: string) => {
@@ -115,13 +192,19 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
 
   const dropJournalIds = new Set<string>();
   for (const journal of data.journals) {
-    if (journal.sourceType === "condensed") continue;
+    if (journal.sourceType === "condensed" || journal.sourceType === "opening") continue;
     if (journal.date > throughDate) continue;
     if (keepJournalIds.has(journal.id)) continue;
+    if (hasUnreconciledBankLeg(journal)) continue;
     dropJournalIds.add(journal.id);
   }
   for (const journal of data.journals) {
-    if (journal.sourceType === "reversal" && journal.sourceId && dropJournalIds.has(journal.sourceId)) {
+    if (
+      journal.sourceType === "reversal" &&
+      journal.date <= throughDate &&
+      journal.sourceId &&
+      dropJournalIds.has(journal.sourceId)
+    ) {
       if (!keepJournalIds.has(journal.id)) dropJournalIds.add(journal.id);
     }
   }
@@ -218,12 +301,7 @@ export function parseYearArchive(raw: string): YearArchive {
   } catch {
     throw new Error("That file is not valid JSON.");
   }
-  if (!parsed || typeof parsed !== "object") throw new Error("That is not a packed year file.");
-  const o = parsed as Record<string, unknown>;
-  if (o.kind !== YEAR_ARCHIVE_KIND) throw new Error("That is not a packed year file.");
-  if (typeof o.through !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(o.through)) {
-    throw new Error("Packed year file has no through date.");
-  }
+  const o = validateYearArchiveJson(parsed);
   const list = <T>(value: unknown): T[] => (Array.isArray(value) ? (value as T[]) : []);
   return {
     kind: YEAR_ARCHIVE_KIND,

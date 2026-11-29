@@ -1,7 +1,9 @@
 # deps / build
 node_modules/
+.node_modules.lock
 src-tauri/target/
-src-tauri/gen/schemas
+src-tauri/gen/
+builds/
 .vercel/
 .output/
 dist/
@@ -27,12 +29,9 @@ test-results/
 # generated installers
 *.msi
 *.exe
-!desktop-setup.bat
-!deploy.bat
-!run.bat
+*.apk
 
 .idea/
 .vscode/*
 !.vscode/extensions.json
 !.vscode/tasks.json
-.vercel

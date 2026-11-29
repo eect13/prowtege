@@ -1,5 +1,13 @@
 import { Badge } from "@/components/ui/badge";
-import type { BillStatus, CheckStatus, InvoiceStatus, ReceiptMethod, ReceiptStatus, ReconStatus } from "@/lib/finance/types";
+import type {
+  BillStatus,
+  CheckStatus,
+  InvoiceStatus,
+  ReceiptKind,
+  ReceiptMethod,
+  ReceiptStatus,
+  ReconStatus,
+} from "@/lib/finance/types";
 
 function titleCase(value: string) {
   return value
@@ -50,7 +58,7 @@ export function ReceiptBadge({
   method,
 }: {
   status: ReceiptStatus;
-  kind?: "cash-sale" | "payment";
+  kind?: ReceiptKind;
   method?: ReceiptMethod;
 }) {
   if (status === "void") return <Badge variant="voided">Void</Badge>;

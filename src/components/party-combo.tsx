@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Input } from "@/components/ui/input";
+import { ghostSuffixFor, rankComboMatches } from "@/lib/combo-match";
 import { cn } from "@/lib/utils";
 import { onViewportChange, placeFixedPopover } from "@/lib/place-fixed";
 
@@ -32,6 +33,7 @@ export function PartyCombo({
   id?: string;
 }) {
   const wrapRef = useRef<HTMLDivElement>(null);
+  const pickedRef = useRef(false);
   const [query, setQuery] = useState(valueName);
   const [open, setOpen] = useState(false);
   const [hi, setHi] = useState(0);
@@ -42,26 +44,44 @@ export function PartyCombo({
   }, [valueName, open]);
 
   const q = query.trim();
-  const matches = useMemo(() => {
-    const needle = q.toLowerCase();
-    const rows = needle ? items.filter((item) => item.name.toLowerCase().includes(needle)) : items;
-    return rows.slice(0, 12);
-  }, [items, q]);
+  const matches = useMemo(() => rankComboMatches(items, q, 12), [items, q]);
 
   const exact = q ? items.some((item) => item.name.toLowerCase() === q.toLowerCase()) : true;
   const canCreate = Boolean(onCreate && q && !exact);
   const rows = canCreate ? matches.length + 1 : matches.length;
+  const activeMatch = hi < matches.length ? matches[hi] : undefined;
+  const ghost = open && !disabled ? ghostSuffixFor(query, activeMatch?.name ?? "") : "";
 
-  function pick(id: string, name: string) {
-    onChoose(id, name);
+  function pick(pickedId: string, name: string) {
+    pickedRef.current = true;
+    onChoose(pickedId, name);
     setQuery(name);
     setOpen(false);
   }
 
   function addNew() {
     if (!onCreate || !q) return;
+    pickedRef.current = true;
     const created = onCreate(q);
     pick(created.id, created.name);
+  }
+
+  function commitBestMatch(): boolean {
+    const dirty = Boolean(q) && (q !== valueName.trim() || !valueId);
+    if (!dirty) return false;
+    if (activeMatch) {
+      pick(activeMatch.id, activeMatch.name);
+      return true;
+    }
+    if (!onName && canCreate && hi === matches.length) {
+      addNew();
+      return true;
+    }
+    if (matches[0]) {
+      pick(matches[0].id, matches[0].name);
+      return true;
+    }
+    return false;
   }
 
   function layout() {
@@ -78,61 +98,95 @@ export function PartyCombo({
 
   return (
     <div ref={wrapRef} className="relative w-full min-w-0">
-      <Input
-        ref={inputRef}
-        id={id}
-        value={open ? query : valueName}
-        disabled={disabled}
-        autoComplete="off"
-        autoCorrect="off"
-        autoCapitalize="off"
-        spellCheck={false}
-        placeholder={placeholder}
-        className={cn(invalid && "border-destructive")}
-        aria-label={label}
-        aria-autocomplete="list"
-        aria-expanded={open}
-        onFocus={(e) => {
-          setOpen(true);
-          setQuery(valueName);
-          e.target.select();
-        }}
-        onBlur={() => {
-          window.setTimeout(() => setOpen(false), 120);
-        }}
-        onChange={(e) => {
-          setQuery(e.target.value);
-          onName?.(e.target.value);
-          setOpen(true);
-          setHi(0);
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "ArrowDown") {
-            e.preventDefault();
+      <div className="relative w-full min-w-0">
+        {ghost ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-0 left-0 right-0 flex items-center overflow-hidden border border-transparent px-3 text-base whitespace-pre md:text-sm"
+          >
+            <span className="invisible">{query}</span>
+            <span className="truncate text-muted-foreground/60">{ghost}</span>
+          </div>
+        ) : null}
+        <Input
+          ref={inputRef}
+          id={id}
+          value={open ? query : valueName}
+          disabled={disabled}
+          autoComplete="off"
+          autoCorrect="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          placeholder={placeholder}
+          className={cn("bg-transparent", invalid && "border-destructive")}
+          aria-label={label}
+          aria-autocomplete="list"
+          aria-expanded={open}
+          onFocus={(e) => {
+            pickedRef.current = false;
             setOpen(true);
-            setHi((n) => Math.min(rows - 1, n + 1));
-            return;
-          }
-          if (e.key === "ArrowUp") {
-            e.preventDefault();
-            setHi((n) => Math.max(0, n - 1));
-            return;
-          }
-          if (e.key === "Enter" && open) {
-            if (canCreate && hi === matches.length) {
+            setQuery(valueName);
+            e.target.select();
+          }}
+          onBlur={(e) => {
+            const rel = e.relatedTarget as HTMLElement | null;
+            if (rel?.closest("[data-party-list]")) return;
+            if (!pickedRef.current) commitBestMatch();
+            window.setTimeout(() => setOpen(false), 120);
+          }}
+          onChange={(e) => {
+            pickedRef.current = false;
+            setQuery(e.target.value);
+            onName?.(e.target.value);
+            setOpen(true);
+            setHi(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === "Escape" && open) {
               e.preventDefault();
               e.stopPropagation();
-              addNew();
+              setOpen(false);
               return;
             }
-            if (matches[hi]) {
-              e.preventDefault();
-              e.stopPropagation();
-              pick(matches[hi].id, matches[hi].name);
+            if (e.key === "Tab") {
+              if (open) {
+                commitBestMatch();
+                setOpen(false);
+              }
+              return;
             }
-          }
-        }}
-      />
+            if (e.key === "ArrowDown") {
+              e.preventDefault();
+              setOpen(true);
+              setHi((n) => Math.min(rows - 1, n + 1));
+              return;
+            }
+            if (e.key === "ArrowUp") {
+              e.preventDefault();
+              setHi((n) => Math.max(0, n - 1));
+              return;
+            }
+            if (e.key === "Enter" && open) {
+              const dirty = Boolean(q) && (q !== valueName.trim() || !valueId);
+              if (dirty) {
+                if (canCreate && hi === matches.length) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  addNew();
+                  return;
+                }
+                if (matches[hi]) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  pick(matches[hi].id, matches[hi].name);
+                  return;
+                }
+              }
+              setOpen(false);
+            }
+          }}
+        />
+      </div>
       {open && (matches.length > 0 || canCreate)
         ? createPortal(
             <ul

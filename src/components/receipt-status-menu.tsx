@@ -5,7 +5,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import type { ReceiptMethod, ReceiptStatus, ReconStatus } from "@/lib/finance/types";
+import type { ReceiptKind, ReceiptMethod, ReceiptStatus, ReconStatus } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
 
 export type ReceiptStatusAction = "pending" | "cleared" | "void";
@@ -44,7 +44,7 @@ export function ReceiptStatusControl({
 }: {
   status: ReceiptStatus;
   recon: ReconStatus;
-  kind?: "cash-sale" | "payment";
+  kind?: ReceiptKind;
   method?: ReceiptMethod;
   onAction: (next: ReceiptStatusAction) => void;
   className?: string;

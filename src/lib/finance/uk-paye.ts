@@ -9,14 +9,17 @@ export const UK_BOOKS_DISCLAIMER =
   "Estimate for books / accountant — not a substitute for HMRC PAYE / RTI or NI filing.";
 
 export const UK_PERSONAL_ALLOWANCE = 1_257_000;
+export const UK_PA_TAPER_START = 10_000_000;
 export const UK_BASIC_BAND = 3_770_000;
 export const UK_HIGHER_LIMIT = 12_514_000;
 export const UK_NI_PT = 1_257_000;
 export const UK_NI_UEL = 5_027_000;
-export const UK_NI_ST = 910_000;
+/** HMRC Employer Class 1 NI Secondary Threshold (£5,000 effective April 2025 / 2026–27). */
+export const UK_NI_ST = 500_000;
 export const UK_NI_EE_MAIN = 0.08;
 export const UK_NI_EE_UPPER = 0.02;
-export const UK_NI_ER = 0.138;
+/** HMRC Employer Class 1 NI rate (15.0% effective April 2025 / 2026–27). */
+export const UK_NI_ER = 0.15;
 
 export type UkPayeParts = {
   annual: number;
@@ -29,9 +32,11 @@ export type UkPayeParts = {
 
 export function computeUkPaye(annualCents: number): UkPayeParts {
   const annual = Math.max(0, Math.round(annualCents));
-  const taxable = Math.max(0, annual - UK_PERSONAL_ALLOWANCE);
+  const paReduction = annual > UK_PA_TAPER_START ? Math.floor((annual - UK_PA_TAPER_START) / 2) : 0;
+  const effectivePa = Math.max(0, UK_PERSONAL_ALLOWANCE - paReduction);
+  const taxable = Math.max(0, annual - effectivePa);
   const basicCap = UK_BASIC_BAND;
-  const higherCap = Math.max(0, UK_HIGHER_LIMIT - UK_PERSONAL_ALLOWANCE);
+  const higherCap = UK_HIGHER_LIMIT;
   let paye = 0;
   if (taxable > 0) {
     const basic = Math.min(taxable, basicCap);

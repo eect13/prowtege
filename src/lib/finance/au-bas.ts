@@ -17,12 +17,15 @@ const AU_BRACKETS: Array<[cap: number, rate: number]> = [
   [Number.POSITIVE_INFINITY, 0.45],
 ];
 export const AU_MEDICARE_LEVY = 0.02;
+/** Australia Superannuation Guarantee rate (12.0% effective July 1, 2025). */
+export const AU_SUPER_GUARANTEE_RATE = 0.12;
 
 export type AuPaygParts = {
   annual: number;
   payg: number;
   medicare: number;
   totalWithheld: number;
+  superGuarantee: number;
 };
 
 export function computeAuPayg(annualCents: number): AuPaygParts {
@@ -40,7 +43,8 @@ export function computeAuPayg(annualCents: number): AuPaygParts {
     if (remaining <= 0) break;
   }
   const medicare = Math.round(annual * AU_MEDICARE_LEVY);
-  return { annual, payg, medicare, totalWithheld: payg + medicare };
+  const superGuarantee = Math.round(annual * AU_SUPER_GUARANTEE_RATE);
+  return { annual, payg, medicare, totalWithheld: payg + medicare, superGuarantee };
 }
 
 export type AuPaygRow = WageBasis & AuPaygParts;
@@ -54,6 +58,7 @@ export type AuBasSummary = {
   gstOnPurchases: number;
   netGst: number;
   paygEstimate: number;
+  superEstimate: number;
   postedWithholdings: number;
   remittance: number;
   employees: AuPaygRow[];
@@ -63,12 +68,14 @@ export function auBasSummary(data: FinanceData, year: number, asOf?: string): Au
   const vat = vatBalances(data, asOf);
   const employees = auPaygRows(data, year, asOf);
   const paygEstimate = employees.reduce((s, r) => s + r.totalWithheld, 0);
+  const superEstimate = employees.reduce((s, r) => s + r.superGuarantee, 0);
   const postedWithholdings = accountBalanceByCode(data, "2210", asOf);
   return {
     gstOnSales: vat.output,
     gstOnPurchases: vat.input,
     netGst: vat.netPayable,
     paygEstimate,
+    superEstimate,
     postedWithholdings,
     remittance: vat.netPayable + paygEstimate,
     employees,
@@ -142,6 +149,7 @@ export function auPaygCsvRows(data: FinanceData, year: number, asOf?: string): A
     "PAYG estimate": r.payg / 100,
     "Medicare levy 2%": r.medicare / 100,
     "Total withheld estimate": r.totalWithheld / 100,
+    "Super Guarantee 12%": r.superGuarantee / 100,
     Basis: r.note,
     Note: AU_BOOKS_DISCLAIMER,
   }));

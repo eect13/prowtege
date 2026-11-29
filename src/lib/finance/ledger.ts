@@ -1,4 +1,5 @@
 import { newId } from "./ids";
+import { balanceForAccount, computeAccountTotals, getFinanceIndex } from "./index-cache";
 import type {
   Account,
   AccountType,
@@ -13,8 +14,12 @@ export function normalBalance(type: AccountType): "debit" | "credit" {
 }
 
 export function accountBalance(data: FinanceData, accountId: string, asOf?: string, from?: string): number {
-  const account = data.accounts.find((a) => a.id === accountId);
+  const idx = getFinanceIndex(data);
+  const account = idx.accountsById.get(accountId);
   if (!account) return 0;
+  if (!asOf && !from) {
+    return balanceForAccount(account, idx.accountTotals());
+  }
   let debit = 0;
   let credit = 0;
   for (const entry of data.journals) {
@@ -30,26 +35,18 @@ export function accountBalance(data: FinanceData, accountId: string, asOf?: stri
 }
 
 export function bankBookBalance(data: FinanceData, bankId: string, asOf?: string): number {
-  const bank = data.banks.find((b) => b.id === bankId);
+  const bank = getFinanceIndex(data).banksById.get(bankId);
   if (!bank) return 0;
   return accountBalance(data, bank.accountId, asOf);
 }
 
 /** One pass over the journals. Includes closed banks. */
 export function bookByBankId(data: FinanceData): Record<string, number> {
-  const accountToBank = new Map<string, string>();
+  const totals = getFinanceIndex(data).accountTotals();
   const out: Record<string, number> = {};
   for (const bank of data.banks) {
-    out[bank.id] = 0;
-    if (bank.accountId) accountToBank.set(bank.accountId, bank.id);
-  }
-  if (accountToBank.size === 0) return out;
-  for (const entry of data.journals) {
-    for (const line of entry.lines) {
-      const bankId = accountToBank.get(line.accountId);
-      if (!bankId) continue;
-      out[bankId] += line.debit - line.credit;
-    }
+    const t = bank.accountId ? totals.get(bank.accountId) : undefined;
+    out[bank.id] = t ? t.debit - t.credit : 0;
   }
   return out;
 }
@@ -68,6 +65,26 @@ export function totalCash(data: FinanceData): number {
   const byBank = cashByBankId(data);
   let sum = 0;
   for (const amount of Object.values(byBank)) sum += amount;
+  return sum;
+}
+
+export function spendableCash(data: FinanceData): number {
+  const byBank = cashByBankId(data);
+  let sum = 0;
+  for (const bank of data.banks) {
+    if (bank.archived || bank.isSafekeeping) continue;
+    sum += byBank[bank.id] ?? 0;
+  }
+  return sum;
+}
+
+export function safekeepingCash(data: FinanceData): number {
+  const byBank = cashByBankId(data);
+  let sum = 0;
+  for (const bank of data.banks) {
+    if (bank.archived || !bank.isSafekeeping) continue;
+    sum += byBank[bank.id] ?? 0;
+  }
   return sum;
 }
 
@@ -106,11 +123,7 @@ export function invoiceTax(subtotal: number, taxRate: number, taxEnabled: boolea
 }
 
 export function invoiceTotal(data: FinanceData, invoiceId: string): number {
-  const invoice = data.invoices.find((i) => i.id === invoiceId);
-  if (!invoice) return 0;
-  const sub = invoiceSubtotal(invoice.lines);
-  // Tax follows the rate stored on the invoice (set at post/edit), not the live Settings toggle.
-  return sub + invoiceTax(sub, invoice.taxRate, invoice.taxRate > 0);
+  return getFinanceIndex(data).invoiceTotalsById().get(invoiceId) ?? 0;
 }
 
 export function invoicePaid(invoice: { payments: { amount: number }[] }): number {
@@ -118,13 +131,16 @@ export function invoicePaid(invoice: { payments: { amount: number }[] }): number
 }
 
 export function invoiceBalance(data: FinanceData, invoiceId: string, asOf?: string): number {
-  const invoice = data.invoices.find((i) => i.id === invoiceId);
+  const idx = getFinanceIndex(data);
+  const invoice = idx.invoicesById.get(invoiceId);
   if (!invoice || invoice.status === "void") return 0;
   if (asOf && invoice.date > asOf) return 0;
-  const paid = invoice.payments
-    .filter((p) => !asOf || p.date <= asOf)
-    .reduce((sum, p) => sum + p.amount, 0);
-  return Math.max(0, invoiceTotal(data, invoiceId) - paid);
+  const total = idx.invoiceTotalsById().get(invoiceId) ?? 0;
+  let paid = 0;
+  for (const p of invoice.payments) {
+    if (!asOf || p.date <= asOf) paid += p.amount;
+  }
+  return Math.max(0, total - paid);
 }
 
 /** Oldest-first apply. `dues` must already be sorted. Stops when amount is exhausted. */
@@ -143,7 +159,10 @@ export function allocateOldest(dues: Array<{ id: string; due: number }>, amount:
 }
 
 export function openReceivables(data: FinanceData, asOf?: string): number {
-  return data.invoices.reduce((sum, i) => sum + invoiceBalance(data, i.id, asOf), 0);
+  if (!asOf) return getFinanceIndex(data).openReceivablesTotal();
+  let sum = 0;
+  for (const i of data.invoices) sum += invoiceBalance(data, i.id, asOf);
+  return sum;
 }
 
 export function billPaid(bill: { payments: { amount: number }[] }): number {
@@ -163,19 +182,18 @@ export function billBalance(
 }
 
 export function openPayables(data: FinanceData, asOf?: string): number {
-  return (data.bills ?? []).reduce((sum, b) => sum + billBalance(b, asOf), 0);
+  if (!asOf) return getFinanceIndex(data).openPayablesTotal();
+  let sum = 0;
+  for (const b of data.bills ?? []) sum += billBalance(b, asOf);
+  return sum;
 }
 
 export function customerOpenBalance(data: FinanceData, customerId: string): number {
-  return data.invoices
-    .filter((i) => i.customerId === customerId)
-    .reduce((sum, i) => sum + invoiceBalance(data, i.id), 0);
+  return getFinanceIndex(data).openReceivablesByCustomer().get(customerId) ?? 0;
 }
 
 export function vendorOpenBalance(data: FinanceData, vendorId: string): number {
-  return (data.bills ?? [])
-    .filter((b) => b.vendorId === vendorId)
-    .reduce((sum, b) => sum + billBalance(b), 0);
+  return getFinanceIndex(data).openPayablesByVendor().get(vendorId) ?? 0;
 }
 
 export function receiptTotal(lines: { quantity: number; unitPrice: number }[], taxRate: number, taxEnabled: boolean): number {
@@ -184,7 +202,7 @@ export function receiptTotal(lines: { quantity: number; unitPrice: number }[], t
 }
 
 export function findAccount(data: FinanceData, code: string): Account | undefined {
-  return data.accounts.find((a) => a.code === code);
+  return getFinanceIndex(data).accountsByCode.get(code);
 }
 
 export function requireAccount(data: FinanceData, code: string): Account {
@@ -204,6 +222,11 @@ export function makeJournal(input: {
   sourceId?: string;
   lines: Array<{ accountId: string; debit: number; credit: number; memo?: string }>;
 }): JournalEntry {
+  for (const l of input.lines) {
+    if (!Number.isSafeInteger(l.debit) || l.debit < 0 || !Number.isSafeInteger(l.credit) || l.credit < 0) {
+      throw new Error("Journal line amounts must be non-negative integer cents.");
+    }
+  }
   const lines = input.lines.map((l) => line(l.accountId, l.debit, l.credit, l.memo ?? ""));
   const debit = lines.reduce((s, l) => s + l.debit, 0);
   const credit = lines.reduce((s, l) => s + l.credit, 0);
@@ -255,9 +278,10 @@ export function trialBalance(
   credit: number;
   balance: number;
 }> {
+  const totals = computeAccountTotals(data, asOf);
   return data.accounts
     .map((account) => {
-      const balance = accountBalance(data, account.id, asOf);
+      const balance = balanceForAccount(account, totals);
       const debitNormal = normalBalance(account.type) === "debit";
       return {
         account,
@@ -273,11 +297,115 @@ export function vatBalances(
   data: FinanceData,
   asOf?: string,
 ): { input: number; output: number; netPayable: number } {
-  const inputAcct = data.accounts.find((a) => a.code === "1300");
-  const outputAcct = data.accounts.find((a) => a.code === "2200");
-  const input = inputAcct ? accountBalance(data, inputAcct.id, asOf) : 0;
-  const output = outputAcct ? accountBalance(data, outputAcct.id, asOf) : 0;
+  const idx = getFinanceIndex(data);
+  const inputAcct = idx.accountsByCode.get("1300");
+  const outputAcct = idx.accountsByCode.get("2200");
+  if (!inputAcct && !outputAcct) return { input: 0, output: 0, netPayable: 0 };
+  const totals = computeAccountTotals(data, asOf);
+  const input = balanceForAccount(inputAcct, totals);
+  const output = balanceForAccount(outputAcct, totals);
   return { input, output, netPayable: output - input };
+}
+
+export type AccountRegisterLine = {
+  id: string;
+  journalId: string;
+  lineId: string;
+  date: string;
+  sourceType: JournalSource;
+  sourceId?: string;
+  description: string;
+  memo: string;
+  debit: number;
+  credit: number;
+  /** Signed movement respecting normal balance (debit-normal: debit - credit; credit-normal: credit - debit). */
+  delta: number;
+  balance: number;
+};
+
+/**
+ * QuickBooks-style chronological running-balance register for any GL account.
+ */
+export function accountRegisterLines(
+  data: FinanceData,
+  accountId: string,
+  opts?: { dateFrom?: string; dateTo?: string },
+): {
+  account: Account | undefined;
+  opening: number;
+  totalDebit: number;
+  totalCredit: number;
+  ending: number;
+  lines: AccountRegisterLine[];
+} {
+  const account = getFinanceIndex(data).accountsById.get(accountId);
+  if (!account) {
+    return { account: undefined, opening: 0, totalDebit: 0, totalCredit: 0, ending: 0, lines: [] };
+  }
+  const sign = normalBalance(account.type) === "debit" ? 1 : -1;
+  const dateFrom = opts?.dateFrom || "";
+  const dateTo = opts?.dateTo || "";
+
+  let opening = 0;
+  const inWindow: Array<{
+    journal: JournalEntry;
+    line: JournalLine;
+    orderIdx: number;
+  }> = [];
+
+  for (let ji = 0; ji < data.journals.length; ji += 1) {
+    const j = data.journals[ji]!;
+    for (const l of j.lines) {
+      if (l.accountId !== accountId) continue;
+      if (dateFrom && j.date < dateFrom) {
+        opening += sign * (l.debit - l.credit);
+        continue;
+      }
+      if (dateTo && j.date > dateTo) continue;
+      inWindow.push({ journal: j, line: l, orderIdx: ji });
+    }
+  }
+
+  inWindow.sort((a, b) => {
+    if (a.journal.date !== b.journal.date) return a.journal.date.localeCompare(b.journal.date);
+    const ca = a.journal.createdAt ?? 0;
+    const cb = b.journal.createdAt ?? 0;
+    if (ca !== cb) return ca - cb;
+    return a.orderIdx - b.orderIdx;
+  });
+
+  let running = opening;
+  let totalDebit = 0;
+  let totalCredit = 0;
+  const lines: AccountRegisterLine[] = inWindow.map(({ journal, line }) => {
+    const delta = sign * (line.debit - line.credit);
+    running += delta;
+    totalDebit += line.debit;
+    totalCredit += line.credit;
+    return {
+      id: `${journal.id}:${line.id}`,
+      journalId: journal.id,
+      lineId: line.id,
+      date: journal.date,
+      sourceType: journal.sourceType,
+      sourceId: journal.sourceId,
+      description: journal.description,
+      memo: line.memo,
+      debit: line.debit,
+      credit: line.credit,
+      delta,
+      balance: running,
+    };
+  });
+
+  return {
+    account,
+    opening,
+    totalDebit,
+    totalCredit,
+    ending: running,
+    lines,
+  };
 }
 
 export function incomeStatement(
@@ -290,11 +418,17 @@ export function incomeStatement(
   net: number;
   byAccount: Array<{ account: Account; amount: number }>;
 } {
-  const byAccount = data.accounts
-    .filter((a) => a.type === "income" || a.type === "expense")
-    .map((account) => ({ account, amount: accountBalance(data, account.id, asOf, from) }))
-    .filter((row) => row.amount !== 0);
-  const income = byAccount.filter((r) => r.account.type === "income").reduce((s, r) => s + r.amount, 0);
-  const expense = byAccount.filter((r) => r.account.type === "expense").reduce((s, r) => s + r.amount, 0);
+  const totals = computeAccountTotals(data, asOf, from);
+  const byAccount: Array<{ account: Account; amount: number }> = [];
+  let income = 0;
+  let expense = 0;
+  for (const account of data.accounts) {
+    if (account.type !== "income" && account.type !== "expense") continue;
+    const amount = balanceForAccount(account, totals);
+    if (amount === 0) continue;
+    byAccount.push({ account, amount });
+    if (account.type === "income") income += amount;
+    else expense += amount;
+  }
   return { income, expense, net: income - expense, byAccount };
 }

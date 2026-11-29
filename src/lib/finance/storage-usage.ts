@@ -68,7 +68,7 @@ export async function browserStorage(): Promise<{
   try {
     if (typeof indexedDB !== "undefined") {
       await new Promise<void>((resolve, reject) => {
-        const req = indexedDB.open("finance-manager", 1);
+        const req = indexedDB.open("prowtege", 1);
         req.onsuccess = () => {
           req.result.close();
           resolve();

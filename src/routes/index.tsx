@@ -1,52 +1,63 @@
 import type { ReactNode } from "react";
-import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMemo } from "react";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { Copy, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { useReportViewCount } from "@/components/status-bar";
+import { hasSeenTutorial, markTutorialSeen, openTutorial } from "@/components/app-tutorial";
+import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { Money } from "@/components/money";
 import { Sparkline } from "@/components/sparkline";
 import { BillBadge, CheckBadge, InvoiceBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { projectedCash, cashForecast, forecastAsOf } from "@/lib/finance/forecast";
-import { formatDate } from "@/lib/finance/format";
-import { billBalance, cashByBankId, invoiceBalance, openPayables, openReceivables, pendingChecksTotal, totalCash } from "@/lib/finance/ledger";
-import { openProps } from "@/lib/finance/open-record";
+import { formatDate, todayIso } from "@/lib/finance/format";
+import { billBalance, cashByBankId, invoiceBalance, openPayables, openReceivables, pendingChecksTotal, safekeepingCash, spendableCash, totalCash } from "@/lib/finance/ledger";
+import { openProps, openTxn } from "@/lib/finance/open-record";
 import { closeChecklist, deskCloseLine, monthEndIso } from "@/lib/finance/close";
 import { FORECAST_DAY_OPTIONS, parseForecastDays } from "@/lib/finance/types";
 import { FilterPills } from "@/components/filter-pills";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    links: [{ rel: "canonical", href: "https://finance-manager-phi-self.vercel.app/" }],
-  }),
   component: Desk,
 });
 
 function Desk() {
   const data = useFinanceData();
+  const navigate = useNavigate();
+  const { openMenu } = useContextMenu();
   const postDueRecurring = useFinanceStore((s) => s.postDueRecurring);
+  const setCheckStatus = useFinanceStore((s) => s.setCheckStatus);
+  const voidInvoice = useFinanceStore((s) => s.voidInvoice);
+  const voidBill = useFinanceStore((s) => s.voidBill);
   const { settings, banks, customers, vendors, invoices, bills, checks } = data;
 
   const book = useMemo(() => totalCash(data), [data]);
+  const spendable = useMemo(() => spendableCash(data), [data]);
+  const safekeeping = useMemo(() => safekeepingCash(data), [data]);
   const pending = useMemo(() => pendingChecksTotal(data), [data]);
-  const inBank = book + pending;
+  const inBank = spendable + pending;
   const receivables = useMemo(() => openReceivables(data), [data]);
   const payables = useMemo(() => openPayables(data), [data]);
   const projected = useMemo(() => projectedCash(data), [data]);
   const byBank = useMemo(() => cashByBankId(data), [data]);
   const days = parseForecastDays(settings.forecastDays);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
-  const points = useMemo(
-    () => cashForecast(data, days, forecastAsOf(data)),
-    [days, data.settings, data.checks, data.invoices, data.bills, data.budgetItems, data.journals],
-  );
+  const points = useMemo(() => cashForecast(data, days, forecastAsOf(data)), [days, data]);
   const spark = useMemo(() => points.map((p) => p.cash), [points]);
+  const sparkDates = useMemo(() => points.map((p) => p.date), [points]);
   const in90 = points[points.length - 1]?.cash ?? projected;
 
+  const openInvoiceCount = useMemo(
+    () => invoices.filter((i) => i.status !== "paid" && i.status !== "void" && invoiceBalance(data, i.id) > 0).length,
+    [data, invoices],
+  );
+
   const overdue = useMemo(() => {
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIso();
     return invoices
       .filter((i) => {
         if (i.status === "paid" || i.status === "void") return false;
@@ -55,7 +66,7 @@ function Desk() {
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   }, [data, invoices]);
   const pendingList = useMemo(
-    () => [...checks].filter((c) => c.status === "pending").sort((a, b) => a.postDate.localeCompare(b.postDate)),
+    () => [...checks].filter((c) => c.status === "pending").sort((a, b) => a.issueDate.localeCompare(b.issueDate)),
     [checks],
   );
   const openBills = useMemo(
@@ -69,6 +80,10 @@ function Desk() {
   const through = monthEndIso();
   const close = useMemo(() => closeChecklist(data, through), [data, through]);
   const liveBanks = banks.filter((b) => !b.archived);
+  useReportViewCount("active banks", liveBanks.length);
+  const [showTourBanner, setShowTourBanner] = useState(
+    () => typeof navigator !== "undefined" && !navigator.webdriver && !hasSeenTutorial(),
+  );
   const dueLabel =
     close.due.length === 0
       ? ""
@@ -81,6 +96,39 @@ function Desk() {
       title="Treasury desk"
       description="Cash across banks, money still to collect, and bills still to pay. Tap a bank or line to open it."
     >
+      {showTourBanner ? (
+        <div className="no-print mb-4 flex flex-col gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <p className="font-medium text-foreground">New to Prowtege?</p>
+            <p className="text-xs text-muted-foreground">
+              Take a 60-second 5-step tour (or continue to learn more). Replay anytime from Options → Tutorial.
+            </p>
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                setShowTourBanner(false);
+                openTutorial("quick");
+              }}
+            >
+              Start Tour
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => {
+                markTutorialSeen();
+                setShowTourBanner(false);
+              }}
+            >
+              Dismiss
+            </Button>
+          </div>
+        </div>
+      ) : null}
       {!close.ok ? (
         <div className="close-banner mb-4 flex flex-col gap-3 rounded-2xl bg-card px-4 py-3 text-sm elevation sm:flex-row sm:items-center">
           <p className="min-w-0 flex-1 leading-snug">
@@ -118,17 +166,77 @@ function Desk() {
         </div>
       ) : null}
       <section className="desk-stats">
-        <Stat label="In the bank" hint="Book cash plus pending checks">
-          <Money amount={inBank} currency={settings.currency} className="stat-value" />
+        <Stat
+          label="Spendable in bank"
+          hint={
+            pendingList.length === 0
+              ? safekeeping !== 0
+                ? "Liquid accounts (excl. safekeeping)"
+                : "Matches spendable book cash"
+              : `${pendingList.length} pending ${pendingList.length === 1 ? "check" : "checks"}`
+          }
+        >
+          <Money
+            amount={inBank}
+            currency={settings.currency}
+            className="stat-value"
+            copyable
+            copyLabel="spendable bank cash"
+            extraMenuItems={[{ label: "Open Register", icon: <ExternalLink className="size-3.5" />, onSelect: () => void navigate({ to: "/register" }) }]}
+          />
         </Stat>
-        <Stat label="Book cash" hint="After issued checks">
-          <Money amount={book} currency={settings.currency} className="stat-value" />
+        <Stat
+          label="Total book cash"
+          hint={
+            safekeeping !== 0
+              ? `Includes ${liveBanks.filter((b) => b.isSafekeeping).length} SK safekeeping`
+              : `Across ${liveBanks.length} active ${liveBanks.length === 1 ? "bank" : "banks"}`
+          }
+        >
+          <Money
+            amount={book}
+            currency={settings.currency}
+            className="stat-value"
+            copyable
+            copyLabel="book cash"
+            extraMenuItems={[{ label: "Open Banks", icon: <ExternalLink className="size-3.5" />, onSelect: () => void navigate({ to: "/banks" }) }]}
+          />
+          {safekeeping !== 0 ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              In safekeeping:{" "}
+              <Money amount={safekeeping} currency={settings.currency} className="inline font-medium text-foreground" />
+            </p>
+          ) : null}
         </Stat>
-        <Stat label="To collect" hint="Open invoices">
-          <Money amount={receivables} currency={settings.currency} className="stat-value" />
+        <Stat
+          label="To collect"
+          hint={
+            overdue.length > 0
+              ? `${openInvoiceCount} open · ${overdue.length} overdue`
+              : `${openInvoiceCount} open ${openInvoiceCount === 1 ? "invoice" : "invoices"}`
+          }
+        >
+          <Money
+            amount={receivables}
+            currency={settings.currency}
+            className="stat-value"
+            copyable
+            copyLabel="receivables"
+            extraMenuItems={[{ label: "Open Invoices", icon: <ExternalLink className="size-3.5" />, onSelect: () => void navigate({ to: "/invoices" }) }]}
+          />
         </Stat>
-        <Stat label="To pay" hint="Open vendor bills">
-          <Money amount={payables} currency={settings.currency} className="stat-value" />
+        <Stat
+          label="To pay"
+          hint={`${openBills.length} open ${openBills.length === 1 ? "bill" : "bills"}`}
+        >
+          <Money
+            amount={payables}
+            currency={settings.currency}
+            className="stat-value"
+            copyable
+            copyLabel="payables"
+            extraMenuItems={[{ label: "Open Bills", icon: <ExternalLink className="size-3.5" />, onSelect: () => void navigate({ to: "/bills" }) }]}
+          />
         </Stat>
       </section>
 
@@ -144,7 +252,13 @@ function Desk() {
                 options={FORECAST_DAY_OPTIONS.map((n) => ({ id: String(n), label: `${n}d` }))}
               />
             </div>
-            <Sparkline values={spark} className="mt-2 h-12 w-full" label={`${days}-day cash path`} />
+            <Sparkline
+              values={spark}
+              dates={sparkDates}
+              currency={settings.currency}
+              className="mt-2 h-12 w-full"
+              label={`${days}-day cash path`}
+            />
           </div>
           <div className="shrink-0 sm:text-right">
             <p className="text-xs text-muted-foreground">In {days} days</p>
@@ -161,15 +275,30 @@ function Desk() {
         <CardHeader>
           <CardTitle>Banks</CardTitle>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="flex flex-col divide-y divide-border/60">
           {liveBanks.map((bank) => (
             <div
               key={bank.id}
               {...openProps("bank", bank.id, { click: true })}
-              className="desk-row desk-bank-row bg-muted/70 px-4 touch-manipulation"
+              onContextMenu={(e) => {
+                openMenu(e, [
+                  { label: "Open bank details", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bank", bank.id) },
+                  { label: "Open Banks page", onSelect: () => void navigate({ to: "/banks" }) },
+                  { label: "Reconcile", onSelect: () => void navigate({ to: "/reconcile" }) },
+                  "separator",
+                  ...copyMoneyEntries(byBank[bank.id] ?? 0, settings.currency, `${bank.nickname} balance`),
+                  { label: "Copy account #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bank.accountNumber, "account number") },
+                ]);
+              }}
+              className="desk-row desk-bank-row rounded-lg px-2 py-2.5 touch-manipulation hover:bg-muted/50"
             >
               <div className="desk-row-copy">
-                <p className="text-sm font-medium">{bank.nickname}</p>
+                <p className="flex items-center gap-1.5 text-sm font-medium">
+                  <span>{bank.nickname}</span>
+                  {bank.isSafekeeping ? (
+                    <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">SK</span>
+                  ) : null}
+                </p>
                 <p className="text-xs text-muted-foreground">
                   {bank.name} · {bank.accountNumber}
                 </p>
@@ -193,11 +322,47 @@ function Desk() {
               <p className="text-sm text-muted-foreground">No outstanding checks.</p>
             ) : (
               pendingList.slice(0, 5).map((check) => (
-                <div key={check.id} className="desk-row touch-manipulation" {...openProps("check", check.id, { click: true })}>
+                <div
+                  key={check.id}
+                  className="desk-row touch-manipulation"
+                  {...openProps("check", check.id, { click: true })}
+                  onContextMenu={(e) => {
+                    const items: ContextMenuEntry[] = [
+                      { label: "Open check", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("check", check.id) },
+                      {
+                        label: "Mark Cleared",
+                        onSelect: () => {
+                          try {
+                            setCheckStatus(check.id, "cleared");
+                            toast.success(`Check #${check.checkNumber} cleared.`);
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : "Could not update check.");
+                          }
+                        },
+                      },
+                      {
+                        label: "Mark Voided",
+                        destructive: true,
+                        onSelect: () => {
+                          try {
+                            setCheckStatus(check.id, "voided");
+                            toast.success(`Check #${check.checkNumber} voided.`);
+                          } catch (err) {
+                            toast.error(err instanceof Error ? err.message : "Could not void check.");
+                          }
+                        },
+                      },
+                      "separator",
+                      ...copyMoneyEntries(check.amount, settings.currency, "check amount"),
+                      { label: "Copy check #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(check.checkNumber, "check number") },
+                    ];
+                    openMenu(e, items);
+                  }}
+                >
                   <div className="desk-row-copy">
                     <p className="text-sm font-medium">{check.payee}</p>
                     <p className="text-xs text-muted-foreground">
-                      #{check.checkNumber} · posts {formatDate(check.postDate)}
+                      #{check.checkNumber} · {formatDate(check.issueDate)}
                     </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-1">
@@ -224,7 +389,32 @@ function Desk() {
               overdue.slice(0, 5).map((inv) => {
                 const customer = customers.find((c) => c.id === inv.customerId);
                 return (
-                  <div key={inv.id} className="desk-row touch-manipulation" {...openProps("invoice", inv.id, { click: true })}>
+                  <div
+                    key={inv.id}
+                    className="desk-row touch-manipulation"
+                    {...openProps("invoice", inv.id, { click: true })}
+                    onContextMenu={(e) => {
+                      openMenu(e, [
+                        { label: "Open / Collect", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("invoice", inv.id) },
+                        { label: "Print", onSelect: () => void navigate({ to: "/print/$invoiceId", params: { invoiceId: inv.id } }) },
+                        {
+                          label: "Void invoice",
+                          destructive: true,
+                          onSelect: () => {
+                            try {
+                              voidInvoice(inv.id);
+                              toast.success("Invoice voided.");
+                            } catch (err) {
+                              toast.error(err instanceof Error ? err.message : "Could not void invoice.");
+                            }
+                          },
+                        },
+                        "separator",
+                        ...copyMoneyEntries(invoiceBalance(data, inv.id), settings.currency, "balance due"),
+                        { label: "Copy invoice #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(inv.number, "invoice number") },
+                      ]);
+                    }}
+                  >
                     <div className="desk-row-copy">
                       <p className="text-sm font-medium">{customer?.name ?? inv.number}</p>
                       <p className="text-xs text-muted-foreground">
@@ -255,9 +445,33 @@ function Desk() {
             ) : (
               openBills.slice(0, 5).map((bill) => {
                 const vendor = vendors.find((v) => v.id === bill.vendorId);
-                const overdueBill = bill.dueDate < new Date().toISOString().slice(0, 10);
+                const overdueBill = bill.dueDate < todayIso();
                 return (
-                  <div key={bill.id} className="desk-row touch-manipulation" {...openProps("bill", bill.id, { click: true })}>
+                  <div
+                    key={bill.id}
+                    className="desk-row touch-manipulation"
+                    {...openProps("bill", bill.id, { click: true })}
+                    onContextMenu={(e) => {
+                      openMenu(e, [
+                        { label: "Open / Pay", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bill", bill.id) },
+                        {
+                          label: "Void bill",
+                          destructive: true,
+                          onSelect: () => {
+                            try {
+                              voidBill(bill.id);
+                              toast.success("Bill voided.");
+                            } catch (err) {
+                              toast.error(err instanceof Error ? err.message : "Could not void bill.");
+                            }
+                          },
+                        },
+                        "separator",
+                        ...copyMoneyEntries(billBalance(bill), settings.currency, "bill balance"),
+                        { label: "Copy bill #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bill.number, "bill number") },
+                      ]);
+                    }}
+                  >
                     <div className="desk-row-copy">
                       <p className="text-sm font-medium">{vendor?.name ?? bill.number}</p>
                       <p className="text-xs text-muted-foreground">

@@ -1,2 +1,3 @@
-export const APP_VERSION = "3.63.63";
+export const APP_NAME = "Prowtege";
+export const APP_VERSION = "5.6.0";
 export const APP_VERSION_LABEL = `v${APP_VERSION}`;

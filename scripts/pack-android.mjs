@@ -33,25 +33,25 @@ import {
 import { homedir, platform, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { copyToVibeInstallers } from "./vibe-installers.mjs";
+import { buildsDir, publishBuildFile } from "./build-output.mjs";
 
 const ROOT = join(fileURLToPath(new URL("..", import.meta.url)));
-const OUT = join(ROOT, "deploy", "android");
+const OUT = buildsDir("android");
 
-/** Final APK → %USERPROFILE%\\Desktop\\Vibe Installers (older same-name file renamed -prev-…, never overwritten). */
-function copyApkToVibeInstallers(apk) {
-  try {
-    const { dest, kept, same } = copyToVibeInstallers(apk);
-    if (kept) console.log(`  kept older file as ${kept}`);
-    console.log(same ? `  already there (same SHA-256): ${dest}` : `  ${dest}`);
-  } catch (err) {
-    console.error(`  copy to Desktop\\Vibe Installers failed: ${apk}`, err?.message ?? err);
-  }
+function publishApk(srcPath, targetName) {
+  const verDir = dirname(srcPath);
+  const staged = targetName && basename(srcPath) !== targetName ? join(verDir, targetName) : srcPath;
+  if (staged !== srcPath) copyFileSync(srcPath, staged);
+  const { dest, archived, same } = publishBuildFile(staged, OUT);
+  if (archived) console.log(`  archived older APK → ${archived}`);
+  console.log(same ? `  already up to date (same SHA-256): ${dest}` : `  ${dest}`);
+  return dest;
 }
 const WIN = platform() === "win32";
 const GEN = join(ROOT, "src-tauri", "gen", "android");
-const STATIC = join(ROOT, ".vercel", "output", "static");
-const LIB_SO = "libfinance_manager_lib.so";
+const STATIC = join(ROOT, "dist");
+const LIB_NAME = androidLibName();
+const LIB_SO = `lib${LIB_NAME}.so`;
 const SO_RELEASE = join(ROOT, "src-tauri", "target", "aarch64-linux-android", "release", LIB_SO);
 const JNI_DIR = join(GEN, "app", "src", "main", "jniLibs", "arm64-v8a");
 const ASSETS = join(GEN, "app", "src", "main", "assets");
@@ -220,11 +220,9 @@ function findJdk17() {
       join(pf, "Microsoft"),
       join(pf, "Eclipse Adoptium"),
       join(pf, "Java"),
-      join(pf, "Microsoft", "jdk-17*"),
       join(local, "Programs", "Eclipse Adoptium"),
       join(pf86, "Eclipse Adoptium"),
     ]) {
-      if (base.includes("*")) continue;
       if (!existsSync(base)) continue;
       try {
         for (const name of readdirSync(base)) {
@@ -234,9 +232,7 @@ function findJdk17() {
         /* ignore */
       }
     }
-    // Exact Microsoft OpenJDK layout used on Eric’s PC
-    push(join(pf, "Microsoft", "jdk-17.0.20.101-hotspot"));
-    // Temurin-style
+    // Eclipse Adoptium / Temurin / Microsoft JDK
     for (const base of [join(pf, "Eclipse Adoptium"), join(local, "Programs", "Eclipse Adoptium")]) {
       if (!existsSync(base)) continue;
       try {
@@ -381,7 +377,7 @@ function androidIdentifier() {
   } catch {
     /* fall through */
   }
-  return "app.financemanager.desktop";
+  return "app.prowtege.desktop";
 }
 
 function androidLibName() {
@@ -392,7 +388,7 @@ function androidLibName() {
   } catch {
     /* fall through */
   }
-  return "finance_manager_lib";
+  return "prowtege_lib";
 }
 
 /** Kotlin-safe package: app.foo.bar -> backtick-escaped segments (matches tauri-cli). */
@@ -426,6 +422,8 @@ function ensureTauriGradleHelpers() {
     "metadata",
     "--format-version",
     "1",
+    "--filter-platform",
+    "aarch64-linux-android",
     "--manifest-path",
     join(ROOT, "src-tauri", "Cargo.toml"),
   ]);
@@ -501,6 +499,8 @@ function ensureTauriKotlinFromTemplates() {
     "metadata",
     "--format-version",
     "1",
+    "--filter-platform",
+    "aarch64-linux-android",
     "--manifest-path",
     join(ROOT, "src-tauri", "Cargo.toml"),
   ]);
@@ -590,7 +590,7 @@ function buildFrontend(env) {
     fail("Frontend (Vite) build failed.");
   }
   if (!existsSync(join(STATIC, "index.html"))) {
-    fail("UI pack missing .vercel/output/static/index.html");
+    fail("UI pack missing dist/index.html");
   }
 }
 
@@ -667,8 +667,15 @@ function buildRustArm64(env) {
   const ndk = env.NDK_HOME || env.ANDROID_NDK_HOME;
   const cargoEnv = cargoEnvForAndroid(env, ndk);
 
-  // Prefer direct cargo — android-studio-script often panics on Windows
-  // (missing Temp\\…-server-addr) even after a successful rustc link.
+  // Remove prior .so so a failed cargo build never silently ships stale binaries.
+  if (existsSync(SO_RELEASE)) {
+    try {
+      rmSync(SO_RELEASE, { force: true });
+    } catch {
+      /* ignore */
+    }
+  }
+
   const cargoArgs = [
     "build",
     "--manifest-path",
@@ -679,42 +686,24 @@ function buildRustArm64(env) {
     "--features",
     "custom-protocol",
   ];
-  let status = run("cargo", cargoArgs, cargoEnv);
-  if (existsSync(SO_RELEASE)) {
-    if (status !== 0) {
-      console.log("  Rust .so is present (cargo reported a non-zero status — continuing).");
-    } else {
-      console.log("  Built via cargo --release --features custom-protocol");
-    }
-    ensureTauriKotlinFromTemplates();
-    const tauriAct = join(androidKotlinOutDir(), "TauriActivity.kt");
-    if (!existsSync(tauriAct)) {
-      fail(
-        "Rust .so built but TauriActivity.kt was not generated.",
-        `Expected: ${tauriAct}\nWRY_ANDROID_* env must be set during cargo (packer bug).`,
-      );
-    }
-    console.log(`  Kotlin activity ${basename(tauriAct)}`);
-    return true;
+  const status = run("cargo", cargoArgs, cargoEnv);
+  if (status !== 0 || !existsSync(SO_RELEASE)) {
+    fail(
+      `Cargo Android release build failed (exit ${status}).`,
+      `Expected: ${SO_RELEASE}\nRefusing to ship a stale or missing native library.`,
+    );
   }
-
-  console.log("  Direct cargo did not produce the .so — trying tauri android-studio-script…");
-  const npx = WIN ? "npx.cmd" : "npx";
-  status = run(
-    npx,
-    ["tauri", "android", "android-studio-script", "--release", "--target", "aarch64"],
-    cargoEnv,
-  );
-  if (existsSync(SO_RELEASE)) {
-    if (status !== 0) {
-      console.log("  Rust .so is present (symlink/script step likely failed — continuing with copy fallback).");
-    }
-    return true;
+  console.log("  Built via cargo --release --features custom-protocol");
+  ensureTauriKotlinFromTemplates();
+  const tauriAct = join(androidKotlinOutDir(), "TauriActivity.kt");
+  if (!existsSync(tauriAct)) {
+    fail(
+      "Rust .so built but TauriActivity.kt was not generated.",
+      `Expected: ${tauriAct}\nWRY_ANDROID_* env must be set during cargo (packer bug).`,
+    );
   }
-  fail(
-    "Rust Android library was not produced.",
-    `Expected: ${SO_RELEASE}\nFix NDK / Rust Android targets, then retry.\ncargo/android-studio-script exit: ${status}`,
-  );
+  console.log(`  Kotlin activity ${basename(tauriAct)}`);
+  return true;
 }
 
 function copySoToJniLibs() {
@@ -736,7 +725,7 @@ function copySoToJniLibs() {
 
 function syncAssets() {
   if (!existsSync(join(STATIC, "index.html"))) {
-    fail("Missing Vite output at .vercel/output/static — frontend pack did not run.");
+    fail("Missing Vite output at dist/ — frontend pack did not run.");
   }
   mkdirSync(ASSETS, { recursive: true });
   for (const name of readdirSync(ASSETS)) {
@@ -788,9 +777,30 @@ function signApkIfNeeded(sdk, env) {
     return unsigned;
   }
 
-  const keystore = join(homedir(), ".android", "debug.keystore");
+  const releaseKeystore = (process.env.PROWTEGE_KEYSTORE || process.env.ANDROID_KEYSTORE || "").trim();
+  const releaseStorePass = (process.env.PROWTEGE_KEYSTORE_PASS || process.env.ANDROID_KEYSTORE_PASS || "").trim();
+  const releaseAlias = (process.env.PROWTEGE_KEY_ALIAS || process.env.ANDROID_KEY_ALIAS || "").trim();
+  const releaseKeyPass = (
+    process.env.PROWTEGE_KEY_PASS ||
+    process.env.ANDROID_KEY_PASS ||
+    releaseStorePass
+  ).trim();
+
+  const hasReleaseKs = Boolean(releaseKeystore && existsSync(releaseKeystore) && releaseStorePass && releaseAlias);
+  if (!hasReleaseKs && process.env.PROWTEGE_REQUIRE_RELEASE_SIGN === "1") {
+    fail(
+      "Release keystore required (PROWTEGE_REQUIRE_RELEASE_SIGN=1).",
+      "Set PROWTEGE_KEYSTORE, PROWTEGE_KEYSTORE_PASS, PROWTEGE_KEY_ALIAS, and optional PROWTEGE_KEY_PASS.",
+    );
+  }
+
+  const keystore = hasReleaseKs ? releaseKeystore : join(homedir(), ".android", "debug.keystore");
+  const ksPass = hasReleaseKs ? releaseStorePass : "android";
+  const keyPass = hasReleaseKs ? releaseKeyPass : "android";
+  const keyAlias = hasReleaseKs ? releaseAlias : "androiddebugkey";
+
   if (!existsSync(keystore)) {
-    console.log(`  No debug.keystore at ${keystore} — leaving unsigned APK.`);
+    console.log(`  No keystore at ${keystore} — leaving unsigned APK.`);
     return unsigned;
   }
 
@@ -798,7 +808,11 @@ function signApkIfNeeded(sdk, env) {
   const apksigner = join(buildTools, WIN ? "apksigner.bat" : "apksigner");
   const aligned = join(APK_DIR, "app-arm64-release-aligned.apk");
 
-  console.log("  Signing with debug.keystore…");
+  console.log(
+    hasReleaseKs
+      ? `  Signing with release keystore (${basename(keystore)})…`
+      : "  ⚠ Signing with local debug.keystore (for personal sideload only — set PROWTEGE_KEYSTORE for Play Store releases)…",
+  );
   if (existsSync(zipalign)) {
     run(zipalign, ["-f", "4", unsigned, aligned], env);
   } else {
@@ -811,11 +825,11 @@ function signApkIfNeeded(sdk, env) {
       "--ks",
       keystore,
       "--ks-pass",
-      "pass:android",
+      `pass:${ksPass}`,
       "--key-pass",
-      "pass:android",
+      `pass:${keyPass}`,
       "--ks-key-alias",
-      "androiddebugkey",
+      keyAlias,
       "--out",
       signed,
       aligned,
@@ -823,13 +837,16 @@ function signApkIfNeeded(sdk, env) {
     env,
   );
   if (signStatus !== 0 || !existsSync(signed)) {
+    if (hasReleaseKs) {
+      fail("Release apksigner failed.", `Check keystore/alias/password for ${keystore}`);
+    }
     console.log("  apksigner failed — deploying unsigned APK.");
     return unsigned;
   }
   return signed;
 }
 
-function copyApksToDeploy(sdk, env, preferSigned) {
+function copyApksToDeploy(_sdk, _env, preferSigned) {
   mkdirSync(OUT, { recursive: true });
   const found = walkApk(join(GEN, "app", "build", "outputs"));
   if (found.length === 0) fail("Build finished but no .apk was found under gen/android.");
@@ -842,32 +859,18 @@ function copyApksToDeploy(sdk, env, preferSigned) {
       found[0];
   }
 
-  // Always refresh friendly name + versioned name from package.json
-  const friendly = join(OUT, "finance-manager-arm64-release.apk");
-  if (primary && existsSync(primary)) {
-    copyFileSync(primary, friendly);
-    console.log(`  ${friendly}`);
-    try {
-      const ver = readPackageVersion();
-      const versioned = join(OUT, `finance-manager-v${ver}-arm64-release.apk`);
-      copyFileSync(primary, versioned);
-      console.log(`  ${versioned}`);
-    } catch {
-      /* ignore */
-    }
+  if (!primary || !existsSync(primary)) {
+    fail("Signed release APK was not found under gen/android.");
   }
 
-  for (const apk of found) {
-    const dest = join(OUT, basename(apk));
-    copyFileSync(apk, dest);
-    console.log(`  ${dest}`);
+  // Write only clean release APKs into builds/android/ (intermediates stay inside gen/android/).
+  publishApk(primary, "prowtege-arm64-release.apk");
+  try {
+    const ver = readPackageVersion();
+    publishApk(primary, `prowtege-v${ver}-arm64-release.apk`);
+  } catch {
+    /* ignore */
   }
-
-  // If we signed in fallback, ensure friendly points at signed
-  if (preferSigned && existsSync(preferSigned)) {
-    copyFileSync(preferSigned, friendly);
-  }
-  if (existsSync(friendly)) copyApkToVibeInstallers(friendly);
 }
 
 
@@ -899,15 +902,13 @@ function syncAndroidVersionFromPackage() {
 }
 
 /**
- * enableEdgeToEdge draws the WebView under the status bar; CSS safe-area is often 0
- * on Tauri Android. Force decor to fit system windows so every screen (including
- * the phone menu sheet) clears the status bar automatically.
+ * Unified MainActivity.kt patching: edge-to-edge system bar inset padding + WebView pinch zoom.
  */
-function patchAndroidSystemBars() {
-  const marker = "finance-manager-system-bars-v4";
+function patchAndroidMainActivity() {
+  const marker = "prowtege-android-activity-v5";
   const appSrc = join(GEN, "app", "src", "main");
   if (!existsSync(appSrc)) {
-    console.log("  Skipping system-bars patch (gen/android missing).");
+    console.log("  Skipping MainActivity patch (gen/android missing).");
     return;
   }
   const roots = [join(appSrc, "java"), join(appSrc, "kotlin")].filter((d) => existsSync(d));
@@ -928,12 +929,12 @@ function patchAndroidSystemBars() {
   }
   for (const r of roots) walk(r);
   if (files.length === 0) {
-    console.log("  Skipping system-bars patch (MainActivity not found).");
+    console.log("  Skipping MainActivity patch (MainActivity not found).");
     return;
   }
 
-  // Full MainActivity v4: edge-to-edge + single content padding (one status-bar gap).
-  const body = `package app.financemanager.desktop
+  const defaultPkg = androidIdentifier();
+  const body = `package ${defaultPkg}
 
 import android.os.Bundle
 import android.view.View
@@ -947,13 +948,11 @@ class MainActivity : TauriActivity() {
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // ${marker}
-    enableFinanceManagerWebViewZoom()
-    applyFinanceManagerSystemBarInsets()
+    enableProwtegeWebViewZoom()
+    applyProwtegeSystemBarInsets()
   }
 
-  private fun applyFinanceManagerSystemBarInsets() {
-    // v4: draw edge-to-edge, then pad the content root ONCE with system bar insets.
-    // Do not also setDecorFitsSystemWindows(true) — that stacked a second gap.
+  private fun applyProwtegeSystemBarInsets() {
     try {
       WindowCompat.setDecorFitsSystemWindows(window, false)
       val content = findViewById<View>(android.R.id.content) ?: return
@@ -967,8 +966,7 @@ class MainActivity : TauriActivity() {
     }
   }
 
-  // finance-manager-webview-zoom
-  private fun enableFinanceManagerWebViewZoom() {
+  private fun enableProwtegeWebViewZoom() {
     try {
       val webViews = ArrayList<WebView>()
       fun collect(v: View) {
@@ -987,96 +985,20 @@ class MainActivity : TauriActivity() {
     }
   }
 }
-`
-
-  for (const file of files) {
-    // Detect package line from existing file in case package differs
-    const existing = readFileSync(file, "utf8");
-    const pkgMatch = existing.match(/^package\s+([\w.]+)/m);
-    let out = body;
-    if (pkgMatch && pkgMatch[1] !== "app.financemanager.desktop") {
-      out = out.replace("package app.financemanager.desktop", `package ${pkgMatch[1]}`);
-    }
-    if (existing.includes(marker) && existing.includes("applyFinanceManagerSystemBarInsets")) {
-      console.log(`  System bars v2 already patched: ${basename(file)}`);
-      continue;
-    }
-    writeFileSync(file, out);
-    console.log(`  System bars v2 (insets after super + WebView pad) → ${basename(file)}`);
-  }
-}
-
-function enableAndroidWebViewZoom() {
-  const appSrc = join(GEN, "app", "src", "main");
-  if (!existsSync(appSrc)) {
-    console.log("  Skipping WebView zoom patch (gen/android missing).");
-    return;
-  }
-  const marker = "finance-manager-webview-zoom";
-  const roots = [join(appSrc, "java"), join(appSrc, "kotlin")].filter((d) => existsSync(d));
-  /** @type {string[]} */
-  const files = [];
-  function walk(dir) {
-    for (const name of readdirSync(dir)) {
-      const path = join(dir, name);
-      let st;
-      try {
-        st = statSync(path);
-      } catch {
-        continue;
-      }
-      if (st.isDirectory()) walk(path);
-      else if (/MainActivity\.(kt|java)$/.test(name)) files.push(path);
-    }
-  }
-  for (const r of roots) walk(r);
-  if (files.length === 0) {
-    console.log(
-      "  Skipping WebView zoom patch (MainActivity not found). See src-tauri/mobile/android/enable-webview-zoom.kt.snippet",
-    );
-    return;
-  }
-  const helperKt = `
-  // ${marker}
-  private fun enableFinanceManagerWebViewZoom() {
-    try {
-      val webViews = ArrayList<android.webkit.WebView>()
-      fun collect(v: android.view.View) {
-        if (v is android.webkit.WebView) webViews.add(v)
-        if (v is android.view.ViewGroup) {
-          for (i in 0 until v.childCount) collect(v.getChildAt(i))
-        }
-      }
-      window?.decorView?.let { collect(it) }
-      for (wv in webViews) {
-        wv.settings.setSupportZoom(true)
-        wv.settings.builtInZoomControls = true
-        wv.settings.displayZoomControls = false
-      }
-    } catch (_: Throwable) {
-    }
-  }
 `;
+
   for (const file of files) {
-    let src = readFileSync(file, "utf8");
-    if (src.includes(marker)) {
-      console.log(`  WebView zoom already patched: ${basename(file)}`);
+    const existing = readFileSync(file, "utf8");
+    if (existing.includes(marker)) {
+      console.log(`  MainActivity already patched (${marker}): ${basename(file)}`);
       continue;
     }
-    if (!/fun onCreate\s*\(/.test(src)) {
-      console.log(`  Could not locate onCreate in ${basename(file)}; see enable-webview-zoom.kt.snippet`);
-      continue;
-    }
-    src = src.replace(/fun onCreate\s*\(([^)]*)\)\s*\{/, (m) => `${m}\n        enableFinanceManagerWebViewZoom()`);
-    if (!src.includes("enableFinanceManagerWebViewZoom()")) {
-      console.log(`  Failed to insert zoom call in ${basename(file)}`);
-      continue;
-    }
-    const idx = src.lastIndexOf("}");
-    if (idx === -1) continue;
-    src = src.slice(0, idx) + helperKt + "\n" + src.slice(idx);
-    writeFileSync(file, src);
-    console.log(`  Patched WebView pinch zoom → ${basename(file)}`);
+    const pkgMatch = existing.match(/^package\s+([\w.]+)/m);
+    const out = pkgMatch && pkgMatch[1] !== defaultPkg
+      ? body.replace(`package ${defaultPkg}`, `package ${pkgMatch[1]}`)
+      : body;
+    writeFileSync(file, out);
+    console.log(`  Patched MainActivity (${marker}) → ${basename(file)}`);
   }
 }
 
@@ -1116,14 +1038,13 @@ function fallbackAssemble(env, sdk) {
   syncAssets();
   syncAndroidLauncherIcons();
   syncAndroidVersionFromPackage();
-  enableAndroidWebViewZoom();
-  patchAndroidSystemBars();
+  patchAndroidMainActivity();
   gradleAssembleArm64(env);
   const signed = signApkIfNeeded(sdk, env);
   copyApksToDeploy(sdk, env, signed);
 }
 
-console.log("Finance Manager — Android APK (Tauri, not a PWA)\n");
+console.log("Prowtege — Android APK (Tauri 2, not a PWA)\n");
 
 prependCargoBin();
 if (!which("node")) fail("Node.js 22+ is required.", "Install from https://nodejs.org");
@@ -1187,7 +1108,7 @@ ensureAndroidProject(env);
 
 pinGradleJavaHome(jdk);
 syncAndroidLauncherIcons();
-enableAndroidWebViewZoom();
+patchAndroidMainActivity();
 
 if (process.argv.includes("--env-check")) {
   console.log("\nEnv check OK (no build).");
@@ -1210,14 +1131,13 @@ if (preferCargo) {
     console.log("\nUsing cargo + copy + Gradle path (release lib with custom-protocol)…");
   }
   fallbackAssemble(env, sdk);
-  console.log("\nSideload deploy\\android\\finance-manager-arm64-release.apk (IndexedDB stays on device).");
+  console.log("\nSideload builds\\android\\prowtege-arm64-release.apk (IndexedDB stays on device).");
   process.exit(0);
 }
 
 syncAndroidLauncherIcons();
 syncAndroidVersionFromPackage();
-enableAndroidWebViewZoom();
-patchAndroidSystemBars();
+patchAndroidMainActivity();
 
 console.log("\nBuilding release APK via tauri android build…");
 const tauriStatus = run(npx, ["tauri", "android", "build", "--apk", "--ci"], env);
@@ -1227,18 +1147,17 @@ if (tauriStatus === 0) {
   mkdirSync(OUT, { recursive: true });
   const primary =
     apks.find((p) => /arm64.*release\.apk$/i.test(p) && !/unsigned/i.test(p)) || apks[0];
-  copyFileSync(primary, join(OUT, "finance-manager-arm64-release.apk"));
-  for (const apk of apks) {
-    const dest = join(OUT, basename(apk));
-    copyFileSync(apk, dest);
-    console.log(`  ${dest}`);
+  publishApk(primary, "prowtege-arm64-release.apk");
+  try {
+    const ver = readPackageVersion();
+    publishApk(primary, `prowtege-v${ver}-arm64-release.apk`);
+  } catch {
+    /* ignore */
   }
-  console.log(`  ${join(OUT, "finance-manager-arm64-release.apk")}`);
-  copyApkToVibeInstallers(join(OUT, "finance-manager-arm64-release.apk"));
-  console.log("\nSideload that APK. Books stay on the phone (IndexedDB).");
+  console.log("\nSideload that APK from builds\\android\\. Books stay on the phone (IndexedDB).");
   process.exit(0);
 }
 
 console.log("\n⚠  tauri android build failed — trying cargo/copy/Gradle fallback…");
 fallbackAssemble(env, sdk);
-console.log("\nSideload deploy\\android\\finance-manager-arm64-release.apk (IndexedDB stays on device).");
+console.log("\nSideload deploy\\android\\prowtege-arm64-release.apk (IndexedDB stays on device).");

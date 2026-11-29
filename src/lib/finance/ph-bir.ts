@@ -10,6 +10,9 @@ import type { Employee, FinanceData, JournalEntry } from "./types";
 export const BIR_BOOKS_DISCLAIMER =
   "For books / accountant — not a substitute for BIR eFiling.";
 
+/** RA 10963 (TRAIN) Sec. 32(B)(7)(e) tax-exempt 13th-month & other benefits cap (₱90,000 in cents). */
+export const THIRTEENTH_MONTH_EXEMPT_CAP = 9_000_000;
+
 export type ThirteenthMonthRow = {
   employeeId: string;
   name: string;
@@ -22,6 +25,10 @@ export type ThirteenthMonthRow = {
   postedGross: number;
   /** Estimated 13th-month pay in cents. */
   estimate: number;
+  /** Tax-exempt portion up to ₱90,000 cap (cents). */
+  taxExempt: number;
+  /** Taxable excess above ₱90,000 cap (cents). */
+  taxableExcess: number;
   source: "posted" | "pro-rata-rate" | "none";
   note: string;
 };
@@ -51,10 +58,6 @@ export function monthsWorkedInYear(hireDate: string, year: number, asOf?: string
   const endMonth = end.y === year ? end.m : 12;
   if (endMonth < startMonth) return 0;
   return endMonth - startMonth + 1;
-}
-
-function accountIdByCode(data: FinanceData, code: string): string | undefined {
-  return data.accounts.find((a) => a.code === code)?.id;
 }
 
 /** One-shot code→id map for remittance loops (avoids O(accounts) per paycheck). */
@@ -129,9 +132,11 @@ function postedGrossInYear(
   data: FinanceData,
   employeeId: string,
   year: number,
+  asOf?: string,
   opts?: { codes?: Map<string, string>; journalsById?: Map<string, JournalEntry> },
 ): number {
-  const { from, to } = yearBounds(year);
+  const { from, to: yearEnd } = yearBounds(year);
+  const to = asOf && asOf.startsWith(String(year)) && asOf < yearEnd ? asOf : yearEnd;
   let total = 0;
   for (const check of data.checks ?? []) {
     if (check.employeeId !== employeeId) continue;
@@ -162,9 +167,11 @@ export function estimate13thMonth(
   opts?: { codes?: Map<string, string>; journalsById?: Map<string, JournalEntry> },
 ): ThirteenthMonthRow {
   const monthsCounted = monthsWorkedInYear(employee.hireDate || `${year}-01-01`, year, asOf);
-  const postedGross = postedGrossInYear(data, employee.id, year, opts);
+  const postedGross = postedGrossInYear(data, employee.id, year, asOf, opts);
   if (postedGross > 0) {
     const estimate = Math.round(postedGross / 12);
+    const taxExempt = Math.min(estimate, THIRTEENTH_MONTH_EXEMPT_CAP);
+    const taxableExcess = Math.max(0, estimate - THIRTEENTH_MONTH_EXEMPT_CAP);
     return {
       employeeId: employee.id,
       name: employee.name,
@@ -174,12 +181,16 @@ export function estimate13thMonth(
       monthlyBasic: employee.payType === "salary" ? employee.rate : 0,
       postedGross,
       estimate,
+      taxExempt,
+      taxableExcess,
       source: "posted",
       note: "Posted paycheck gross ÷ 12",
     };
   }
   if (employee.payType === "salary" && employee.rate > 0 && monthsCounted > 0) {
     const estimate = Math.round((employee.rate * monthsCounted) / 12);
+    const taxExempt = Math.min(estimate, THIRTEENTH_MONTH_EXEMPT_CAP);
+    const taxableExcess = Math.max(0, estimate - THIRTEENTH_MONTH_EXEMPT_CAP);
     return {
       employeeId: employee.id,
       name: employee.name,
@@ -189,6 +200,8 @@ export function estimate13thMonth(
       monthlyBasic: employee.rate,
       postedGross: 0,
       estimate,
+      taxExempt,
+      taxableExcess,
       source: "pro-rata-rate",
       note: `${monthsCounted}/12 × monthly rate`,
     };
@@ -202,6 +215,8 @@ export function estimate13thMonth(
     monthlyBasic: employee.payType === "salary" ? employee.rate : 0,
     postedGross: 0,
     estimate: 0,
+    taxExempt: 0,
+    taxableExcess: 0,
     source: "none",
     note: employee.payType === "hourly" ? "Hourly — post paychecks first" : "No rate / not yet hired",
   };
@@ -216,7 +231,7 @@ export function thirteenthMonthEstimates(
   const journalsById = new Map(data.journals.map((j) => [j.id, j]));
   const opts = { codes, journalsById };
   return [...(data.employees ?? [])]
-    .filter((e) => e.active || postedGrossInYear(data, e.id, year, opts) > 0)
+    .filter((e) => e.active || postedGrossInYear(data, e.id, year, asOf, opts) > 0)
     .map((e) => estimate13thMonth(data, e, year, asOf, opts))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
@@ -234,6 +249,8 @@ export function thirteenthMonthCsvRows(
     "Monthly basic": r.monthlyBasic / 100,
     "Posted gross YTD": r.postedGross / 100,
     "13th month estimate": r.estimate / 100,
+    "Tax-exempt (≤₱90k)": r.taxExempt / 100,
+    "Taxable excess": r.taxableExcess / 100,
     Basis: r.note,
     Note: BIR_BOOKS_DISCLAIMER,
   }));

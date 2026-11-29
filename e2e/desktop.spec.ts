@@ -1,0 +1,287 @@
+import { expect, test, type Page } from "@playwright/test";
+
+const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
+
+function isAllowedOfflineUrl(rawUrl: string): boolean {
+  if (rawUrl.startsWith("data:") || rawUrl.startsWith("blob:")) return true;
+  try {
+    const u = new URL(rawUrl);
+    return LOCAL_HOSTS.has(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+async function attachGuards(page: Page) {
+  const externalRequests: string[] = [];
+  const pageErrors: string[] = [];
+  page.on("request", (req) => {
+    const url = req.url();
+    if (!isAllowedOfflineUrl(url)) externalRequests.push(url);
+  });
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+  return { externalRequests, pageErrors };
+}
+
+test.describe("Prowtege Desktop (1440x900)", () => {
+  test("boots 100% offline with zero external requests and renders Treasury Desk", async ({
+    page,
+  }) => {
+    const { externalRequests, pageErrors } = await attachGuards(page);
+    await page.goto("/", { waitUntil: "networkidle" });
+
+    await expect(page.getByRole("heading", { name: "Treasury desk" })).toBeVisible();
+    await expect(page.getByText("Spendable in bank", { exact: true })).toBeVisible();
+    await expect(page.getByText("Total book cash", { exact: true })).toBeVisible();
+    await expect(page.getByText("To collect", { exact: true })).toBeVisible();
+    await expect(page.getByText("To pay", { exact: true })).toBeVisible();
+    await expect(page.getByRole("img", { name: /cash path/i })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Banks" })).toBeVisible();
+
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 2,
+    );
+    expect(overflow).toBe(false);
+    expect(externalRequests).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("navigates primary desktop routes cleanly without overflow or runtime errors", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const { externalRequests, pageErrors } = await attachGuards(page);
+
+    const routes: Array<{ path: string; heading: string | RegExp }> = [
+      { path: "/register", heading: "Bank register" },
+      { path: "/invoices", heading: "Invoices" },
+      { path: "/bills", heading: "Bills" },
+      { path: "/checks", heading: "Check register" },
+      { path: "/employees", heading: "Employees" },
+      { path: "/reports", heading: "Reports" },
+      { path: "/reconcile", heading: "Reconcile" },
+      { path: "/close", heading: "Close the month" },
+      { path: "/settings", heading: "Options" },
+    ];
+
+    for (const r of routes) {
+      await page.goto(r.path, { waitUntil: "networkidle" });
+      await expect(page.getByRole("heading", { name: r.heading }).first()).toBeVisible();
+      if (r.path === "/register") {
+        await expect(page.locator(".register-summary")).toContainText(/line/);
+        await expect(page.getByRole("button", { name: /\+?\s*Post/ }).first()).toBeVisible();
+      }
+      const overflow = await page.evaluate(
+        () => document.documentElement.scrollWidth > window.innerWidth + 2,
+      );
+      expect(overflow, `Unexpected horizontal overflow on ${r.path}`).toBe(false);
+    }
+
+    expect(externalRequests).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test("supports Find (Ctrl+K), Checks modal validation guard, and Options controls", async ({
+    page,
+  }) => {
+    test.setTimeout(150_000);
+    const { externalRequests, pageErrors } = await attachGuards(page);
+    await page.goto("/", { waitUntil: "networkidle" });
+    await expect(page.getByRole("heading", { name: "Treasury desk" })).toBeVisible();
+
+    // Global Find transaction hotkey
+    await page.keyboard.press("Control+k");
+    const findInput = page.getByRole("textbox", { name: "Find transaction" });
+    await expect(findInput).toBeVisible();
+    await findInput.fill("Pacific");
+    await page.keyboard.press("Escape");
+    await expect(findInput).toBeHidden();
+
+    // Issue check modal should not mark Payee invalid before submit, and supports standalone payees without a vendor
+    await page.goto("/checks", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: "Issue check" }).click();
+    const payeeInput = page.getByPlaceholder("Type any payee or pick a vendor");
+    await expect(payeeInput).toBeVisible();
+    await expect(payeeInput).not.toHaveAttribute("aria-invalid", "true");
+    await page.keyboard.press("Escape");
+
+    // Desktop right-click context menu on a register row and suppression on non-input canvas
+    await page.goto("/register", { waitUntil: "networkidle" });
+    const firstRow = page.locator("tr[data-row-id]").first();
+    await expect(firstRow).toBeVisible();
+    await firstRow.click({ button: "right" });
+    const ctxMenu = page.locator(".prowtege-context-menu");
+    await expect(ctxMenu).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ctxMenu).toBeHidden();
+
+    // Per-bank Safekeeping (-SK) on Banks & Receipts cleanup (no legacy Safekeep check button)
+    await page.goto("/receipts", { waitUntil: "networkidle" });
+    await expect(page.getByRole("button", { name: "Safekeep check" })).toHaveCount(0);
+
+    await page.goto("/banks", { waitUntil: "networkidle" });
+    await expect(page.getByText("Spendable cash")).toBeVisible();
+    await expect(page.getByText("In safekeeping (-SK)")).toBeVisible();
+    await expect(page.locator("td:visible", { hasText: "BDO-SK" }).first()).toBeVisible();
+
+    // 1-click Register drill-down from Banks opens /register?bank=...
+    await page.locator("main").getByRole("link", { name: "Register", exact: true }).first().click();
+    await expect(page).toHaveURL(/\/register\?bank=/);
+    await expect(page.getByRole("heading", { name: "Bank register" })).toBeVisible();
+
+    // Desktop Status Bar & Global Date Period bar visible
+    await expect(page.getByRole("contentinfo", { name: "Application status bar" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Global date period" })).toBeVisible();
+
+    // Register-only 3-tab + Post launcher (Alt+P, Alt+1..3, alphanumeric Check #, single Date, Tab autofill)
+    await page.goto("/register", { waitUntil: "networkidle" });
+    await page.keyboard.press("Alt+p");
+    await expect(page.getByRole("tab", { name: "Out", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "In", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Transfer", exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Invoice / Bill", exact: true })).toHaveCount(0);
+
+    await page.keyboard.press("Alt+2");
+    await expect(page.getByRole("tab", { name: "In", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await page
+      .getByRole("group", { name: "Payment method" })
+      .getByRole("button", { name: "Check", exact: true })
+      .click();
+    await expect(page.getByText(/Hold in safekeeping/i)).toHaveCount(0);
+
+    await page.keyboard.press("Alt+1");
+    await expect(page.getByRole("tab", { name: "Out", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    const checkNumInput = page.getByLabel("Check number");
+    await expect(checkNumInput).toHaveAttribute("inputmode", "text");
+    await checkNumInput.fill("CHK-2026A");
+    await expect(checkNumInput).toHaveValue("CHK-2026A");
+    await expect(page.getByLabel("Post date")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save & Close" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save & New" })).toBeVisible();
+
+    // QuickBooks-style DateInput free-typing (120526 -> 12/05/2026 on Tab) + M start-of-month hotkey
+    const postDateInput = page.getByLabel("Date", { exact: true }).first();
+    await postDateInput.click();
+    await postDateInput.fill("120526");
+    await page.keyboard.press("Tab");
+    await expect(postDateInput).toHaveValue("12/05/2026");
+    await postDateInput.click();
+    await page.keyboard.press("m");
+    await expect(postDateInput).toHaveValue("12/01/2026");
+
+    // QuickBooks-style Tab autofill selects highlighted Account match without pressing Enter
+    const accountInput = page.getByLabel("Account");
+    await accountInput.click();
+    await accountInput.fill("Rent");
+    await page.keyboard.press("Tab");
+    await expect(accountInput).not.toHaveValue("Rent");
+    await page.keyboard.press("Escape");
+
+    // General Ledger -> Account register running balance view
+    await page.goto("/ledger", { waitUntil: "networkidle" });
+    await page.getByRole("tab", { name: "Account register" }).click();
+    await expect(page.getByLabel("Select GL account")).toBeVisible();
+    await expect(page.getByText("Opening").first()).toBeVisible();
+    await expect(page.getByText("Ending").first()).toBeVisible();
+
+    // Forecast -> Daily Per-Bank Balance Matrix (configurable X days)
+    await page.goto("/forecast", { waitUntil: "networkidle" });
+    await expect(page.getByRole("tab", { name: "Daily bank balances" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await expect(page.getByText("Day 30 ending")).toBeVisible();
+    const forecastDaysInput = page.getByRole("spinbutton", { name: "Forecast days" });
+    await forecastDaysInput.fill("14");
+    await forecastDaysInput.press("Enter");
+    await expect(page.getByText("Date (14d)")).toBeVisible();
+    await expect(page.getByText("Day 14 ending")).toBeVisible();
+
+    // Uniform grid columns in Grid view (/invoices)
+    await page.goto("/invoices", { waitUntil: "networkidle" });
+    const showAllDatesBtn = page.getByRole("button", { name: "Show all dates" });
+    if (await showAllDatesBtn.isVisible()) {
+      await showAllDatesBtn.click();
+    }
+    await page.getByRole("button", { name: /View options/i }).click();
+    await page
+      .getByRole("group", { name: "Layout" })
+      .getByRole("button", { name: "Grid cards" })
+      .click();
+    await page.keyboard.press("Escape");
+    const cardWidths = await page
+      .locator(".item-card-virt")
+      .evaluateAll((els) =>
+        els.slice(0, 6).map((el) => Math.round(el.getBoundingClientRect().width)),
+      );
+    expect(cardWidths.length).toBeGreaterThanOrEqual(3);
+    const spread = Math.max(...cardWidths) - Math.min(...cardWidths);
+    expect(spread).toBeLessThanOrEqual(2);
+
+    // Configurable drag-free Calendar (Month / Week / Agenda)
+    await page.goto("/calendar", { waitUntil: "networkidle" });
+    await expect(page.locator('[data-coach="calendar-grid"]')).toBeVisible();
+    await expect(page.locator('[draggable="true"]')).toHaveCount(0);
+    await page
+      .getByRole("group", { name: "Calendar view mode" })
+      .getByRole("button", { name: /week/i })
+      .click();
+    await expect(page.locator('[data-coach="calendar-grid"]')).toBeVisible();
+    await page
+      .getByRole("group", { name: "Calendar view mode" })
+      .getByRole("button", { name: /month/i })
+      .click();
+
+    // 2-Pane Options Console + Non-blocking Floating Coach Dock (5-step Quick Tour -> 9-step Full Guide)
+    await page.goto("/settings", { waitUntil: "networkidle" });
+    await expect(page.getByRole("link", { name: "Options" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    await expect(page.locator("#opt-profile textarea")).toBeVisible();
+
+    await page
+      .getByRole("button", { name: /Tax & modules/i })
+      .first()
+      .click();
+    await expect(page.getByText(/Unlocked anytime/i)).toBeVisible();
+
+    await page
+      .getByRole("button", { name: /Tutorial & shortcuts/i })
+      .first()
+      .click();
+    await expect(page.locator("#opt-tutorial")).toBeVisible();
+    await expect(page.getByText("Alt+1 / 2 / 3")).toBeVisible();
+
+    await page.getByRole("button", { name: /Start Quick Tour/i }).click();
+    await expect(page.getByRole("region", { name: "Interactive Coach Dock" })).toBeVisible();
+    await expect(page.getByText(/Quick Tour · Step 1 of 5/i)).toBeVisible();
+    for (let s = 0; s < 4; s += 1) {
+      await page.getByRole("button", { name: /^Next$/i }).click();
+    }
+    await expect(page.getByText(/Quick Tour · Step 5 of 5/i)).toBeVisible();
+    await page.getByRole("button", { name: /Continue: Full Guide/i }).click();
+    await expect(page.getByText(/Full Guide · Step 6 of 11/i)).toBeVisible();
+    await page.getByRole("button", { name: /Open Calendar/i }).click();
+    await expect(page.getByRole("region", { name: "Interactive Coach Dock" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
+    // Dark/light toggle in header
+    const html = page.locator("html");
+    const startedDark = await html.evaluate((el) => el.classList.contains("dark"));
+    await page.getByRole("button", { name: /Switch to (dark|light)/i }).click();
+    const afterToggle = await html.evaluate((el) => el.classList.contains("dark"));
+    expect(afterToggle).not.toBe(startedDark);
+
+    expect(externalRequests).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
+});

@@ -3,18 +3,18 @@ setlocal EnableExtensions
 cd /d "%~dp0."
 cd /d "..\.."
 if not exist "package.json" goto :noroots
-if not exist "web\serve.mjs" goto :nopack
+if not exist "builds\web\serve.mjs" goto :nopack
 
-echo Serving web\
+echo Serving builds\web\
 echo Close this window to stop.
 echo.
-node web\serve.mjs
+node builds\web\serve.mjs
 if errorlevel 1 goto :fail
 pause
 exit /b 0
 
 :noroots
-echo ERROR: Could not find the Finance Manager repo root.
+echo ERROR: Could not find the Prowtege repo root.
 pause
 exit /b 1
 

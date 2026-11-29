@@ -14,17 +14,17 @@ export const US_SS_RATE = 0.062;
 export const US_MEDICARE_RATE = 0.0145;
 export const US_ADDL_MEDICARE_RATE = 0.009;
 export const US_ADDL_MEDICARE_THRESHOLD = 20_000_000;
-/** Single-filer standard deduction stub (cents). Confirm current IRS amount. */
-export const US_STD_DEDUCTION_SINGLE = 1_575_000;
+/** IRS 2026 Single standard deduction (Rev. Proc. 2025-32, cents). */
+export const US_STD_DEDUCTION_SINGLE = 1_610_000;
 
-/** Taxable-income caps (cents) and rates — 2025 single-style brackets used as a 2026 stub. */
+/** IRS 2026 Single taxable-income caps (Rev. Proc. 2025-32, cents) and rates. */
 const FIT_BRACKETS: Array<[cap: number, rate: number]> = [
-  [1_192_500, 0.1],
-  [4_847_500, 0.12],
-  [10_335_000, 0.22],
-  [19_730_000, 0.24],
-  [25_052_500, 0.32],
-  [62_635_000, 0.35],
+  [1_240_000, 0.1],
+  [5_040_000, 0.12],
+  [10_570_000, 0.22],
+  [20_177_500, 0.24],
+  [25_622_500, 0.32],
+  [64_060_000, 0.35],
   [Number.POSITIVE_INFINITY, 0.37],
 ];
 

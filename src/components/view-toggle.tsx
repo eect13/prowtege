@@ -1,33 +1,27 @@
 import { useEffect, useState } from "react";
 import { LayoutGrid, List } from "lucide-react";
+import { Tip } from "@/components/ui/tooltip";
 import { defaultListLayout, type PhoneLayout } from "@/lib/phone-layout";
+import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
 import { cn } from "@/lib/utils";
 
 export type ListView = PhoneLayout;
 
 function readListView(storageKey: string): ListView {
-  try {
-    const saved = localStorage.getItem(storageKey);
-    if (saved === "list" || saved === "grid") return saved;
-  } catch {
-    /* private mode */
-  }
+  const saved = readStoragePref(storageKey);
+  if (saved === "list" || saved === "grid") return saved;
   return defaultListLayout();
 }
 
 export function useListView(key: string): [ListView, (next: ListView) => void] {
-  const storageKey = `finance-manager-${key}-view-v82`;
+  const storageKey = `prowtege-${key}-view-v82`;
   const [view, setView] = useState<ListView>(() => readListView(storageKey));
   useEffect(() => {
     setView(readListView(storageKey));
   }, [storageKey]);
   function change(next: ListView) {
     setView(next);
-    try {
-      localStorage.setItem(storageKey, next);
-    } catch {
-      /* private mode */
-    }
+    writeStoragePref(storageKey, next);
   }
   return [view, change];
 }
@@ -41,20 +35,20 @@ export function ViewToggle({ value, onChange }: { value: ListView; onChange: (v:
           ["grid", LayoutGrid, "Cards"],
         ] as const
       ).map(([id, Icon, label]) => (
-        <button
-          key={id}
-          type="button"
-          title={`${label} view`}
-          aria-label={label}
-          aria-pressed={value === id}
-          className={cn(
-            "inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground",
-            value === id && "bg-card text-foreground elevation",
-          )}
-          onClick={() => onChange(id)}
-        >
-          <Icon className="size-4" />
-        </button>
+        <Tip key={id} label={`${label} view`}>
+          <button
+            type="button"
+            aria-label={label}
+            aria-pressed={value === id}
+            className={cn(
+              "inline-flex size-11 items-center justify-center rounded-lg text-muted-foreground",
+              value === id && "bg-card text-foreground elevation",
+            )}
+            onClick={() => onChange(id)}
+          >
+            <Icon className="size-4" />
+          </button>
+        </Tip>
       ))}
     </div>
   );

@@ -7,7 +7,7 @@ if not exist "scripts\desktop-setup.mjs" goto :noroots
 where node >nul 2>nul
 if errorlevel 1 goto :nonode
 
-echo Running Finance Manager desktop setup...
+echo Running Prowtege desktop setup...
 echo This can install Rust and opens the app window.
 echo.
 node "%~dp0scripts\desktop-setup.mjs" --run
@@ -17,8 +17,8 @@ pause
 exit /b 0
 
 :noroots
-echo ERROR: This is not the Finance Manager folder.
-echo Unzip the GitHub download so desktop-setup.bat sits next to package.json.
+echo ERROR: This is not the Prowtege folder.
+echo Unzip the repository so desktop-setup.bat sits next to package.json.
 pause
 exit /b 1
 

@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Printer } from "lucide-react";
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type Ref, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type Ref, type PointerEvent as ReactPointerEvent } from "react";
+import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { ColumnChips } from "@/components/column-chips";
@@ -16,14 +17,16 @@ import {
   readPhoneLayout,
   writePhoneLayout,
   type PhoneLayout,
-  usePhoneUi,
 } from "@/lib/phone-layout";
 import { cardEstimateSize, cardVirtGapPx, listRowEstimateSize } from "@/components/use-list-virtualizer";
 import { CsvButton } from "@/components/export-menu";
 import { ListFilters } from "@/components/list-filters";
 import { Money } from "@/components/money";
 import { RegisterPrint, requestPrint } from "@/components/print-preview";
-import { RegisterPost } from "@/components/register-post";
+import { RegisterPost, openPostDialog, setPostContextBank } from "@/components/register-post";
+import { useReportViewCount } from "@/components/status-bar";
+import { isTypingTarget } from "@/lib/hotkey";
+import { useGlobalPeriod } from "@/lib/period-store";
 import { RegisterSwap } from "@/components/register-swap";
 import { ShopTick } from "@/components/shop-tick";
 import { SortHeader, ColResize } from "@/components/sort-header";
@@ -47,7 +50,6 @@ import { openCashLine, stopOpen } from "@/lib/finance/open-record";
 import {
   type ArrangePlace,
   cashBook,
-  datePresetRange,
   deletableLines,
   filterCashLines,
   filterDirection,
@@ -79,13 +81,29 @@ import {
   type RegisterColId,
   type RegisterCols,
 } from "@/lib/finance/types";
+import { useNavigate as useRouterNavigate } from "@tanstack/react-router";
+import {
+  CheckSquare as CheckSquareIcon,
+  Copy as CopyIcon,
+  ExternalLink as ExternalLinkIcon,
+  Filter as FilterIcon,
+  Trash2 as TrashIcon,
+} from "lucide-react";
+import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
+import { ScrollableTabStrip } from "@/components/ui/tabs";
+import { CardMoreButton } from "@/components/card-actions";
+import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
 import { cn } from "@/lib/utils";
-import { getWorkspaceScrollElement } from "@/lib/workspace-scroll";
+import { getWorkspaceScrollElement, workspaceScrollMargin } from "@/lib/workspace-scroll";
 
-export const Route = createFileRoute("/register")({ component: RegisterPage });
+export const Route = createFileRoute("/register")({
+  validateSearch: (search: Record<string, unknown>): { bank?: string } => ({
+    bank: typeof search.bank === "string" && search.bank.trim() ? search.bank : undefined,
+  }),
+  component: RegisterPage,
+});
 
-const UI_KEY = "finance-manager-register-ui";
-const MONTH_RANGE = datePresetRange("month");
+const UI_KEY = "prowtege-register-ui";
 const CHECK_COL = 44;
 const COL_MIN = 56;
 const COL_MAX = 420;
@@ -164,6 +182,7 @@ const COL_LABELS: Record<RegisterColId, string> = {
 };
 
 function RegisterPage() {
+  const { bank: routeBankParam } = Route.useSearch();
   const data = useFinanceData();
   const arrangeCashLine = useFinanceStore((s) => s.arrangeCashLine);
   const removeCashLines = useFinanceStore((s) => s.removeCashLines);
@@ -172,19 +191,20 @@ function RegisterPage() {
   const setCheckStatus = useFinanceStore((s) => s.setCheckStatus);
   const voidReceipt = useFinanceStore((s) => s.voidReceipt);
   const patch = useFinanceStore((s) => s.patch);
-  const [bankFilter, setBankFilter] = useState("all");
+  const [bankFilter, setBankFilter] = useState(() => routeBankParam ?? "all");
   const [direction, setDirection] = useState<CashDirection>("all");
   const [nameFilter, setNameFilter] = useState("");
   const [typeFilter, setTypeFilter] = useState<CashTypeFilter>("all");
-  const [datePreset, setDatePreset] = useState<DatePreset>("month");
-  const [dateFrom, setDateFrom] = useState(MONTH_RANGE.from);
-  const [dateTo, setDateTo] = useState(MONTH_RANGE.to);
+  const globalPeriod = useGlobalPeriod();
+  const datePreset = globalPeriod.preset;
+  const dateFrom = globalPeriod.from;
+  const dateTo = globalPeriod.to;
+  const { applyPreset, setDateFrom, setDateTo } = globalPeriod;
   const [uiReady, setUiReady] = useState(false);
   const [dragOn, setDragOn] = useState(false);
   const [phoneLayout, setPhoneLayout] = useState<PhoneLayout>(() =>
     readPhoneLayout(REGISTER_PHONE_LAYOUT_KEY),
   );
-  const phone = usePhoneUi();
   const [dragging, setDragging] = useState<string | null>(null);
   const [overPlace, setOverPlace] = useState<ArrangePlace | null>(null);
   const [overRow, setOverRow] = useState<string | null>(null);
@@ -192,6 +212,22 @@ function RegisterPage() {
   const [confirm, setConfirm] = useState<"all" | "selected" | null>(null);
   const [editLine, setEditLine] = useState<CashLine | null>(null);
   const [colWidths, setColWidths] = useState<ColWidths>(defaultColWidths);
+
+  useEffect(() => {
+    const activeBank = bankFilter !== "all" ? bankFilter : undefined;
+    setPostContextBank(activeBank);
+    function onAltP(e: KeyboardEvent) {
+      if (!e.altKey || e.ctrlKey || e.metaKey || e.key.toLowerCase() !== "p") return;
+      if (document.querySelector("[role='dialog']") || isTypingTarget(e.target)) return;
+      e.preventDefault();
+      openPostDialog({ bankId: activeBank });
+    }
+    window.addEventListener("keydown", onAltP);
+    return () => {
+      window.removeEventListener("keydown", onAltP);
+      setPostContextBank(undefined);
+    };
+  }, [bankFilter]);
 
   const [needFit, setNeedFit] = useState(false);
   const fontSize = data.settings.registerFontSize ?? 12;
@@ -204,16 +240,16 @@ function RegisterPage() {
   useLayoutEffect(() => {
     let forceContent: boolean;
     try {
-      forceContent = localStorage.getItem(FIT_MARK) !== FIT_VERSION;
-      if (forceContent) localStorage.setItem(FIT_MARK, FIT_VERSION);
+      forceContent = readStoragePref(FIT_MARK) !== FIT_VERSION;
+      if (forceContent) writeStoragePref(FIT_MARK, FIT_VERSION);
     } catch {
       forceContent = true;
     }
     try {
-      const raw = localStorage.getItem(UI_KEY);
+      const raw = readStoragePref(UI_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as Record<string, unknown>;
-        if (typeof saved.bankFilter === "string") setBankFilter(saved.bankFilter);
+        if (!routeBankParam && typeof saved.bankFilter === "string") setBankFilter(saved.bankFilter);
         if (saved.colWidths && !forceContent && !isPhoneUi()) {
           const parsed = parseColWidths(saved.colWidths);
           setColWidths(parsed);
@@ -221,44 +257,28 @@ function RegisterPage() {
         } else if (isPhoneUi()) {
           setColWidths(defaultColWidths());
           setNeedFit(false);
-        } else setNeedFit(false);
-        if (saved.datePreset === "month" || saved.datePreset === "year" || saved.datePreset === "all") {
-          const range = datePresetRange(saved.datePreset);
-          setDatePreset(saved.datePreset);
-          setDateFrom(range.from);
-          setDateTo(range.to);
-        } else if (saved.datePreset === "custom") {
-          setDatePreset("custom");
-          setDateFrom(typeof saved.dateFrom === "string" ? saved.dateFrom : "");
-          setDateTo(typeof saved.dateTo === "string" ? saved.dateTo : "");
-        }
+        } else setNeedFit(true);
       } else setNeedFit(true);
     } catch {
       setNeedFit(true);
     }
     setUiReady(true);
-  }, []);
+  }, [routeBankParam]);
+
+  useEffect(() => {
+    if (!routeBankParam) return;
+    if (routeBankParam === "all" || data.banks.some((b) => b.id === routeBankParam)) {
+      setBankFilter(routeBankParam);
+    }
+  }, [routeBankParam, data.banks]);
 
   useEffect(() => {
     if (!uiReady) return;
     const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(UI_KEY, JSON.stringify({ bankFilter, datePreset, dateFrom, dateTo, colWidths }));
-      } catch {
-        /* quota */
-      }
+      writeStoragePref(UI_KEY, JSON.stringify({ bankFilter, colWidths }));
     }, 160);
     return () => window.clearTimeout(timer);
-  }, [uiReady, bankFilter, datePreset, dateFrom, dateTo, colWidths]);
-
-  function applyPreset(preset: DatePreset) {
-    setDatePreset(preset);
-    if (preset === "month" || preset === "year" || preset === "all") {
-      const range = datePresetRange(preset);
-      setDateFrom(range.from);
-      setDateTo(range.to);
-    }
-  }
+  }, [uiReady, bankFilter, colWidths]);
 
   function setRegisterCols(mutate: (current: RegisterCols) => RegisterCols) {
     patch((d) => ({
@@ -270,15 +290,17 @@ function RegisterPage() {
     }), "change register columns");
   }
 
+  const idx = getFinanceIndex(data);
+  const deferredNameFilter = useDeferredValue(nameFilter);
   const bankId = bankFilter === "all" ? undefined : bankFilter;
   const book = useMemo(() => cashBook(data, bankId, { dateFrom, dateTo }), [data, bankId, dateFrom, dateTo]);
   const opening = book.opening;
   const raw = book.lines;
   const filtered = useMemo(
-    () => filterCashLines(raw, { name: nameFilter, type: typeFilter }),
-    [raw, nameFilter, typeFilter],
+    () => filterCashLines(raw, { name: deferredNameFilter, type: typeFilter }),
+    [raw, deferredNameFilter, typeFilter],
   );
-  const searching = Boolean(nameFilter.trim() || typeFilter !== "all");
+  const searching = Boolean(deferredNameFilter.trim() || typeFilter !== "all");
   const bankOpen = useMemo(() => openingForBanks(data, bankId), [data, bankId]);
   const asOf = useMemo(
     () =>
@@ -297,6 +319,7 @@ function RegisterPage() {
     return filterDirection(withBal, direction) as BalancedCashLine[];
   }, [searching, filtered, opening, asOf, windowBalanced, direction]);
   const balanced = tableSource;
+  useReportViewCount("lines", balanced.length);
   const stats = useMemo(() => totals(raw), [raw]);
   const ending = windowBalanced.at(-1)?.balance ?? opening;
   const deletable = useMemo(() => deletableLines(balanced), [balanced]);
@@ -322,12 +345,12 @@ function RegisterPage() {
       number: (l: BalancedCashLine) => l.number,
       payee: (l: BalancedCashLine) => l.party,
       memo: (l: BalancedCashLine) => l.memo,
-      bank: (l: BalancedCashLine) => data.banks.find((b) => b.id === l.bankId)?.nickname ?? "",
+      bank: (l: BalancedCashLine) => idx.banksById.get(l.bankId)?.nickname ?? "",
       payment: (l: BalancedCashLine) => l.payment,
       deposit: (l: BalancedCashLine) => l.deposit,
       balance: (l: BalancedCashLine) => l.balance,
     }),
-    [data.banks],
+    [idx],
   );
   // Default Passbook = cashBook order (date + registerOrder). Bal column values stay passbook running bals.
   const sort = useEntrySort(dataRows, "passbook", getters, "asc", true);
@@ -336,7 +359,7 @@ function RegisterPage() {
     [openingRow, searching, sort.sorted],
   );
   const liveBanks = data.banks.filter((b) => !b.archived);
-  const bankLabel = bankFilter === "all" ? "All banks" : (data.banks.find((b) => b.id === bankFilter)?.nickname ?? "");
+  const bankLabel = bankFilter === "all" ? "All banks" : (idx.banksById.get(bankFilter)?.nickname ?? "");
   const scrollToRow = useRef<(index: number) => void>(() => {});
   const displayRef = useRef(display);
   displayRef.current = display;
@@ -563,26 +586,50 @@ function RegisterPage() {
   return (
     <AppShell
       title="Bank register"
-      description="Inflows and outflows across every bank. Park receipts in safekeeping, then move them when they land."
+      description="Inflows and outflows across every bank. Track held checks in -SK safekeeping accounts and transfer when deposited."
       wide
       actions={
-        <>
+        <div className="flex flex-wrap items-center gap-2">
           <CsvButton filename="bank-register.csv" rows={cashRegisterRows(data, bankId)} visible={cols} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
           </Button>
-          <Button asChild variant="ghost" className="hidden sm:inline-flex">
-            <Link to="/reconcile">Reconcile</Link>
+          <Button asChild variant="outline" className="hidden xl:inline-flex">
+            <Link to="/reconcile" search={bankId ? { bank: bankId } : undefined}>Reconcile</Link>
           </Button>
-          <Button asChild variant="ghost" className="hidden sm:inline-flex">
+          <Button asChild variant="outline" className="hidden xl:inline-flex">
             <Link to="/checks">Issue check</Link>
           </Button>
-          <Button asChild variant="ghost" className="hidden sm:inline-flex">
+          <Button asChild variant="outline" className="hidden xl:inline-flex">
             <Link to="/receipts">Receive</Link>
           </Button>
+          {(() => {
+            const activeBankObj = bankId ? data.banks.find((b) => b.id === bankId) : undefined;
+            const parentBank = activeBankObj?.isSafekeeping && activeBankObj.parentBankId
+              ? data.banks.find((b) => b.id === activeBankObj.parentBankId && !b.archived)
+              : undefined;
+            if (!activeBankObj || !parentBank) return null;
+            return (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() =>
+                  openPostDialog({
+                    tab: "transfer",
+                    bankId: activeBankObj.id,
+                    toBankId: parentBank.id,
+                    amountCents: ending > 0 ? ending : undefined,
+                    memo: `Deposit ${activeBankObj.nickname} → ${parentBank.nickname}`,
+                  })
+                }
+              >
+                Deposit to {parentBank.nickname}
+              </Button>
+            );
+          })()}
           <RegisterPost defaultBankId={bankId} edit={editLine} onClearEdit={() => setEditLine(null)} />
-        </>
+        </div>
       }
     >
       {phoneMove.ghost}
@@ -598,7 +645,35 @@ function RegisterPage() {
       ) : null}
 
       <div className="register-chrome no-print mb-3">
-      <section className="register-summary flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-center text-xs">
+        <RegisterBankTabs
+          liveBanks={liveBanks}
+          bankFilter={bankFilter}
+          onSelectBank={setBankFilter}
+        />
+        {bankId ? (() => {
+          const b = data.banks.find((x) => x.id === bankId);
+          if (!b) return null;
+          return (
+            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <span className="font-semibold text-foreground">{b.name}</span>
+                {b.isSafekeeping ? (
+                  <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">SK</span>
+                ) : null}
+                <span className="truncate text-muted-foreground">#{b.accountNumber}</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+                <span className="text-muted-foreground">
+                  Opening <Money amount={opening} currency={data.settings.currency} className="inline font-medium text-foreground" />
+                </span>
+                <span className="text-muted-foreground">
+                  Ending <Money amount={ending} currency={data.settings.currency} className="inline font-semibold text-foreground" />
+                </span>
+              </div>
+            </div>
+          );
+        })() : null}
+      <section className="register-summary flex flex-wrap items-center justify-start gap-x-5 gap-y-1 text-left text-xs">
         <span>
           In <Money amount={stats.inflow} currency={data.settings.currency} className="text-credit font-medium" />
         </span>
@@ -607,6 +682,9 @@ function RegisterPage() {
         </span>
         <span>
           Last balance <Money amount={ending} currency={data.settings.currency} className="font-medium" />
+        </span>
+        <span className="text-muted-foreground tabular-nums">
+          {balanced.length} {balanced.length === 1 ? "line" : "lines"}
         </span>
         {dateFrom || dateTo ? (
           <span className="text-muted-foreground">
@@ -635,14 +713,8 @@ function RegisterPage() {
             onType={setTypeFilter}
             onDirection={setDirection}
             onPreset={applyPreset}
-            onDateFrom={(v) => {
-              setDatePreset("custom");
-              setDateFrom(v);
-            }}
-            onDateTo={(v) => {
-              setDatePreset("custom");
-              setDateTo(v);
-            }}
+            onDateFrom={setDateFrom}
+            onDateTo={setDateTo}
             onSort={(v) => {
               if (dragOn) {
                 sort.set("passbook", "asc");
@@ -701,7 +773,7 @@ function RegisterPage() {
                   onShowAll={() => setRegisterCols(() => ({ ...DEFAULT_REGISTER_COLS }))}
                 />
                 <p className="mt-2 text-[0.7rem] text-muted-foreground">
-                  Right-click or long-press a column header: align left / center / right. Columns default center; prefs persist.
+                  Right-click or long-press a column header: align left / center / right. Smart Gestalt defaults apply; prefs persist.
                 </p>
               </>
             }
@@ -717,30 +789,6 @@ function RegisterPage() {
           {selectedIds.length ? "" : " · tick to delete or reassign bank — finished statements stay locked"}
         </span>
       </p>
-
-      <div className="register-bank-tabs no-print mb-3 min-w-0" role="tablist" aria-label="Bank">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={bankFilter === "all"}
-          className={cn(bankFilter === "all" && "is-on")}
-          onClick={() => setBankFilter("all")}
-        >
-          All banks
-        </button>
-        {liveBanks.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            role="tab"
-            aria-selected={bankFilter === b.id}
-            className={cn(bankFilter === b.id && "is-on")}
-            onClick={() => setBankFilter(b.id)}
-          >
-            {b.nickname}
-          </button>
-        ))}
-      </div>
       </div>
       </div>
 
@@ -807,12 +855,13 @@ function RegisterPage() {
             setConfirm("selected");
           }}
           onSwap={swapBank}
+          onFilterPayee={(payee) => setNameFilter(payee)}
           onPhoneMoveGrip={phoneMove.onGripPointerDown}
         />
       </div>
 
       {selectedIds.length > 0 ? (
-        <div className={cn("register-select-bar no-print mt-3", phone && "phone-safe-bar")}>
+        <div className="register-select-bar no-print mt-3">
           <div className="register-select-bar-inner mx-auto flex w-full max-w-5xl flex-wrap items-center gap-2">
             <span className="text-sm font-medium tabular-nums shrink-0">{selectedIds.length} selected</span>
             <RegisterSwap
@@ -862,6 +911,99 @@ function RegisterPage() {
         }}
       />
     </AppShell>
+  );
+}
+
+function RegisterBankTabs({
+  liveBanks,
+  bankFilter,
+  onSelectBank,
+}: {
+  liveBanks: BankLite[];
+  bankFilter: string;
+  onSelectBank: (next: string) => void;
+}) {
+  const { openMenu } = useContextMenu();
+  const routerNavigate = useRouterNavigate();
+
+  function openBankTabMenu(e: React.MouseEvent, bank?: BankLite) {
+    openMenu(e, [
+      ...(bank
+        ? [
+            {
+              id: "select",
+              label: `Filter to ${bank.nickname}`,
+              onSelect: () => onSelectBank(bank.id),
+            },
+            {
+              id: "open-bank",
+              label: "Open Banks",
+              icon: <ExternalLinkIcon className="size-3.5" />,
+              onSelect: () => routerNavigate({ to: "/banks" }),
+            },
+            {
+              id: "reconcile-bank",
+              label: "Reconcile bank",
+              icon: <CheckSquareIcon className="size-3.5" />,
+              onSelect: () => routerNavigate({ to: "/reconcile", search: { bank: bank.id } }),
+            },
+            "separator" as const,
+            {
+              id: "copy-name",
+              label: "Copy bank name",
+              icon: <CopyIcon className="size-3.5" />,
+              onSelect: () => void copyText(bank.nickname, "bank name"),
+            },
+          ]
+        : [
+            {
+              id: "select-all",
+              label: "Show all banks",
+              onSelect: () => onSelectBank("all"),
+            },
+            {
+              id: "open-banks",
+              label: "Open Banks",
+              icon: <ExternalLinkIcon className="size-3.5" />,
+              onSelect: () => routerNavigate({ to: "/banks" }),
+            },
+          ]),
+    ]);
+  }
+
+  return (
+    <ScrollableTabStrip className="no-print mb-3">
+      <div className="register-bank-tabs" role="tablist" aria-label="Bank">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={bankFilter === "all"}
+          className={cn(bankFilter === "all" && "is-on")}
+          onClick={() => onSelectBank("all")}
+          onContextMenu={(e) => openBankTabMenu(e)}
+        >
+          All banks
+        </button>
+        {liveBanks.map((b) => (
+          <button
+            key={b.id}
+            type="button"
+            role="tab"
+            aria-selected={bankFilter === b.id}
+            className={cn(bankFilter === b.id && "is-on", "inline-flex items-center gap-1.5")}
+            onClick={() => onSelectBank(b.id)}
+            onContextMenu={(e) => openBankTabMenu(e, b)}
+          >
+            <span>{b.nickname}</span>
+            {b.isSafekeeping ? (
+              <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary">
+                SK
+              </span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+    </ScrollableTabStrip>
   );
 }
 
@@ -924,7 +1066,7 @@ function RegisterFilters({
   );
 }
 
-type BankLite = { id: string; nickname: string; archived?: boolean };
+type BankLite = { id: string; nickname: string; archived?: boolean; isSafekeeping?: boolean; parentBankId?: string };
 
 function RegisterTable({
   lines,
@@ -961,8 +1103,9 @@ function RegisterTable({
   onCycleRecon,
   onSetCheckStatus,
   onReceiptAction,
-  onAskDelete: _onAskDelete,
+  onAskDelete,
   onSwap,
+  onFilterPayee,
   onPhoneMoveGrip,
 }: {
   lines: BalancedCashLine[];
@@ -1001,11 +1144,15 @@ function RegisterTable({
   onReceiptAction: (line: CashLine, action: ReceiptStatusAction) => void;
   onAskDelete: (id: string) => void;
   onSwap: (line: CashLine, bankId: string) => void;
+  onFilterPayee?: (payee: string) => void;
   onPhoneMoveGrip: (lineId: string, e: ReactPointerEvent) => void;
 }) {
+  const { openMenu } = useContextMenu();
+  const routerNavigate = useRouterNavigate();
   const wrapRef = useRef<HTMLDivElement>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
   const colAlignIds = useMemo(() => REGISTER_COLS.map((c) => c.id) as Array<(typeof REGISTER_COLS)[number]["id"]>, []);
-  const colAligns = useColAligns("finance-manager-register-col-aligns", colAlignIds);
+  const colAligns = useColAligns("prowtege-register-col-aligns", colAlignIds);
   const phone = isPhoneUi();
   const narrow = isNarrowUi();
   const cardMode = phoneLayout === "grid";
@@ -1013,6 +1160,24 @@ function RegisterTable({
     ? cardEstimateSize(narrow ? 168 : 148)
     : listRowEstimateSize(narrow);
   const cardGap = cardMode ? cardVirtGapPx() : 0;
+  useLayoutEffect(() => {
+    const node = wrapRef.current;
+    const scroller = getWorkspaceScrollElement();
+    const measureMargin = () => {
+      const target = wrapRef.current;
+      const next = target ? workspaceScrollMargin(target) : 0;
+      setScrollMargin((prev) => (Math.abs(prev - next) < 1 ? prev : next));
+    };
+    measureMargin();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureMargin) : null;
+    if (scroller) ro?.observe(scroller);
+    if (node) ro?.observe(node);
+    window.addEventListener("resize", measureMargin);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measureMargin);
+    };
+  }, [lines.length, cardMode, narrow]);
   function requestSort(column: string) {
     if (dragOn) {
       toast.message("Passbook order while Move dates is on.");
@@ -1027,7 +1192,141 @@ function RegisterTable({
     overscan: cardMode ? 8 : 12,
     getItemKey: (index) => lines[index]?.id ?? index,
     gap: cardGap,
+    scrollMargin,
   });
+
+  const openLineMenu = useCallback(
+    (e: React.MouseEvent, line: BalancedCashLine) => {
+      if (e.defaultPrevented) return;
+      onActivate(line.id);
+      if (line.kind === "opening") {
+        openMenu(e, [
+          {
+            id: "open-bank",
+            label: "Open Banks",
+            icon: <ExternalLinkIcon className="size-3.5" />,
+            onSelect: () => routerNavigate({ to: "/banks" }),
+          },
+          ...copyMoneyEntries(line.balance, currency, "opening balance"),
+        ]);
+        return;
+      }
+      const amt = line.payment || line.deposit;
+      const locked = line.recon === "reconciled";
+      const lineBank = banks.find((b) => b.id === line.bankId);
+      const skParent =
+        lineBank?.isSafekeeping && lineBank.parentBankId && line.deposit > 0
+          ? banks.find((b) => b.id === lineBank.parentBankId && !b.archived)
+          : undefined;
+      const liveOtherBanks = banks.filter((b) => !b.archived && b.id !== line.bankId);
+      const isSelected = selected.has(line.id);
+      const items: ContextMenuEntry[] = [
+        {
+          id: "open",
+          label: locked ? "View details" : "Open / Edit",
+          onSelect: () => onOpen(line),
+        },
+        ...(skParent && lineBank
+          ? [
+              {
+                id: "deposit-parent",
+                label: `Deposit to ${skParent.nickname}…`,
+                onSelect: () =>
+                  openPostDialog({
+                    tab: "transfer",
+                    bankId: lineBank.id,
+                    toBankId: skParent.id,
+                    amountCents: line.deposit,
+                    memo: `Deposit ${line.party || lineBank.nickname} → ${skParent.nickname}`,
+                  }),
+              },
+            ]
+          : []),
+        ...(line.kind === "check" && !locked
+          ? [
+              {
+                id: "check-status",
+                label: "Check status",
+                children: (["pending", "cleared", "bounced", "voided"] as CheckStatus[]).map((st) => ({
+                  id: `chk-${st}`,
+                  label: st[0].toUpperCase() + st.slice(1),
+                  checked: line.status === st,
+                  onSelect: () => onSetCheckStatus(line, st),
+                })),
+              },
+            ]
+          : line.kind !== "check"
+            ? [
+                {
+                  id: "toggle-recon",
+                  label: line.recon === "cleared" ? "Mark pending" : line.recon === "reconciled" ? "Reconciled (unlock in Reconcile)" : "Mark cleared",
+                  disabled: locked,
+                  onSelect: () => onCycleRecon(line),
+                },
+              ]
+            : []),
+        ...((line.kind === "receipt" || line.kind === "payment") && line.status !== "void" && !locked
+          ? [
+              {
+                id: "void-receipt",
+                label: line.kind === "payment" ? "Void payment" : "Void cash sale",
+                destructive: true,
+                onSelect: () => onReceiptAction(line, "void"),
+              },
+            ]
+          : []),
+        ...(line.reassignable && !locked && liveOtherBanks.length > 0
+          ? [
+              {
+                id: "move-bank",
+                label: "Move to bank",
+                children: liveOtherBanks.map((b) => ({
+                  id: `move-${b.id}`,
+                  label: b.nickname,
+                  onSelect: () => onSwap(line, b.id),
+                })),
+              },
+            ]
+          : []),
+        "separator",
+        {
+          id: "select-row",
+          label: isSelected ? "Deselect line" : "Select line",
+          icon: <CheckSquareIcon className="size-3.5" />,
+          disabled: !line.reassignable || locked,
+          onSelect: () => onToggle(line.id),
+        },
+        ...(onFilterPayee && line.party
+          ? [
+              {
+                id: "filter-payee",
+                label: `Filter by "${line.party}"`,
+                icon: <FilterIcon className="size-3.5" />,
+                onSelect: () => onFilterPayee(line.party),
+              },
+            ]
+          : []),
+        "separator",
+        ...copyMoneyEntries(amt, currency, line.payment ? "payment" : "deposit"),
+        ...(line.party ? [{ id: "copy-party", label: "Copy payee", icon: <CopyIcon className="size-3.5" />, onSelect: () => void copyText(line.party, "payee") }] : []),
+        ...(line.number ? [{ id: "copy-num", label: "Copy reference #", icon: <CopyIcon className="size-3.5" />, onSelect: () => void copyText(line.number, "reference number") }] : []),
+        ...(line.sourceId && !locked
+          ? [
+              "separator" as const,
+              {
+                id: "delete-line",
+                label: "Delete line",
+                icon: <TrashIcon className="size-3.5" />,
+                destructive: true,
+                onSelect: () => onAskDelete(line.id),
+              },
+            ]
+          : []),
+      ];
+      openMenu(e, items);
+    },
+    [banks, currency, onActivate, onAskDelete, onCycleRecon, onFilterPayee, onOpen, onReceiptAction, onSetCheckStatus, onSwap, onToggle, openMenu, routerNavigate, selected],
+  );
   scrollToRow.current = (index) => {
     virtualizer.scrollToIndex(index, { align: "auto" });
   };
@@ -1058,6 +1357,19 @@ function RegisterTable({
         if (attempts++ < 48) requestAnimationFrame(tryFit);
         return;
       }
+const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
+  date: 98,
+  type: 78,
+  number: 88,
+  payee: 138,
+  memo: 116,
+  bank: 98,
+  payment: 102,
+  deposit: 102,
+  balance: 114,
+  status: 88,
+};
+
       const next = { ...colWidths };
       for (const col of REGISTER_COLS) {
         if (!cols[col.id]) continue;
@@ -1066,7 +1378,7 @@ function RegisterTable({
           table: tableEl,
           selector: `td.${cls}`,
           header: COL_LABELS[col.id],
-          min: COL_MIN,
+          min: isPhoneUi() ? COL_MIN : (REGISTER_COL_MINS[col.id] ?? COL_MIN),
           max: COL_MAX,
         });
       }
@@ -1091,8 +1403,8 @@ function RegisterTable({
   const vItems = virtualizer.getVirtualItems();
   const first = vItems[0];
   const last = vItems[vItems.length - 1];
-  const padTop = first ? first.start : 0;
-  const padBottom = last ? Math.max(0, virtualizer.getTotalSize() - last.end) : 0;
+  const padTop = first ? Math.max(0, first.start - scrollMargin) : 0;
+  const padBottom = last ? Math.max(0, virtualizer.getTotalSize() - Math.max(0, last.end - scrollMargin)) : 0;
   const hidden = REGISTER_COLS.filter((col) => !cols[col.id]);
   const tableWidth =
     colWidths.check + REGISTER_COLS.reduce((sum, col) => sum + (cols[col.id] ? colWidths[col.id] : 0), 0);
@@ -1154,7 +1466,7 @@ function RegisterTable({
           <span className="text-xs text-muted-foreground">Select</span>
         </span>
         <span className="text-xs text-muted-foreground tabular-nums">
-          Balance <Money amount={lastBalance} currency={currency} className="inline font-medium text-foreground" />
+          Balance <Money amount={lastBalance} currency={currency} className="inline font-medium text-foreground" copyable copyLabel="ending balance" />
         </span>
       </div>
     );
@@ -1294,6 +1606,7 @@ function RegisterTable({
                         if (dragOn && dragging) return;
                         onOpen(line);
                       }}
+                      onContextMenu={(e) => openLineMenu(e, line)}
                       title={
                         isOpening
                           ? undefined
@@ -1463,6 +1776,7 @@ function RegisterTable({
                       if (dragOn && dragging) return;
                       onOpen(line);
                     }}
+                    onContextMenu={(e) => openLineMenu(e, line)}
                     title={
                       isOpening
                         ? undefined
@@ -1539,11 +1853,19 @@ function RegisterTable({
                           ) : (
                             <span />
                           )}
-                          {cols.date ? (
-                            <p className="phone-card-date shrink-0 text-muted-foreground tabular-nums">
-                              {isOpening && !line.date ? "Opening" : formatRegisterDate(line.date)}
-                            </p>
-                          ) : null}
+                          <div className="flex shrink-0 items-center gap-1">
+                            {cols.date ? (
+                              <p className="phone-card-date shrink-0 text-muted-foreground tabular-nums">
+                                {isOpening && !line.date ? "Opening" : formatRegisterDate(line.date)}
+                              </p>
+                            ) : null}
+                            {!isOpening ? (
+                              <CardMoreButton
+                                onMenu={(e) => openLineMenu(e, line)}
+                                label={`Actions for ${line.party || "entry"}`}
+                              />
+                            ) : null}
+                          </div>
                         </div>
                         {(cols.type || cols.number || cols.bank) ? (
                           <p className="phone-card-meta mt-1 break-words text-muted-foreground">
@@ -1690,7 +2012,7 @@ function RegisterTable({
           (e.currentTarget as HTMLElement).focus({ preventScroll: true });
         }}
       >
-        <table style={{ width: tableWidth, minWidth: tableWidth }}>
+        <table style={{ width: `max(100%, ${tableWidth}px)`, minWidth: "100%" }}>
           <colgroup>
             <col className="col-check no-print" style={{ width: colWidths.check }} />
             {REGISTER_COLS.map((col) => (
@@ -1891,6 +2213,7 @@ function RegisterTable({
                   onSetCheckStatus={onSetCheckStatus}
                   onReceiptAction={onReceiptAction}
                   onSwap={onSwap}
+                  onContextMenu={openLineMenu}
                   onPhoneMoveGrip={onPhoneMoveGrip}
                 />
               );
@@ -1915,19 +2238,19 @@ function RegisterTable({
                 if (col.id === "payment")
                   return (
                     <td key={col.id} className="col-money col-payment">
-                      <Money amount={outTotal} currency={currency} className="text-debit" />
+                      <Money amount={outTotal} currency={currency} className="text-debit" copyable copyLabel="total payments" />
                     </td>
                   );
                 if (col.id === "deposit")
                   return (
                     <td key={col.id} className="col-money col-deposit">
-                      <Money amount={inTotal} currency={currency} className="text-credit" />
+                      <Money amount={inTotal} currency={currency} className="text-credit" copyable copyLabel="total deposits" />
                     </td>
                   );
                 if (col.id === "balance")
                   return (
                     <td key={col.id} className="col-money col-balance">
-                      <Money amount={lastBalance} currency={currency} />
+                      <Money amount={lastBalance} currency={currency} copyable copyLabel="ending balance" />
                     </td>
                   );
                 return <td key={col.id} className={REGISTER_COL_CLASS[col.id]} />;
@@ -1984,6 +2307,7 @@ const RegisterRow = memo(
     onSetCheckStatus,
     onReceiptAction,
     onSwap,
+    onContextMenu,
     onPhoneMoveGrip,
   }: {
     index: number;
@@ -2004,6 +2328,7 @@ const RegisterRow = memo(
     onSetCheckStatus: (line: CashLine, status: CheckStatus) => void;
     onReceiptAction: (line: CashLine, action: ReceiptStatusAction) => void;
     onSwap: (line: CashLine, bankId: string) => void;
+    onContextMenu: (e: React.MouseEvent, line: BalancedCashLine) => void;
     onPhoneMoveGrip: (lineId: string, e: ReactPointerEvent) => void;
   }) {
     const bank = banks.find((b) => b.id === line.bankId);
@@ -2032,6 +2357,7 @@ const RegisterRow = memo(
           if (!isOpening) onActivate(line.id);
         }}
         onDoubleClick={() => onOpen(line)}
+        onContextMenu={(e) => onContextMenu(e, line)}
         onKeyDown={(e) => {
           if (e.key === "Enter" && e.currentTarget === e.target) onOpen(line);
         }}
@@ -2108,7 +2434,7 @@ const RegisterRow = memo(
               <span className="print-only">{bank?.nickname ?? "—"}</span>
               <Select value={line.bankId} onValueChange={(v) => onSwap(line, v)}>
                 <SelectTrigger
-                  className="register-bank-select no-print h-auto min-h-0 w-auto border-0 bg-transparent px-1 text-[length:1em] shadow-none"
+                  className="register-bank-select no-print inline-flex h-auto min-h-0 w-auto whitespace-nowrap border-0 bg-transparent px-1 text-[length:1em] shadow-none"
                   aria-label={`Bank for ${line.party}`}
                 >
                   <SelectValue placeholder="Bank" />
@@ -2163,6 +2489,7 @@ const RegisterRow = memo(
     prev.onSetCheckStatus === next.onSetCheckStatus &&
     prev.onReceiptAction === next.onReceiptAction &&
     prev.onSwap === next.onSwap &&
+    prev.onContextMenu === next.onContextMenu &&
     prev.onPhoneMoveGrip === next.onPhoneMoveGrip &&
     prev.measureRef === next.measureRef &&
     sameBanks(prev.banks, next.banks) &&

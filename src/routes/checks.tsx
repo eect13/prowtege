@@ -7,14 +7,17 @@ import { DocCards } from "@/components/doc-cards";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { useListView } from "@/components/view-toggle";
 import { CheckBadge } from "@/components/status-badge";
-import { Plus, Printer } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Plus, Printer, Copy, ExternalLink, Trash2 } from "lucide-react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { CsvButton } from "@/components/export-menu";
 import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue, useListPeriod } from "@/components/list-filters";
+import { useReportViewCount } from "@/components/status-bar";
+import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
 import { RowActions } from "@/components/row-actions";
 import { Field } from "@/components/field";
@@ -55,15 +58,14 @@ const CHK_COLS = {
   payee: 200,
   bank: 128,
   issued: 118,
-  post: 118,
   amount: 128,
   status: 140,
   actions: 120,
 } as const;
 
 const CHK_SORT = [
-  { value: "issued:desc", label: "Issued · newest" },
-  { value: "issued:asc", label: "Issued · oldest" },
+  { value: "issued:desc", label: "Date · newest" },
+  { value: "issued:asc", label: "Date · oldest" },
   { value: "number:asc", label: "Check number" },
   { value: "payee:asc", label: "Payee A–Z" },
   { value: "amount:desc", label: "Amount high–low" },
@@ -73,8 +75,7 @@ const CHK_CHIPS = [
   { id: "number", label: "Number" },
   { id: "payee", label: "Payee" },
   { id: "bank", label: "Bank" },
-  { id: "issued", label: "Issued" },
-  { id: "post", label: "Post" },
+  { id: "issued", label: "Date" },
   { id: "amount", label: "Amount" },
   { id: "status", label: "Status" },
 ] as const;
@@ -82,21 +83,26 @@ const CHK_VIS_IDS = CHK_CHIPS.map((c) => c.id);
 
 function ChecksPage() {
   const data = useFinanceData();
+  const { openMenu } = useContextMenu();
   const issueCheck = useFinanceStore((s) => s.issueCheck);
   const addVendor = useFinanceStore((s) => s.addVendor);
   const setCheckStatus = useFinanceStore((s) => s.setCheckStatus);
   const removeCheck = useFinanceStore((s) => s.removeCheck);
-  const expenseAccounts = data.accounts.filter((a) => a.type === "expense");
+  const expenseAccounts = data.accounts.filter((a) => !a.bankId && a.type === "expense");
+  const defaultBankId = data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ?? data.banks.find((b) => !b.archived)?.id ?? "";
+  const defaultExpenseId = expenseAccounts[0]?.id ?? data.accounts.find((a) => !a.bankId)?.id ?? "";
 
   const [open, setOpen] = useState(false);
+  const [submitted, setSubmitted] = useState(false);
   const [bankFilter, setBankFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "cleared" | "voided" | "bounced">("all");
   const period = useListPeriod("all");
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [view, setView] = useListView("checks");
   const [deleting, setDeleting] = useState<CheckRecord | null>(null);
   const [form, setForm] = useState({
-    bankId: "",
+    bankId: defaultBankId,
     checkNumber: "",
     payee: "",
     vendorId: "",
@@ -104,11 +110,28 @@ function ChecksPage() {
     postDate: todayIso(),
     amount: "",
     memo: "",
-    accountId: expenseAccounts[0]?.id ?? "",
+    accountId: defaultExpenseId,
   });
 
+  function openIssueCheck() {
+    const today = todayIso();
+    setSubmitted(false);
+    setForm({
+      bankId: defaultBankId,
+      checkNumber: "",
+      payee: "",
+      vendorId: "",
+      issueDate: today,
+      postDate: today,
+      amount: "",
+      memo: "",
+      accountId: defaultExpenseId,
+    });
+    setOpen(true);
+  }
+
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return data.checks
       .filter((c) => (bankFilter === "all" ? true : c.bankId === bankFilter))
       .filter((c) => (statusFilter === "all" ? true : c.status === statusFilter))
@@ -116,26 +139,98 @@ function ChecksPage() {
       .filter((c) =>
         !q ? true : [c.checkNumber, c.payee, c.memo].join(" ").toLowerCase().includes(q),
       );
-  }, [data.checks, bankFilter, statusFilter, query, period.inRange]);
+  }, [data.checks, bankFilter, statusFilter, deferredQuery, period]);
 
+  const idx = getFinanceIndex(data);
   const getters = useMemo(
     () => ({
       number: (c: CheckRecord) => c.checkNumber,
       payee: (c: CheckRecord) => c.payee,
-      bank: (c: CheckRecord) => data.banks.find((b) => b.id === c.bankId)?.nickname ?? "",
+      bank: (c: CheckRecord) => idx.banksById.get(c.bankId)?.nickname ?? "",
       issued: (c: CheckRecord) => c.issueDate,
-      post: (c: CheckRecord) => c.postDate,
       amount: (c: CheckRecord) => c.amount,
       status: (c: CheckRecord) => c.status,
     }),
-    [data.banks],
+    [idx],
   );
   const sort = useEntrySort(filtered, "issued", getters, "desc");
-  const cols = useColWidths("finance-manager-checks-cols", CHK_COLS);
-  const vis = useColVisible("finance-manager-checks-vis", CHK_VIS_IDS);
+  useReportViewCount("checks", sort.sorted.length);
+  const cols = useColWidths("prowtege-checks-cols", CHK_COLS);
+  const vis = useColVisible("prowtege-checks-vis", CHK_VIS_IDS);
   const gridRef = useRef<HTMLDivElement>(null);
   const openCheck = useCallback((id: string) => openTxn("check", id), []);
-  const colAligns = useColAligns("finance-manager-checks-col-aligns", Object.keys(CHK_COLS) as Array<keyof typeof CHK_COLS>);
+  function checkContextMenu(e: React.MouseEvent, check: CheckRecord) {
+    const locked = check.status === "voided" || check.status === "bounced" || check.recon === "reconciled";
+    const items: ContextMenuEntry[] = [
+      { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("check", check.id) },
+      ...(check.vendorId
+        ? [{ label: "Open vendor", onSelect: () => openTxn("vendor", check.vendorId!) }]
+        : []),
+      ...(!locked
+        ? [
+            "separator" as const,
+            ...(check.status !== "cleared"
+              ? [{
+                  label: "Mark Cleared",
+                  onSelect: () => {
+                    try {
+                      setCheckStatus(check.id, "cleared");
+                      toast.success("Check cleared.");
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not update check.");
+                    }
+                  },
+                }]
+              : [{
+                  label: "Mark Pending",
+                  onSelect: () => {
+                    try {
+                      setCheckStatus(check.id, "pending");
+                      toast.success("Check marked pending.");
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not update check.");
+                    }
+                  },
+                }]),
+            {
+              label: "Bounce check",
+              onSelect: () => {
+                try {
+                  setCheckStatus(check.id, "bounced");
+                  toast.success("Check marked bounced.");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not bounce check.");
+                }
+              },
+            },
+            {
+              label: "Void check",
+              destructive: true,
+              onSelect: () => {
+                try {
+                  setCheckStatus(check.id, "voided");
+                  toast.success("Check voided.");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not void check.");
+                }
+              },
+            },
+          ]
+        : []),
+      "separator",
+      ...copyMoneyEntries(check.amount, data.settings.currency, "check amount"),
+      { label: "Copy check #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(check.checkNumber, "check number") },
+      { label: "Copy payee", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(check.payee, "payee") },
+      ...(check.recon !== "reconciled"
+        ? [
+            "separator" as const,
+            { label: "Delete check", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeleting(check) },
+          ]
+        : []),
+    ];
+    openMenu(e, items);
+  }
+  const colAligns = useColAligns("prowtege-checks-col-aligns", Object.keys(CHK_COLS) as Array<keyof typeof CHK_COLS>);
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((c) => c.id),
     onOpen: openCheck,
@@ -165,7 +260,7 @@ function ChecksPage() {
             <Printer />
             Print
           </Button>
-          <Button onClick={() => setOpen(true)}>
+          <Button onClick={openIssueCheck}>
             <Plus />
             Issue check
           </Button>
@@ -233,13 +328,16 @@ function ChecksPage() {
           rows={sort.sorted.map((check) => ({
             id: check.id,
             title: `#${check.checkNumber} · ${check.payee}`,
-            meta: [formatDate(check.issueDate), data.banks.find((b) => b.id === check.bankId)?.nickname]
+            meta: [formatDate(check.issueDate), idx.banksById.get(check.bankId)?.nickname]
               .filter(Boolean)
               .join(" · "),
             amount: check.amount,
             currency: data.settings.currency,
             status: <CheckBadge status={check.status} />,
             onOpen: () => openTxn("check", check.id),
+            onContextMenu: (e) => checkContextMenu(e, check),
+            onDelete: () => setDeleting(check),
+            deleteDisabled: check.recon === "reconciled",
           }))}
         />
       ) : (
@@ -255,19 +353,26 @@ function ChecksPage() {
               <SortHeader label="Check" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Check")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} />
               <SortHeader label="Payee" column="payee" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.payee} onWidth={(n) => cols.setWidth("payee", n)} onFit={() => fit("payee", "Payee")} align={colAligns.aligns.payee ?? "center"} onAlign={(a) => colAligns.setAlign("payee", a)} fill />
               <SortHeader label="Bank" column="bank" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.bank} onWidth={(n) => cols.setWidth("bank", n)} onFit={() => fit("bank", "Bank")} align={colAligns.aligns.bank ?? "center"} onAlign={(a) => colAligns.setAlign("bank", a)} />
-              <SortHeader label="Issued" column="issued" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.issued} onWidth={(n) => cols.setWidth("issued", n)} onFit={() => fit("issued", "Issued")} align={colAligns.aligns.issued ?? "center"} onAlign={(a) => colAligns.setAlign("issued", a)} />
-              <SortHeader label="Post" column="post" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.post} onWidth={(n) => cols.setWidth("post", n)} onFit={() => fit("post", "Post")} align={colAligns.aligns.post ?? "center"} onAlign={(a) => colAligns.setAlign("post", a)} />
+              <SortHeader label="Date" column="issued" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.issued} onWidth={(n) => cols.setWidth("issued", n)} onFit={() => fit("issued", "Date")} align={colAligns.aligns.issued ?? "center"} onAlign={(a) => colAligns.setAlign("issued", a)} />
               <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
               <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
               <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
             </tr>
           </thead>
           <tbody>
-            <VirtPad height={listVirt.padTop} colSpan={8} />
+            {sort.sorted.length === 0 ? (
+              <tr>
+                <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                  {data.checks.length === 0 ? "No checks yet." : "No checks match this search or filter."}
+                </td>
+              </tr>
+            ) : (
+              <>
+            <VirtPad height={listVirt.padTop} colSpan={7} />
             {listVirt.items.map((v) => {
               const check = sort.sorted[v.index];
               if (!check) return null;
-              const bank = data.banks.find((b) => b.id === check.bankId);
+              const bank = idx.banksById.get(check.bankId);
               const applyStatus = (next: typeof check.status) => {
                 try {
                   setCheckStatus(check.id, next);
@@ -292,6 +397,10 @@ function ChecksPage() {
                       aria-current={pointer.activeId === check.id ? "true" : undefined}
                       {...openProps("check", check.id)}
                       onClick={() => pointer.setActiveId(check.id)}
+                      onContextMenu={(e) => {
+                        pointer.setActiveId(check.id);
+                        checkContextMenu(e, check);
+                      }}
                     >
                       <td className={cn("px-4 py-3 tabular-nums font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>#{check.checkNumber}</td>
                       <td className={cn("px-4 py-3", alignClass(colAligns.aligns.payee ?? "center"))} data-col="payee" data-align={colAligns.aligns.payee ?? "center"}>
@@ -300,7 +409,6 @@ function ChecksPage() {
                       </td>
                       <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.bank ?? "center"))} data-col="bank" data-align={colAligns.aligns.bank ?? "center"}>{bank?.nickname}</td>
                       <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.issued ?? "center"))} data-col="issued" data-align={colAligns.aligns.issued ?? "center"}>{formatDate(check.issueDate)}</td>
-                      <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.post ?? "center"))} data-col="post" data-align={colAligns.aligns.post ?? "center"}>{formatDate(check.postDate)}</td>
                       <td className={cn("px-4 py-3", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
                         <Money amount={check.amount} currency={data.settings.currency} />
                       </td>
@@ -326,7 +434,9 @@ function ChecksPage() {
                     </tr>
                 );
             })}
-            <VirtPad height={listVirt.padBottom} colSpan={8} />
+            <VirtPad height={listVirt.padBottom} colSpan={7} />
+              </>
+            )}
           </tbody>
         </table>
       </ListCard>
@@ -345,14 +455,14 @@ function ChecksPage() {
         rows={sort.sorted.map((c) => ({
           number: `#${c.checkNumber}`,
           payee: c.payee,
-          bank: data.banks.find((b) => b.id === c.bankId)?.nickname ?? "",
+          bank: idx.banksById.get(c.bankId)?.nickname ?? "",
           issued: formatDate(c.issueDate),
           amount: formatMoney(c.amount, data.settings.currency),
           status: c.status,
         }))}
       />
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setSubmitted(false); }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Issue a check</DialogTitle>
@@ -378,15 +488,16 @@ function ChecksPage() {
                 <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
               </Field>
             </div>
-            <Field label="Vendor">
+            <Field label="Payee (vendor or one-time payee)">
               <PartyCombo
                 items={data.vendors}
                 valueId={form.vendorId}
-                valueName={data.vendors.find((v) => v.id === form.vendorId)?.name ?? ""}
-                label="Vendor"
-                placeholder="Type a vendor"
-                invalid={!form.vendorId}
+                valueName={form.vendorId ? (data.vendors.find((v) => v.id === form.vendorId)?.name ?? form.payee) : form.payee}
+                label="Payee"
+                placeholder="Type any payee or pick a vendor"
+                invalid={submitted && !form.vendorId && !form.payee.trim()}
                 onChoose={(id, name) => setForm({ ...form, vendorId: id, payee: name })}
+                onName={(payee) => setForm({ ...form, payee, vendorId: "" })}
                 onCreate={(name) => {
                   const id = newId();
                   addVendor({ ...EMPTY_VENDOR, id, name });
@@ -394,20 +505,15 @@ function ChecksPage() {
                 }}
               />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label="Issue date">
-                <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate })} />
-              </Field>
-              <Field label="Post date">
-                <DateInput value={form.postDate} onChange={(postDate) => setForm({ ...form, postDate })} />
-              </Field>
-            </div>
-            <Field label="Charge to">
+            <Field label="Date">
+              <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })} />
+            </Field>
+            <Field label="Charge to account">
               <AccountCombo
                 valueId={form.accountId}
                 onChoose={(id) => setForm({ ...form, accountId: id })}
-                type="expense"
-                label="Charge to"
+                type={["expense", "asset", "liability", "equity"]}
+                label="Account"
               />
             </Field>
             <Field label="Memo">
@@ -417,22 +523,27 @@ function ChecksPage() {
           <DialogFooter>
             <Button
               onClick={() => {
+                setSubmitted(true);
                 try {
-                  if (!form.vendorId) {
-                    toast.error("Type a vendor, then Quick Add.");
+                  const payee =
+                    (form.vendorId ? data.vendors.find((v) => v.id === form.vendorId)?.name : undefined) ??
+                    form.payee.trim();
+                  if (!payee) {
+                    toast.error("Enter a payee name or pick a vendor.");
                     return;
                   }
                   issueCheck({
                     bankId: form.bankId,
                     checkNumber: form.checkNumber,
-                    payee: data.vendors.find((v) => v.id === form.vendorId)?.name ?? form.payee,
+                    payee,
                     issueDate: form.issueDate,
-                    postDate: form.postDate,
+                    postDate: form.issueDate,
                     amount: parseAmountToCents(form.amount),
                     memo: form.memo,
                     accountId: form.accountId,
-                    vendorId: form.vendorId,
+                    ...(form.vendorId ? { vendorId: form.vendorId } : {}),
                   });
+                  setSubmitted(false);
                   setOpen(false);
                   toast.success("Check issued.");
                 } catch (err) {

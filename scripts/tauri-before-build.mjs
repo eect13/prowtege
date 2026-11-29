@@ -4,10 +4,6 @@
  *
  *   node scripts/tauri-before-build.mjs          # beforeBuildCommand — Vite SPA
  *   node scripts/tauri-before-build.mjs bundle   # beforeBundleCommand — after cargo
- *
- * `npm run build` still exists for the website (Nitro + migrate). Desktop
- * must not run that: it would rename the Windows tab to `db:migrate` and
- * print a fake DATABASE_URL warning after the UI is already packed.
  */
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -15,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
-const STATIC = join(ROOT, ".vercel", "output", "static");
+const STATIC = join(ROOT, "dist");
 const INDEX = join(STATIC, "index.html");
 const phase = process.argv[2] === "bundle" ? "bundle" : "frontend";
 
@@ -34,31 +30,33 @@ ${body}`);
 
 if (phase === "bundle") {
   banner(
-    "Finance Manager — phase 3/3: write installers",
+    "Prowtege — phase 3/3: write installers",
     "  Rust finished. Packing MSI and/or NSIS next.\n  Leave this window open until Explorer opens the bundle folder.\n",
   );
   process.exit(0);
 }
 
 banner(
-  "Finance Manager — phase 1/3: pack the UI",
-  "  Vite desktop bundle (not the website SSR build).\n",
+  "Prowtege — phase 1/3: pack the UI",
+  "  Vite desktop SPA bundle.\n",
 );
 
-// vite.config.ts switches to the SPA/static outDir only when a TAURI_* env is set.
-// pack-android.mjs and plain `node scripts/tauri-before-build.mjs` must set one,
-// or Vite runs the Nitro website build and never writes static/index.html.
 const tauriEnv = {
   ...process.env,
   TAURI_ENV_PLATFORM:
     process.env.TAURI_ENV_PLATFORM || process.env.TAURI_PLATFORM || process.env.TAURI_ENV_FAMILY || "desktop",
 };
 
-const vite = spawnSync(
-  process.execPath,
-  [join(ROOT, "scripts", "with-app-env.mjs"), "vite", "build"],
-  { cwd: ROOT, stdio: "inherit", env: tauriEnv, windowsHide: true },
-);
+const viteBin = join(ROOT, "node_modules", "vite", "bin", "vite.js");
+const vite = existsSync(viteBin)
+  ? spawnSync(process.execPath, [viteBin, "build"], { cwd: ROOT, stdio: "inherit", env: tauriEnv, windowsHide: true })
+  : spawnSync(process.platform === "win32" ? "npx.cmd" : "npx", ["vite", "build"], {
+      cwd: ROOT,
+      stdio: "inherit",
+      env: tauriEnv,
+      shell: process.platform === "win32",
+      windowsHide: true,
+    });
 if ((vite.status ?? 1) !== 0) {
   fail("Vite desktop build failed.");
 }
@@ -70,14 +68,14 @@ const indexScript = spawnSync(process.execPath, [join(ROOT, "scripts", "ensure-t
   windowsHide: true,
 });
 if ((indexScript.status ?? 1) !== 0) {
-  fail("Could not write index.html for Tauri.");
+  fail("Could not verify index.html for Tauri.");
 }
 
 if (!existsSync(INDEX)) {
   fail("index.html missing after the UI pack — Tauri would open a blank window.");
 }
 const html = readFileSync(INDEX, "utf8");
-if (!html.includes("fm-root") || !/assets\/[^"' ]+\.js/.test(html)) {
+if (!html.includes("prowtege-root") || !/assets\/[^"' ]+\.js/.test(html)) {
   fail("index.html does not reference the hashed UI bundle (would be a blank window).");
 }
 if (html.includes("/src/main.tsx")) {

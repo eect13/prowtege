@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { AUDIT_MAX_EVENTS, capAuditEvents, contentFingerprint } from "./audit-cap.ts";
 import type { AuditEvent } from "./types.ts";

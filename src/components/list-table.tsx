@@ -1,4 +1,4 @@
-import { forwardRef, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { type CSSProperties, type ReactNode } from "react";
 import { ACTIONS_COL_MIN, FLEX_COL_MIN } from "@/lib/finance/fit-column";
 import { cn } from "@/lib/utils";
 
@@ -44,16 +44,13 @@ export function listFlexMinStyle(id: string): CSSProperties | undefined {
 }
 
 /** Register-style card. Columns keep stored widths; the card side-scrolls when they overflow. */
-export const ListCard = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(function ListCard(
-  { className, children, ...rest },
-  ref,
-) {
+export function ListCard({ className, children, ref, ...rest }: React.ComponentProps<"div">) {
   return (
     <div ref={ref} className={cn("list-card list-grid list-scroll", className)} {...rest}>
       {children}
     </div>
   );
-});
+}
 
 export function ListEmpty({ children }: { children: ReactNode }) {
   return (

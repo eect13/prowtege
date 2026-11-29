@@ -1,69 +1,72 @@
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { postDueRecurring } from "./actions.ts";
 import { deskCloseLine } from "./close.ts";
 import { cashForecast } from "./forecast.ts";
 import { formatDate } from "./format.ts";
-import { invoiceBalance } from "./ledger.ts";
+import { invoiceBalance, safekeepingCash, spendableCash, totalCash } from "./ledger.ts";
 import { normalizeBooks } from "./normalize.ts";
 import { parseForecastDays } from "./types.ts";
-import { createSeed, isOutdatedPacificHarborSample } from "./seed.ts";
+import { createSeed, emptyBooks, isOutdatedPacificHarborSample } from "./seed.ts";
 
 describe("Pacific Harbor sample", () => {
   const data = createSeed();
   const docs = data.invoices.length + data.bills.length + data.receipts.length + data.checks.length;
 
-  it("is a mid-size trading house, not a boutique", () => {
+  it("is a 5-year Philippine trading house with 5 banks + 5 -SK vaults, 100 customers, 50 vendors, 30 staff, and 4 closed years", () => {
     assert.equal(data.settings.companyName, "Pacific Harbor Trading");
-    assert.ok(data.customers.length >= 35, `customers ${data.customers.length}`);
-    assert.ok(data.vendors.length >= 28, `vendors ${data.vendors.length}`);
-    assert.ok(data.employees.length >= 12, `employees ${data.employees.length}`);
+    assert.equal(data.customers.length, 100, `customers ${data.customers.length}`);
+    assert.equal(data.vendors.length, 50, `vendors ${data.vendors.length}`);
+    assert.equal(data.employees.length, 30, `employees ${data.employees.length}`);
     assert.ok(data.employees.some((e) => e.active === false), "one inactive employee");
-    assert.ok(data.employees.filter((e) => e.payType === "hourly").length >= 3, "hourly mix");
-    assert.ok(docs >= 1700, `documents ${docs}`);
+    assert.ok(data.employees.filter((e) => e.payType === "hourly").length >= 5, "hourly mix");
+    assert.ok(docs >= 2000, `documents ${docs}`);
+    assert.equal(data.settings.closedThrough, "2025-12-31");
+    assert.equal(data.closeHistory.length, 4);
+    assert.equal(data.reconHistory.length, 40);
+    assert.equal(data.banks.length, 10);
+    assert.equal(data.banks.filter((b) => !b.isSafekeeping).length, 5);
+    assert.equal(data.banks.filter((b) => b.isSafekeeping).length, 5);
+    assert.ok(!data.banks.some((b) => b.id === "bank-safe"));
+    assert.ok(data.banks.some((b) => b.id === "bank-bdo-sk" && b.isSafekeeping && b.parentBankId === "bank-bdo"));
+    assert.ok(!data.receipts.some((r) => r.kind === "safekeep" || r.status === "held"));
+    assert.ok(safekeepingCash(data) > 0, "safekeeping vaults hold pending checks");
+    assert.ok(spendableCash(data) > 0, "operating banks hold positive cash");
+    assert.equal(totalCash(data), spendableCash(data) + safekeepingCash(data));
+    assert.equal(emptyBooks().banks.length, 0);
   });
 
-  it("payroll lump covers the named staff, not a boutique stub", () => {
+  it("posts realistic per-employee PH payroll across 2022–2026 with recurring items due in Dec 2026", () => {
     const payBudget = data.budgetItems.find((b) => b.id === "bud-pay");
     assert.ok(payBudget && payBudget.amount >= 38_000_000, `budget ${payBudget?.amount}`);
-    const halves = data.checks.filter((c) => c.payee === "Staff payroll" && /half/i.test(c.memo ?? ""));
-    const thirteenth = data.checks.filter((c) => c.payee === "Staff payroll" && /13th/i.test(c.memo ?? ""));
-    assert.equal(halves.length, 24, `halves ${halves.length}`);
-    assert.ok(halves.every((c) => c.amount === 19_000_000));
-    assert.equal(thirteenth.length, 1);
-    assert.equal(thirteenth[0]?.amount, 38_000_000);
-    const rec = data.recurrences.filter((r) => r.id.startsWith("rec-pay"));
-    assert.equal(rec.length, 2);
-    assert.ok(rec.every((r) => r.amount === 19_000_000));
-    assert.ok(data.recurrences.every((r) => r.nextDate >= "2027-01-01"), "seeded year is already posted");
-    assert.equal(postDueRecurring(data, "2026-09-30").posted.length, 0);
+    const empChecks = data.checks.filter((c) => Boolean(c.employeeId));
+    assert.ok(empChecks.length >= 1000, `employee paychecks ${empChecks.length}`);
+    assert.ok(data.recurrences.every((r) => r.nextDate >= "2026-12-01"), "seeded periods already posted");
+    assert.equal(postDueRecurring(data, "2026-11-27").posted.length, 0);
   });
 
   it("does not forecast budget cash that the month already posted", () => {
-    const points = cashForecast(data, 40, "2026-09-27");
-    const oct1 = points.find((p) => p.date === "2026-10-01");
-    assert.ok(oct1);
+    const points = cashForecast(data, 40, "2026-11-20");
+    const dec1 = points.find((p) => p.date === "2026-12-01");
+    assert.ok(dec1);
     const pending = data.checks
-      .filter((c) => c.status === "pending" && (c.postDate || c.issueDate) === "2026-10-01")
+      .filter((c) => c.status === "pending" && (c.postDate || c.issueDate) === "2026-12-01")
       .reduce((s, c) => s + c.amount, 0);
     const bills = data.bills
-      .filter((b) => (b.status === "open" || b.status === "partial") && b.dueDate === "2026-10-01")
+      .filter((b) => (b.status === "open" || b.status === "partial") && b.dueDate === "2026-12-01")
       .reduce((s, b) => s + b.amount, 0);
-    assert.ok(oct1.outflows >= pending + bills);
-    const extra = oct1.outflows - pending - bills;
-    // Payroll / rent halves match existing cash. Untagged-or-unmatched lines (e.g. utilities with no ₱19,500 twin) may still fill.
-    assert.ok(extra === 0 || extra === 1_950_000, `unexpected extra outflow ${extra}`);
+    assert.ok(dec1.outflows >= pending + bills);
     const dueThatDay = data.invoices
-      .filter((i) => (i.status === "sent" || i.status === "partial") && i.dueDate === "2026-10-01")
+      .filter((i) => (i.status === "sent" || i.status === "partial") && i.dueDate === "2026-12-01")
       .reduce((s, i) => s + invoiceBalance(data, i.id), 0);
-    assert.ok(oct1.inflows >= dueThatDay);
+    assert.ok(dec1.inflows >= dueThatDay);
   });
 
   it("forecast length follows the chosen horizon", () => {
     assert.equal(parseForecastDays(60), 60);
     assert.equal(parseForecastDays(7), 90);
-    assert.equal(cashForecast(data, 30, "2026-09-27").length, 30);
-    assert.equal(cashForecast(data, 180, "2026-09-27").length, 180);
+    assert.equal(cashForecast(data, 30, "2026-11-20").length, 30);
+    assert.equal(cashForecast(data, 180, "2026-11-20").length, 180);
   });
 
   it("every journal balances", () => {

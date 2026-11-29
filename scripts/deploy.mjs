@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Build Finance Manager installers.
+ * Build Prowtege Windows installers.
  *
  *   1. Check Node 22 + put Rust on PATH
  *   2. desktop-setup --build  (deps + tauri release)
@@ -8,8 +8,8 @@
  *        phase 2  cargo --release  (minutes)
  *        phase 3  MSI / NSIS
  *   3. Collect MSI / NSIS from bundle/
- *   4. Copy them to %USERPROFILE%\Desktop\Vibe Installers and open it
- *      (an older same-name file is renamed -prev-YYYYMMDD-HHMM, never overwritten)
+ *   4. Organize them under Prowtege/builds/windows/ and open it
+ *      (an older differing file is moved to builds/windows/archive/, never overwritten)
  *
  *   node scripts/deploy.mjs
  *   node scripts/deploy.mjs --no-open
@@ -19,7 +19,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir, platform } from "node:os";
 import { delimiter, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { copyToVibeInstallers, vibeInstallersDir } from "./vibe-installers.mjs";
+import { buildsDir, publishBuildFile } from "./build-output.mjs";
 
 const ROOT = join(fileURLToPath(new URL("..", import.meta.url)));
 const WIN = platform() === "win32";
@@ -72,25 +72,25 @@ function walk(dir, acc = []) {
 function isInstaller(path) {
   const ext = extname(path).toLowerCase();
   if (INSTALLER_EXT.has(ext)) return true;
-  if (ext === ".exe" && /nsis|setup|finance-manager/i.test(path)) return true;
+  if (ext === ".exe" && /nsis|setup|prowtege/i.test(path)) return true;
   const base = path.split(/[/\\]/).pop() ?? "";
-  return ext === "" && base === "finance-manager";
+  return ext === "" && base === "prowtege";
 }
 
-console.log("Finance Manager deploy — 4 steps. First time is slow; leave this window open.\n");
+console.log("Prowtege deploy — 4 steps. First time is slow; leave this window open.\n");
 console.log("  Inside step 2 there are three phases:");
 console.log("    1) Vite packs the UI     ← ends with “Phase 1 done”");
 console.log("    2) cargo compiles Rust   ← several minutes, looks like a new process");
-console.log("    3) MSI / NSIS installers ← copied to Desktop\\Vibe Installers, which opens\n");
+console.log("    3) MSI / NSIS installers ← organized into builds\\windows\\\n");
 
 if (!existsSync(join(ROOT, "package.json")) || !existsSync(join(ROOT, "scripts", "desktop-setup.mjs"))) {
   fail(
-    "This is not the Finance Manager folder.",
-    "Unzip the GitHub download so deploy.bat sits next to package.json, then double-click it.",
+    "This is not the Prowtege folder.",
+    "Unzip the repository so deploy.bat sits next to package.json, then double-click it.",
   );
 }
-if (!existsSync(join(ROOT, "desktop.html"))) {
-  fail("desktop.html is missing — the GitHub zip looks incomplete.");
+if (!existsSync(join(ROOT, "index.html"))) {
+  fail("index.html is missing — the repository looks incomplete.");
 }
 
 log("1/4", "Tools");
@@ -117,7 +117,7 @@ log("3/4", "Find installers");
 const bundleDir = join(ROOT, "src-tauri", "target", "release", "bundle");
 const releaseDir = join(ROOT, "src-tauri", "target", "release");
 const found = walk(bundleDir)
-  .concat(walk(releaseDir).filter((p) => /[/\\]finance-manager(\.exe)?$/i.test(p)))
+  .concat(walk(releaseDir).filter((p) => /[/\\]prowtege(\.exe)?$/i.test(p)))
   .filter((p, i, all) => all.indexOf(p) === i);
 const show = found.filter(isInstaller);
 
@@ -130,14 +130,14 @@ if (show.length) {
   fail("No bundle folder. The release compile did not finish.");
 }
 
-log("4/4", "Copy to Desktop\\Vibe Installers + open");
-const outDir = vibeInstallersDir();
+log("4/4", "Organize into builds\\windows");
+const outDir = buildsDir("windows");
 const copied = [];
 for (const src of show.filter((p) => p.startsWith(bundleDir))) {
   try {
-    const { dest, kept, same } = copyToVibeInstallers(src, outDir);
-    if (kept) console.log(`  kept older file as ${kept}`);
-    console.log(same ? `  already there (same SHA-256): ${dest}` : `  ${dest}`);
+    const { dest, archived, same } = publishBuildFile(src, outDir);
+    if (archived) console.log(`  archived older file → ${archived}`);
+    console.log(same ? `  already up to date (same SHA-256): ${dest}` : `  ${dest}`);
     copied.push(dest);
   } catch (err) {
     console.error(`  copy failed: ${src} → ${outDir}`, err?.message ?? err);
@@ -152,6 +152,6 @@ if (!noOpen && openDir) {
 }
 
 console.log(`
-Done. Install the MSI or NSIS setup from Desktop\\Vibe Installers\\ — not target\\debug\\finance-manager.exe.
-Other PCs do not need Node or Rust. Install the NSIS setup (or MSI) and open Finance Manager.
+Done. Install the MSI or NSIS setup from builds\\windows\\ — not target\\debug\\prowtege.exe.
+Other PCs do not need Node or Rust. Install the NSIS setup (or MSI) and open Prowtege.
 `);

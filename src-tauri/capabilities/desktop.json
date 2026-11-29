@@ -1,0 +1,12 @@
+{
+  "identifier": "desktop",
+  "description": "Desktop-only file dialog and filesystem capabilities",
+  "platforms": ["linux", "macOS", "windows"],
+  "windows": ["main"],
+  "permissions": [
+    "dialog:default",
+    "fs:allow-write-text-file",
+    "fs:allow-read-text-file",
+    "fs:allow-exists"
+  ]
+}

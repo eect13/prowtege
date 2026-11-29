@@ -35,12 +35,11 @@ function withRunningBalance(rows: Ranked[]): PartyTxn[] {
   let running = 0;
   const stamped = chrono.map((row) => {
     running += row.signed;
-    const { signed: _signed, rank: _rank, ...rest } = row;
-    return { ...rest, balance: running };
+    return { ...row, balance: running };
   });
-  return [...stamped].sort(
-    (a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number) || b.id.localeCompare(a.id),
-  );
+  return [...stamped]
+    .sort((a, b) => b.date.localeCompare(a.date) || b.rank - a.rank || b.number.localeCompare(a.number) || b.id.localeCompare(a.id))
+    .map(({ signed: _signed, rank: _rank, ...rest }) => rest);
 }
 
 export function customerHistory(data: FinanceData, customerId: string): PartyTxn[] {
@@ -113,10 +112,27 @@ export function vendorHistory(data: FinanceData, vendorId: string): PartyTxn[] {
       billStatus: bill.status,
       overdue: open > 0 && bill.dueDate < today && bill.status !== "void" && bill.status !== "paid",
     });
+    if (!voided) {
+      for (const pay of bill.payments) {
+        rows.push({
+          id: bill.id,
+          openKind: "bill",
+          date: pay.date,
+          type: "Bill Payment",
+          number: bill.number,
+          memo: bill.memo,
+          amount: pay.amount,
+          open: 0,
+          balance: 0,
+          signed: -pay.amount,
+          rank: 1,
+          billStatus: bill.status,
+        });
+      }
+    }
   }
   for (const check of data.checks) {
     if (check.vendorId !== vendorId) continue;
-    const dead = check.status === "voided" || check.status === "bounced";
     rows.push({
       id: check.id,
       openKind: "check",
@@ -127,8 +143,8 @@ export function vendorHistory(data: FinanceData, vendorId: string): PartyTxn[] {
       amount: check.amount,
       open: 0,
       balance: 0,
-      signed: dead ? 0 : -check.amount,
-      rank: 1,
+      signed: 0,
+      rank: 2,
       checkStatus: check.status,
     });
   }

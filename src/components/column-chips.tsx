@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { REGISTER_COLS, type RegisterCols } from "@/lib/finance/types";
+import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
 import { cn } from "@/lib/utils";
 
 export type ColChip = { id: string; label: string };
@@ -9,7 +10,7 @@ function loadVisible(key: string, ids: readonly string[]): Record<string, boolea
   for (const id of ids) next[id] = true;
   if (typeof window === "undefined") return next;
   try {
-    const raw = localStorage.getItem(key);
+    const raw = readStoragePref(key);
     if (!raw) return next;
     const saved = JSON.parse(raw) as Record<string, unknown>;
     for (const id of ids) {
@@ -36,11 +37,7 @@ export function useColVisible(storageKey: string, ids: readonly string[]) {
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(on));
-      } catch {
-        /* quota */
-      }
+      writeStoragePref(storageKey, JSON.stringify(on));
     }, 160);
     return () => window.clearTimeout(timer);
   }, [storageKey, on]);

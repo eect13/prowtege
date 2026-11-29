@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { AlignCenter, AlignLeft, AlignRight, ArrowDown, ArrowUp, Check } from "lucide-react";
+import { Tip } from "@/components/ui/tooltip";
 import type { SortDir } from "@/lib/finance/sort";
 import { cn } from "@/lib/utils";
 import type { ColAlign } from "@/components/use-col-aligns";
@@ -34,50 +35,46 @@ export function ColResize({
     typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   const tapRef = useRef<{ x: number; y: number; id: number } | null>(null);
   return (
-    <span
-      role="separator"
-      aria-orientation="vertical"
-      aria-label={coarse ? "Auto-fit column" : "Resize column"}
-      title={
-        coarse
-          ? "Tap to auto-fit (drag resize is for mouse)"
-          : "Drag to resize · double-click to auto-fit"
-      }
-      className="col-resize-handle no-print"
-      onDoubleClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        onFit?.();
-      }}
-      onPointerDown={(e) => {
-        if (e.detail > 1) return;
-        if (e.pointerType === "touch" || e.pointerType === "pen") {
-          tapRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    <Tip label={coarse ? "Tap to auto-fit column" : "Drag to resize · double-click to auto-fit"}>
+      <span
+        role="separator"
+        aria-orientation="vertical"
+        aria-label={coarse ? "Auto-fit column" : "Resize column"}
+        className="col-resize-handle no-print"
+        onDoubleClick={(e) => {
+          e.preventDefault();
           e.stopPropagation();
-          return;
-        }
-        e.preventDefault();
-        e.stopPropagation();
-        const startX = e.clientX;
-        const startW = width;
-        const node = e.currentTarget;
-        try {
-          node.setPointerCapture(e.pointerId);
-        } catch {
-          /* ignore */
-        }
-        node.dataset.dragging = "true";
-        let latest = startW;
-        let frame = 0;
-        function flush() {
-          frame = 0;
-          onWidth(latest);
-        }
-        function move(ev: PointerEvent) {
-          latest = startW + (ev.clientX - startX);
-          if (frame) return;
-          frame = requestAnimationFrame(flush);
-        }
+          onFit?.();
+        }}
+        onPointerDown={(e) => {
+          if (e.detail > 1) return;
+          if (e.pointerType === "touch" || e.pointerType === "pen") {
+            tapRef.current = { x: e.clientX, y: e.clientY, id: e.pointerId };
+            e.stopPropagation();
+            return;
+          }
+          e.preventDefault();
+          e.stopPropagation();
+          const startX = e.clientX;
+          const startW = width;
+          const node = e.currentTarget;
+          try {
+            node.setPointerCapture(e.pointerId);
+          } catch {
+            /* ignore */
+          }
+          node.dataset.dragging = "true";
+          let latest = startW;
+          let frame = 0;
+          function flush() {
+            frame = 0;
+            onWidth(latest);
+          }
+          function move(ev: PointerEvent) {
+            latest = startW + (ev.clientX - startX);
+            if (frame) return;
+            frame = requestAnimationFrame(flush);
+          }
         function up() {
           node.dataset.dragging = "";
           if (frame) cancelAnimationFrame(frame);
@@ -103,6 +100,7 @@ export function ColResize({
         tapRef.current = null;
       }}
     />
+    </Tip>
   );
 }
 
@@ -290,16 +288,13 @@ export function SortHeader({
           <DropdownMenuContent align="end" className="min-w-44">
             <DropdownMenuLabel>{label}</DropdownMenuLabel>
             {onFit ? (
-              <>
-                <DropdownMenuItem
-                  onClick={() => {
-                    onFit();
-                  }}
-                >
-                  Auto-fit
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-              </>
+              <DropdownMenuItem
+                onClick={() => {
+                  onFit();
+                }}
+              >
+                Auto-fit
+              </DropdownMenuItem>
             ) : null}
             {onAlign ? (
               <>

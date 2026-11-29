@@ -13,6 +13,7 @@ import { vendorRows } from "@/lib/finance/export";
 import { formatMoney } from "@/lib/finance/format";
 import { vendorOpenBalance } from "@/lib/finance/ledger";
 import { useFinanceData } from "@/lib/finance/store";
+import { useReportViewCount } from "@/components/status-bar";
 
 export const Route = createFileRoute("/vendors")({ component: VendorsPage });
 
@@ -20,8 +21,9 @@ const DIR_VIS = ["name", "contact", "email", "phone", "balance"] as const;
 
 function VendorsPage() {
   const data = useFinanceData();
-  const vis = useColVisible("finance-manager-vendor-dir-vis", DIR_VIS);
+  const vis = useColVisible("prowtege-vendor-dir-vis", DIR_VIS);
   const totalOpen = data.vendors.reduce((sum, v) => sum + vendorOpenBalance(data, v.id), 0);
+  useReportViewCount("vendors", data.vendors.length);
 
   return (
     <AppShell

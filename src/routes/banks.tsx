@@ -1,10 +1,11 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { DateInput } from "@/components/date-input";
-import { ArrowLeftRight, Plus, Printer } from "lucide-react";
+import { ArrowLeftRight, Copy, ExternalLink, Plus, Printer, Trash2 } from "lucide-react";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { AppShell } from "@/components/app-shell";
+import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { Field } from "@/components/field";
 import { BankCombo } from "@/components/bank-combo";
@@ -12,11 +13,14 @@ import { AccountCombo } from "@/components/account-combo";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue } from "@/components/list-filters";
+import { useReportViewCount } from "@/components/status-bar";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
 import { ListPrint } from "@/components/list-print";
 import { Money } from "@/components/money";
 import { requestPrint } from "@/components/print-preview";
-import { RowDeleteButton } from "@/components/row-actions";
+import { CardMoreButton } from "@/components/card-actions";
+import { RowActions } from "@/components/row-actions";
+import { StatCard, StatStrip } from "@/components/stat-strip";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -40,7 +44,8 @@ import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 import { bankRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
-import { bookByBankId, pendingByBankId } from "@/lib/finance/ledger";
+import { bookByBankId, pendingByBankId, safekeepingCash, spendableCash } from "@/lib/finance/ledger";
+import { openPostDialog } from "@/components/register-post";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
@@ -77,8 +82,12 @@ const BANK_VIS_IDS = BANK_CHIPS.map((c) => c.id);
 
 function BanksPage() {
   const data = useFinanceData();
+  const navigate = useNavigate();
+  const { openMenu } = useContextMenu();
   const { settings, banks } = data;
   const addBank = useFinanceStore((s) => s.addBank);
+  const addSafekeepingForBank = useFinanceStore((s) => s.addSafekeepingForBank);
+  const updateBank = useFinanceStore((s) => s.updateBank);
   const addDeposit = useFinanceStore((s) => s.addDeposit);
   const addExpense = useFinanceStore((s) => s.addExpense);
   const transferBanks = useFinanceStore((s) => s.transferBanks);
@@ -89,7 +98,14 @@ function BanksPage() {
   const [view, setView] = useListView("banks");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "closed">("all");
-  const [bankForm, setBankForm] = useState({ name: "", nickname: "", accountNumber: "", opening: "" });
+  const [bankForm, setBankForm] = useState({
+    name: "",
+    nickname: "",
+    accountNumber: "",
+    opening: "",
+    isSafekeeping: false,
+    parentBankId: "",
+  });
   const [moneyForm, setMoneyForm] = useState({
     bankId: "",
     kind: "deposit" as "deposit" | "expense",
@@ -108,6 +124,15 @@ function BanksPage() {
 
   const books = useMemo(() => bookByBankId(data), [data]);
   const pendingMap = useMemo(() => pendingByBankId(data), [data]);
+  const spendableTotal = useMemo(() => spendableCash(data), [data]);
+  const safekeepingTotal = useMemo(() => safekeepingCash(data), [data]);
+  const skByParent = useMemo(() => {
+    const map = new Map<string, Bank>();
+    for (const b of banks) {
+      if (!b.archived && b.isSafekeeping && b.parentBankId) map.set(b.parentBankId, b);
+    }
+    return map;
+  }, [banks]);
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return banks.filter((b) => {
@@ -130,9 +155,10 @@ function BanksPage() {
   );
   const sort = useEntrySort(visible, "nickname", getters, "asc");
   const sorted = sort.sorted;
-  const cols = useColWidths("finance-manager-banks-cols", BANK_COLS);
-  const vis = useColVisible("finance-manager-banks-vis", BANK_VIS_IDS);
-  const colAligns = useColAligns("finance-manager-banks-col-aligns", Object.keys(BANK_COLS) as Array<keyof typeof BANK_COLS>);
+  useReportViewCount("banks", sorted.length);
+  const cols = useColWidths("prowtege-banks-cols", BANK_COLS);
+  const vis = useColVisible("prowtege-banks-vis", BANK_VIS_IDS);
+  const colAligns = useColAligns("prowtege-banks-col-aligns", Object.keys(BANK_COLS) as Array<keyof typeof BANK_COLS>);
   const pointer = useTableKeyboardFocus({
     ids: sorted.map((b) => b.id),
     onOpen: (id) => openTxn("bank", id),
@@ -143,6 +169,88 @@ function BanksPage() {
     const table = gridRef.current?.querySelector("table");
     if (!table) return;
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
+  }
+  function bankContextMenu(e: React.MouseEvent, bank: Bank) {
+    const book = books[bank.id] ?? 0;
+    const parent = bank.parentBankId ? banks.find((b) => b.id === bank.parentBankId && !b.archived) : undefined;
+    const hasSkChild = Boolean(skByParent.get(bank.id));
+    const items: ContextMenuEntry[] = [
+      { label: "Edit bank details", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bank", bank.id) },
+      { label: "View bank register", onSelect: () => void navigate({ to: "/register", search: { bank: bank.id } }) },
+      { label: "Reconcile", onSelect: () => void navigate({ to: "/reconcile", search: { bank: bank.id } }) },
+      ...(bank.isSafekeeping && parent
+        ? [
+            {
+              label: `Deposit to ${parent.nickname}…`,
+              icon: <ArrowLeftRight className="size-3.5" />,
+              onSelect: () => {
+                setTransferForm({
+                  fromId: bank.id,
+                  toId: parent.id,
+                  amount: book > 0 ? String(book / 100) : "",
+                  date: todayIso(),
+                  memo: `Deposit ${bank.nickname} → ${parent.nickname}`,
+                });
+                setDialog("transfer");
+              },
+            },
+          ]
+        : !bank.archived && !bank.isSafekeeping && !hasSkChild
+          ? [
+              {
+                label: `+ Add ${bank.nickname}-SK safekeeping`,
+                icon: <Plus className="size-3.5" />,
+                onSelect: () => {
+                  try {
+                    addSafekeepingForBank(bank.id);
+                    toast.success(`Added ${bank.nickname}-SK.`);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not add safekeeping.");
+                  }
+                },
+              },
+            ]
+          : []),
+      "separator",
+      {
+        label: "Record deposit…",
+        onSelect: () => {
+          setMoneyForm({ bankId: bank.id, kind: "deposit", amount: "", date: todayIso(), memo: "", accountId: "" });
+          setDialog("money");
+        },
+      },
+      {
+        label: "Record expense…",
+        onSelect: () => {
+          setMoneyForm({ bankId: bank.id, kind: "expense", amount: "", date: todayIso(), memo: "", accountId: "" });
+          setDialog("money");
+        },
+      },
+      {
+        label: "Transfer from this bank…",
+        onSelect: () => {
+          setTransferForm({ fromId: bank.id, toId: "", amount: "", date: todayIso(), memo: "" });
+          setDialog("transfer");
+        },
+      },
+      {
+        label: bank.archived ? "Reopen bank" : "Archive (close) bank",
+        onSelect: () => {
+          try {
+            updateBank(bank.id, { archived: !bank.archived });
+            toast.success(bank.archived ? "Bank reopened." : "Bank archived.");
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not update bank.");
+          }
+        },
+      },
+      "separator",
+      ...copyMoneyEntries(book, settings.currency, "book balance"),
+      { label: "Copy account #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bank.accountNumber, "account number") },
+      "separator" as const,
+      { label: "Delete bank", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeletingId(bank.id) },
+    ];
+    openMenu(e, items);
   }
   function fitAll() {
     (Object.keys(BANK_COLS) as Array<keyof typeof BANK_COLS>).forEach((id) => {
@@ -188,6 +296,18 @@ function BanksPage() {
         </>
       }
     >
+      <StatStrip columns={2}>
+        <StatCard
+          label="Spendable cash"
+          value={<Money amount={spendableTotal} currency={settings.currency} />}
+          hint="Active operating, reserve & payroll accounts"
+        />
+        <StatCard
+          label="In safekeeping (-SK)"
+          value={<Money amount={safekeepingTotal} currency={settings.currency} />}
+          hint="Held checks / funds separated until deposited"
+        />
+      </StatStrip>
       <ListToolbar
         query={query}
         onQuery={setQuery}
@@ -226,25 +346,45 @@ function BanksPage() {
             const book = books[bank.id] ?? 0;
             const pending = pendingMap[bank.id] ?? 0;
             return (
-              <button
-                type="button"
-                className="item-card"
+              <div
+                className="item-card cursor-pointer text-left"
                 {...openProps("bank", bank.id, { click: true })}
+                onContextMenu={(e) => bankContextMenu(e, bank)}
               >
-                <span className="flex items-start justify-between gap-2">
-                  <span className="item-card-title block min-w-0 break-words font-medium">{bank.name}</span>
-                  <span className="item-card-chip shrink-0 rounded-full bg-muted font-medium text-muted-foreground">
-                    {bank.archived ? "Closed" : "Active"}
+                <div className="flex items-start justify-between gap-2">
+                  <span className="item-card-title block min-w-0 flex-1 break-words font-medium">{bank.name}</span>
+                  <span className="flex shrink-0 items-center gap-1">
+                    {bank.isSafekeeping ? (
+                      <span className="item-card-chip rounded-full bg-primary/12 font-semibold text-primary">SK</span>
+                    ) : null}
+                    <span className="item-card-chip rounded-full bg-muted font-medium text-muted-foreground">
+                      {bank.archived ? "Closed" : "Active"}
+                    </span>
+                    <CardMoreButton onMenu={(e) => bankContextMenu(e, bank)} label={`Actions for ${bank.nickname}`} />
                   </span>
-                </span>
+                </div>
                 <span className="item-card-meta block break-words text-muted-foreground">
                   {bank.nickname} · {bank.accountNumber}
+                  {bank.isSafekeeping && bank.parentBankId
+                    ? ` · Deposits → ${banks.find((p) => p.id === bank.parentBankId)?.nickname ?? "parent"}`
+                    : ""}
                 </span>
-                <Money amount={book} currency={settings.currency} className="item-card-amount mt-1 font-medium tabular-nums" />
-                <span className="item-card-meta text-muted-foreground">
-                  Pending <Money amount={pending} currency={settings.currency} />
-                </span>
-              </button>
+                <div className="item-card-footer mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/50 pt-2">
+                  <div>
+                    <Money amount={book} currency={settings.currency} className="item-card-amount font-semibold tabular-nums" />
+                    <span className="item-card-meta ml-2 text-muted-foreground">
+                      Pending <Money amount={pending} currency={settings.currency} className="font-medium text-foreground tabular-nums" />
+                    </span>
+                  </div>
+                  <div onClick={stopOpen} onPointerDown={stopOpen}>
+                    <Button asChild variant="outline" size="row">
+                      <Link to="/register" search={{ bank: bank.id }}>
+                        Register
+                      </Link>
+                    </Button>
+                  </div>
+                </div>
+              </div>
             );
           }}
       </CardGrid>
@@ -291,16 +431,76 @@ function BanksPage() {
                         aria-current={pointer.activeId === bank.id ? "true" : undefined}
                         {...openProps("bank", bank.id)}
                         onClick={() => pointer.setActiveId(bank.id)}
+                        onContextMenu={(e) => {
+                          pointer.setActiveId(bank.id);
+                          bankContextMenu(e, bank);
+                        }}
                         style={bank.archived ? { opacity: 0.55 } : undefined}
                       >
-                        <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.nickname ?? "center"))} data-col="nickname" data-align={colAligns.aligns.nickname ?? "center"}>{bank.nickname}</td>
+                        <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.nickname ?? "center"))} data-col="nickname" data-align={colAligns.aligns.nickname ?? "center"}>
+                          <span className="inline-flex items-center gap-1.5">
+                            <span>{bank.nickname}</span>
+                            {bank.isSafekeeping ? (
+                              <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">SK</span>
+                            ) : null}
+                          </span>
+                        </td>
                         <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{bank.name}</td>
                         <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{bank.accountNumber}</td>
                         <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>{bank.archived ? "Closed" : "Active"}</td>
                         <td className={cn("px-4 py-3", alignClass(colAligns.aligns.book ?? "center"))} data-col="book" data-align={colAligns.aligns.book ?? "center"}><Money amount={book} currency={settings.currency} /></td>
                         <td className={cn("px-4 py-3", alignClass(colAligns.aligns.pending ?? "center"))} data-col="pending" data-align={colAligns.aligns.pending ?? "center"}><Money amount={pending} currency={settings.currency} /></td>
                         <td className="col-actions" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
-                          <RowDeleteButton onDelete={() => setDeletingId(bank.id)} />
+                          <RowActions
+                            primary={
+                              <Button asChild variant="outline" size="row">
+                                <Link to="/register" search={{ bank: bank.id }}>
+                                  Register
+                                </Link>
+                              </Button>
+                            }
+                            items={[
+                              ...(!bank.archived && !bank.isSafekeeping && !skByParent.has(bank.id)
+                                ? [
+                                    {
+                                      label: "+ Add -SK",
+                                      onSelect: () => {
+                                        try {
+                                          addSafekeepingForBank(bank.id);
+                                          toast.success(`Added ${bank.nickname}-SK safekeeping.`);
+                                        } catch (err) {
+                                          toast.error(err instanceof Error ? err.message : "Could not create -SK.");
+                                        }
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              ...(bank.isSafekeeping && bank.parentBankId
+                                ? [
+                                    {
+                                      label: "Deposit",
+                                      onSelect: () => {
+                                        const parent = banks.find((b) => b.id === bank.parentBankId);
+                                        if (!parent) return;
+                                        openPostDialog({
+                                          tab: "transfer",
+                                          bankId: bank.id,
+                                          toBankId: parent.id,
+                                          amountCents: book > 0 ? book : undefined,
+                                          memo: `Deposit ${bank.nickname} → ${parent.nickname}`,
+                                        });
+                                        void navigate({ to: "/register" });
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              {
+                                label: "Delete",
+                                danger: true,
+                                onSelect: () => setDeletingId(bank.id),
+                              },
+                            ]}
+                          />
                         </td>
                       </tr>
                     );
@@ -345,20 +545,66 @@ function BanksPage() {
             <Field label={`Opening balance (${settings.currency})`}>
               <Input value={bankForm.opening} onChange={(e) => setBankForm({ ...bankForm, opening: e.target.value })} inputMode="decimal" placeholder="0.00" />
             </Field>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+              <div>
+                <p className="font-medium">Safekeeping (-SK) holding account</p>
+                <p className="text-xs text-muted-foreground">Separate from spendable cash until transferred.</p>
+              </div>
+              <input
+                type="checkbox"
+                checked={bankForm.isSafekeeping}
+                onChange={(e) =>
+                  setBankForm({
+                    ...bankForm,
+                    isSafekeeping: e.target.checked,
+                    parentBankId: e.target.checked ? bankForm.parentBankId : "",
+                  })
+                }
+                className="size-4 accent-primary"
+              />
+            </label>
+            {bankForm.isSafekeeping ? (
+              <Field label="Linked parent bank (deposit target)">
+                <Select
+                  value={bankForm.parentBankId || "__none__"}
+                  onValueChange={(v) => setBankForm({ ...bankForm, parentBankId: v === "__none__" ? "" : v })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="__none__">None</SelectItem>
+                    {banks
+                      .filter((b) => !b.archived && !b.isSafekeeping)
+                      .map((b) => (
+                        <SelectItem key={b.id} value={b.id}>
+                          {b.nickname}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </Field>
+            ) : null}
           </div>
           <DialogFooter>
             <Button
               onClick={() => {
                 if (!bankForm.name.trim()) return toast.error("Name the bank.");
-                addBank({
-                  name: bankForm.name.trim(),
-                  nickname: bankForm.nickname.trim() || bankForm.name.trim(),
-                  accountNumber: bankForm.accountNumber.trim() || "—",
-                  openingBalance: parseAmountToCents(bankForm.opening),
-                });
-                setBankForm({ name: "", nickname: "", accountNumber: "", opening: "" });
-                setDialog(null);
-                toast.success("Bank added.");
+                try {
+                  addBank({
+                    name: bankForm.name.trim(),
+                    nickname: bankForm.nickname.trim() || bankForm.name.trim(),
+                    accountNumber: bankForm.accountNumber.trim() || (bankForm.isSafekeeping ? "Safekeeping" : "—"),
+                    openingBalance: parseAmountToCents(bankForm.opening),
+                    isSafekeeping: bankForm.isSafekeeping,
+                    parentBankId: bankForm.isSafekeeping && bankForm.parentBankId ? bankForm.parentBankId : undefined,
+                  });
+                  setBankForm({ name: "", nickname: "", accountNumber: "", opening: "", isSafekeeping: false, parentBankId: "" });
+                  setDialog(null);
+                  toast.success("Bank added.");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not add bank.");
+                }
               }}
             >
               Save bank
@@ -382,7 +628,10 @@ function BanksPage() {
               />
             </Field>
             <Field label="Type">
-              <Select value={moneyForm.kind} onValueChange={(v) => setMoneyForm({ ...moneyForm, kind: v as "deposit" | "expense" })}>
+              <Select
+                value={moneyForm.kind}
+                onValueChange={(v) => setMoneyForm({ ...moneyForm, kind: v as "deposit" | "expense", accountId: "" })}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>

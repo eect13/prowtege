@@ -33,14 +33,14 @@ export function PhoneFiltersSheet({
       <Button
         type="button"
         variant="outline"
-        className="h-11 min-h-11 justify-start phone-press"
+        className="h-11 min-h-11 justify-center phone-press"
         aria-label={title}
         onClick={() => setOpen(true)}
       >
         <Filter />
-        {title}
+        <span>{title}</span>
         {activeCount > 0 ? (
-          <span className="ml-auto inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[0.65rem] font-medium text-primary-foreground">
+          <span className="ml-1 inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[0.65rem] font-medium text-primary-foreground">
             {activeCount}
           </span>
         ) : null}

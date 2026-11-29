@@ -5,15 +5,18 @@ import { PartyCombo } from "@/components/party-combo";
 import { DocCards } from "@/components/doc-cards";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { useListView } from "@/components/view-toggle";
-import { Plus, Printer } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Copy, ExternalLink, Plus, Printer, Trash2 } from "lucide-react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { EntryLines, type DraftLine } from "@/components/entry-lines";
 import { CsvButton } from "@/components/export-menu";
 import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue, useListPeriod } from "@/components/list-filters";
+import { useReportViewCount } from "@/components/status-bar";
+import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
 import { RowActions } from "@/components/row-actions";
 import { Field } from "@/components/field";
@@ -85,6 +88,7 @@ const INV_VIS_IDS = INV_CHIPS.map((c) => c.id);
 function InvoicesPage() {
   const data = useFinanceData();
   const navigate = useNavigate();
+  const { openMenu } = useContextMenu();
   const createInvoice = useFinanceStore((s) => s.createInvoice);
   const addCustomer = useFinanceStore((s) => s.addCustomer);
   const voidInvoice = useFinanceStore((s) => s.voidInvoice);
@@ -95,9 +99,11 @@ function InvoicesPage() {
   const [payId, setPayId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<Invoice | null>(null);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
   const [view, setView] = useListView("invoices");
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "paid" | "void">("all");
-  const period = useListPeriod("all");
+  const idx = getFinanceIndex(data);
+  const period = useListPeriod("month");
   const [form, setForm] = useState({
     customerId: "",
     date: todayIso(),
@@ -111,34 +117,93 @@ function InvoicesPage() {
   const getters = useMemo(
     () => ({
       number: (inv: Invoice) => inv.number,
-      customer: (inv: Invoice) => data.customers.find((c) => c.id === inv.customerId)?.name ?? "",
+      customer: (inv: Invoice) => idx.customersById.get(inv.customerId)?.name ?? "",
       date: (inv: Invoice) => inv.date,
       due: (inv: Invoice) => inv.dueDate,
       total: (inv: Invoice) => invoiceTotal(data, inv.id),
       balance: (inv: Invoice) => invoiceBalance(data, inv.id),
       status: (inv: Invoice) => inv.status,
     }),
-    [data],
+    [data, idx],
   );
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return data.invoices.filter((inv) => {
       if (statusFilter === "open" && (inv.status === "paid" || inv.status === "void")) return false;
       if (statusFilter === "paid" && inv.status !== "paid") return false;
       if (statusFilter === "void" && inv.status !== "void") return false;
       if (!period.inRange(inv.date)) return false;
       if (!q) return true;
-      const name = data.customers.find((c) => c.id === inv.customerId)?.name ?? "";
+      const name = idx.customersById.get(inv.customerId)?.name ?? "";
       return [inv.number, name, inv.notes].join(" ").toLowerCase().includes(q);
     });
-  }, [data.invoices, data.customers, query, statusFilter, period.inRange]);
+  }, [data.invoices, idx, deferredQuery, statusFilter, period]);
+  const outsideOpenCount = useMemo(
+    () =>
+      data.invoices.filter(
+        (inv) =>
+          inv.status !== "void" &&
+          inv.status !== "paid" &&
+          !period.inRange(inv.date) &&
+          invoiceBalance(data, inv.id) > 0,
+      ).length,
+    [data, period],
+  );
   const sort = useEntrySort(filtered, "date", getters, "desc");
+  useReportViewCount("invoices", sort.sorted.length);
   const paying = data.invoices.find((i) => i.id === payId);
-  const cols = useColWidths("finance-manager-invoices-cols", INV_COLS);
-  const vis = useColVisible("finance-manager-invoices-vis", INV_VIS_IDS);
+  const cols = useColWidths("prowtege-invoices-cols", INV_COLS);
+  const vis = useColVisible("prowtege-invoices-vis", INV_VIS_IDS);
   const gridRef = useRef<HTMLDivElement>(null);
   const openInvoice = useCallback((id: string) => openTxn("invoice", id), []);
-  const colAligns = useColAligns("finance-manager-invoices-col-aligns", Object.keys(INV_COLS) as Array<keyof typeof INV_COLS>);
+  function openCreateInvoice() {
+    const t = todayIso();
+    setForm({
+      customerId: "",
+      date: t,
+      dueDate: addDaysIso(t, 30),
+      notes: "",
+      taxRate: String(data.settings.defaultTaxRate),
+      lines: [{ description: "", quantity: "1", unitPrice: "" }],
+    });
+    setCreateOpen(true);
+  }
+  function invoiceContextMenu(e: React.MouseEvent, inv: Invoice) {
+    const due = invoiceBalance(data, inv.id);
+    const total = invoiceTotal(data, inv.id);
+    const canCollect = due > 0 && inv.status !== "void";
+    const items: ContextMenuEntry[] = [
+      { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("invoice", inv.id) },
+      ...(canCollect ? [{ label: "Collect payment…", onSelect: () => setPayId(inv.id) }] : []),
+      { label: "Print / PDF", icon: <Printer className="size-3.5" />, onSelect: () => void navigate({ to: "/print/$invoiceId", params: { invoiceId: inv.id } }) },
+      ...(inv.customerId ? [{ label: "Open customer", onSelect: () => openTxn("customer", inv.customerId) }] : []),
+      ...(inv.status !== "void" && inv.status !== "paid"
+        ? [
+            "separator" as const,
+            {
+              label: "Void invoice",
+              destructive: true,
+              onSelect: () => {
+                try {
+                  voidInvoice(inv.id);
+                  toast.success("Invoice voided.");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not void invoice.");
+                }
+              },
+            },
+          ]
+        : []),
+      "separator",
+      ...copyMoneyEntries(total, data.settings.currency, "invoice total"),
+      ...(due > 0 && due !== total ? copyMoneyEntries(due, data.settings.currency, "balance due") : []),
+      { label: "Copy invoice #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(inv.number, "invoice number") },
+      "separator",
+      { label: "Delete invoice", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeleting(inv) },
+    ];
+    openMenu(e, items);
+  }
+  const colAligns = useColAligns("prowtege-invoices-col-aligns", Object.keys(INV_COLS) as Array<keyof typeof INV_COLS>);
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((i) => i.id),
     onOpen: openInvoice,
@@ -170,7 +235,7 @@ function InvoicesPage() {
             <Printer />
             Print
           </Button>
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button onClick={openCreateInvoice}>
             <Plus />
             New invoice
           </Button>
@@ -225,6 +290,21 @@ function InvoicesPage() {
         />
       </ListToolbar>
 
+      {outsideOpenCount > 0 ? (
+        <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200">
+          <span>
+            {outsideOpenCount} open unpaid {outsideOpenCount === 1 ? "invoice sits" : "invoices sit"} outside this date period.
+          </span>
+          <button
+            type="button"
+            className="font-medium underline underline-offset-2 hover:opacity-80"
+            onClick={() => period.applyPreset("all")}
+          >
+            Show all dates
+          </button>
+        </div>
+      ) : null}
+
       {view === "grid" ? (
         <DocCards
           empty={data.invoices.length === 0 ? "No invoices yet." : "No invoices match this search or filter."}
@@ -233,12 +313,15 @@ function InvoicesPage() {
             const overdue = due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
             return {
               id: inv.id,
-              title: `${inv.number} · ${data.customers.find((c) => c.id === inv.customerId)?.name ?? "—"}`,
+              title: `${inv.number} · ${idx.customersById.get(inv.customerId)?.name ?? "—"}`,
               meta: formatDate(inv.date),
               amount: invoiceTotal(data, inv.id),
+              open: due > 0 && due !== invoiceTotal(data, inv.id) ? due : undefined,
               currency: data.settings.currency,
               status: <InvoiceBadge status={inv.status} overdue={overdue} />,
               onOpen: () => openTxn("invoice", inv.id),
+              onContextMenu: (e) => invoiceContextMenu(e, inv),
+              onDelete: () => setDeleting(inv),
             };
           })}
         />
@@ -277,7 +360,7 @@ function InvoicesPage() {
             {listVirt.items.map((v) => {
               const inv = sort.sorted[v.index];
               if (!inv) return null;
-              const customer = data.customers.find((c) => c.id === inv.customerId);
+              const customer = idx.customersById.get(inv.customerId);
               const due = invoiceBalance(data, inv.id);
               const overdue = due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
               const canCollect = due > 0 && inv.status !== "void";
@@ -285,11 +368,11 @@ function InvoicesPage() {
                 <RowActions
                   primary={
                     canCollect ? (
-                      <Button size="sm" variant="outline" onClick={() => setPayId(inv.id)}>
+                      <Button size="row" variant="outline" onClick={() => setPayId(inv.id)}>
                         Collect
                       </Button>
                     ) : (
-                      <Button size="sm" variant="outline" asChild>
+                      <Button size="row" variant="outline" asChild>
                         <Link to="/print/$invoiceId" params={{ invoiceId: inv.id }}>
                           Print
                         </Link>
@@ -320,8 +403,12 @@ function InvoicesPage() {
                           {
                             label: "Void",
                             onSelect: () => {
-                              voidInvoice(inv.id);
-                              toast.success("Invoice voided.");
+                              try {
+                                voidInvoice(inv.id);
+                                toast.success("Invoice voided.");
+                              } catch (err) {
+                                toast.error(err instanceof Error ? err.message : "Could not void invoice.");
+                              }
                             },
                           },
                         ]
@@ -344,6 +431,10 @@ function InvoicesPage() {
                       aria-current={pointer.activeId === inv.id ? "true" : undefined}
                       {...openProps("invoice", inv.id)}
                       onClick={() => pointer.setActiveId(inv.id)}
+                      onContextMenu={(e) => {
+                        pointer.setActiveId(inv.id);
+                        invoiceContextMenu(e, inv);
+                      }}
                     >
                       <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{inv.number}</td>
                       <td className={cn("px-4 py-3", alignClass(colAligns.aligns.customer ?? "center"))} data-col="customer" data-align={colAligns.aligns.customer ?? "center"}>{customer?.name ?? "—"}</td>
@@ -385,7 +476,7 @@ function InvoicesPage() {
         ]}
         rows={sort.sorted.map((inv) => ({
           number: inv.number,
-          customer: data.customers.find((c) => c.id === inv.customerId)?.name ?? "",
+          customer: idx.customersById.get(inv.customerId)?.name ?? "",
           date: formatDate(inv.date),
           due: formatDate(inv.dueDate),
           total: formatMoney(invoiceTotal(data, inv.id), data.settings.currency),

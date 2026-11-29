@@ -6,18 +6,22 @@ import { BankCombo } from "@/components/bank-combo";
 import { DocCards } from "@/components/doc-cards";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { useListView } from "@/components/view-toggle";
-import { Plus, Printer } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { Copy, ExternalLink, Plus, Printer, Trash2 } from "lucide-react";
+import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
+import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { DragHandle } from "@/components/drag-handle";
 import { EntryLines, type DraftLine } from "@/components/entry-lines";
 import { CsvButton } from "@/components/export-menu";
 import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue, useListPeriod } from "@/components/list-filters";
+import { useReportViewCount } from "@/components/status-bar";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
 import { RowActions } from "@/components/row-actions";
+import { StatCard, StatStrip } from "@/components/stat-strip";
 import { Field } from "@/components/field";
 import { ListPrint } from "@/components/list-print";
 import { Money } from "@/components/money";
@@ -33,7 +37,6 @@ import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/
 import { cn } from "@/lib/utils";
 import { useRowDrag } from "@/components/use-row-drag";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -47,6 +50,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { receiptRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
+import { methodNeedsReference, methodRefLabel } from "@/lib/finance/methods";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
 import { formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
@@ -86,6 +90,7 @@ const RCP_VIS_IDS = RCP_CHIPS.map((c) => c.id);
 
 function ReceiptsPage() {
   const data = useFinanceData();
+  const { openMenu } = useContextMenu();
   const createCashSale = useFinanceStore((s) => s.createCashSale);
   const addCustomer = useFinanceStore((s) => s.addCustomer);
   const voidReceipt = useFinanceStore((s) => s.voidReceipt);
@@ -99,12 +104,16 @@ function ReceiptsPage() {
   const [kind, setKind] = useState<"cash-sale" | "payment">("cash-sale");
   const [deleting, setDeleting] = useState<Receipt | null>(null);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const idx = getFinanceIndex(data);
   const [view, setView] = useListView("receipts");
   const [kindFilter, setKindFilter] = useState<"all" | "cash-sale" | "payment" | "void">("all");
-  const period = useListPeriod("all");
+  const period = useListPeriod("month");
   const [form, setForm] = useState({
     date: today,
+    postDate: today,
     bankId: "",
+    accountId: "",
     customerId: "",
     receivedFrom: "",
     invoiceId: "",
@@ -129,7 +138,7 @@ function ReceiptsPage() {
     [],
   );
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = deferredQuery.trim().toLowerCase();
     return data.receipts.filter((r) => {
       if (kindFilter === "void" && r.status !== "void") return false;
       if (kindFilter === "cash-sale" && (r.kind !== "cash-sale" || r.status === "void")) return false;
@@ -138,19 +147,20 @@ function ReceiptsPage() {
       if (!q) return true;
       return [r.number, r.receivedFrom, r.memo, r.checkNumber].join(" ").toLowerCase().includes(q);
     });
-  }, [data.receipts, query, kindFilter, period.inRange]);
+  }, [data.receipts, deferredQuery, kindFilter, period]);
   const sort = useEntrySort(filtered, dragEnabled ? "order" : "date", getters, "desc");
+  useReportViewCount("receipts", sort.sorted.length);
   const dragOn = dragEnabled && sort.key === "order";
   const drag = useRowDrag(
     dragOn,
     sort.sorted.map((r) => r.id),
     reorderReceipts,
   );
-  const cols = useColWidths("finance-manager-receipts-cols", RCP_COLS);
-  const vis = useColVisible("finance-manager-receipts-vis", RCP_VIS_IDS);
+  const cols = useColWidths("prowtege-receipts-cols", RCP_COLS);
+  const vis = useColVisible("prowtege-receipts-vis", RCP_VIS_IDS);
   const gridRef = useRef<HTMLDivElement>(null);
   const openReceipt = useCallback((id: string) => openTxn("receipt", id), []);
-  const colAligns = useColAligns("finance-manager-receipts-col-aligns", Object.keys(RCP_COLS) as Array<keyof typeof RCP_COLS>);
+  const colAligns = useColAligns("prowtege-receipts-col-aligns", Object.keys(RCP_COLS) as Array<keyof typeof RCP_COLS>);
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((r) => r.id),
     onOpen: openReceipt,
@@ -177,9 +187,15 @@ function ReceiptsPage() {
 
   function openCreate(nextKind: "cash-sale" | "payment", method: ReceiptMethod = "cash") {
     setKind(nextKind);
+    const defaultIncome =
+      data.accounts.find((a) => a.code === "4000")?.id ??
+      data.accounts.find((a) => a.type === "income" && !a.bankId)?.id ??
+      "";
     setForm({
       date: today,
-      bankId: data.banks.find((b) => !b.archived)?.id ?? "",
+      postDate: today,
+      bankId: data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ?? data.banks.find((b) => !b.archived)?.id ?? "",
+      accountId: defaultIncome,
       customerId: "",
       receivedFrom: "",
       invoiceId: "",
@@ -193,10 +209,66 @@ function ReceiptsPage() {
     setCreateOpen(true);
   }
 
+  function receiptContextMenu(e: React.MouseEvent, receipt: Receipt) {
+    const items: ContextMenuEntry[] = [
+      { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("receipt", receipt.id) },
+      ...(receipt.customerId
+        ? [{ label: "Open customer", onSelect: () => openTxn("customer", receipt.customerId!) }]
+        : []),
+      ...(receipt.status === "posted" && receipt.recon !== "reconciled"
+        ? [
+            "separator" as const,
+            {
+              label: receipt.recon === "cleared" ? "Mark Pending" : "Mark Cleared",
+              onSelect: () => {
+                try {
+                  const next = receipt.recon === "cleared" ? "pending" : "cleared";
+                  setCashRecon({ kind: receipt.kind === "payment" ? "payment" : "receipt", sourceId: receipt.id, recon: next });
+                  toast.success(next === "cleared" ? "Cleared." : "Pending.");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not update status.");
+                }
+              },
+            },
+          ]
+        : []),
+      ...(receipt.status !== "void" && receipt.recon !== "reconciled"
+        ? [
+            {
+              label: "Void receipt",
+              destructive: true,
+              onSelect: () => {
+                try {
+                  voidReceipt(receipt.id);
+                  toast.success("Receipt voided.");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not void.");
+                }
+              },
+            },
+          ]
+        : []),
+      "separator",
+      ...copyMoneyEntries(receipt.amount, data.settings.currency, "receipt amount"),
+      { label: "Copy receipt #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(receipt.number, "receipt number") },
+      ...(receipt.checkNumber
+        ? [{ label: "Copy check #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(receipt.checkNumber, "check number") }]
+        : []),
+      { label: "Copy received from", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(receipt.receivedFrom, "payer") },
+      ...(receipt.recon !== "reconciled"
+        ? [
+            "separator" as const,
+            { label: "Delete receipt", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeleting(receipt) },
+          ]
+        : []),
+    ];
+    openMenu(e, items);
+  }
+
   return (
     <AppShell
       title="Receipts"
-      description="Cash, customer checks, and money on account. Delete a ticket to take it off the books if you mistyped it."
+      description="Cash sales, customer checks, and money on account. Delete a ticket to take it off the books if you mistyped it."
       wide
       actions={
         <>
@@ -208,14 +280,6 @@ function ReceiptsPage() {
           <Button variant="outline" className="hidden sm:inline-flex" onClick={() => openCreate("payment")} disabled={openInvoices.length === 0}>
             On account
           </Button>
-          <Button
-            variant="outline"
-            className="hidden sm:inline-flex"
-            onClick={() => openCreate("payment", "check")}
-            disabled={openInvoices.length === 0}
-          >
-            Check payment
-          </Button>
           <Button onClick={() => openCreate("cash-sale")}>
             <Plus />
             Cash sale
@@ -223,11 +287,20 @@ function ReceiptsPage() {
         </>
       }
     >
-      <section className="stat-grid stat-grid-3 mb-4">
-        <Stat label="Cash sales today" value={todaySales} currency={data.settings.currency} />
-        <Stat label="Checks today" value={todayChecks} currency={data.settings.currency} />
-        <Stat label="On account today" value={todayOnAccount} currency={data.settings.currency} />
-      </section>
+      <StatStrip columns={3}>
+        <StatCard
+          label="Cash sales today"
+          value={<Money amount={todaySales} currency={data.settings.currency} />}
+        />
+        <StatCard
+          label="Checks deposited today"
+          value={<Money amount={todayChecks} currency={data.settings.currency} />}
+        />
+        <StatCard
+          label="On account today"
+          value={<Money amount={todayOnAccount} currency={data.settings.currency} />}
+        />
+      </StatStrip>
 
       <ListToolbar
         query={query}
@@ -277,7 +350,7 @@ function ReceiptsPage() {
         <DocCards
           empty={data.receipts.length === 0 ? "No receipts yet." : "No receipts match this search or filter."}
           rows={sort.sorted.map((r) => {
-            const bank = data.banks.find((b) => b.id === r.bankId);
+            const bank = idx.banksById.get(r.bankId);
             return {
               id: r.id,
               title: `${r.number} · ${r.receivedFrom}`,
@@ -286,6 +359,9 @@ function ReceiptsPage() {
               currency: data.settings.currency,
               status: <ReceiptBadge status={r.status} kind={r.kind} method={r.method} />,
               onOpen: () => openTxn("receipt", r.id),
+              onContextMenu: (e) => receiptContextMenu(e, r),
+              onDelete: () => setDeleting(r),
+              deleteDisabled: r.recon === "reconciled",
             };
           })}
         />
@@ -316,7 +392,7 @@ function ReceiptsPage() {
             {sort.sorted.length === 0 ? (
               <tr>
                 <td colSpan={dragEnabled ? 8 : 7} className="px-4 py-8 text-center text-muted-foreground">
-                  No receipts yet.
+                  {data.receipts.length === 0 ? "No receipts yet." : "No receipts match this search or filter."}
                 </td>
               </tr>
             ) : (
@@ -325,7 +401,7 @@ function ReceiptsPage() {
               {listVirt.items.map((v) => {
                 const receipt = sort.sorted[v.index];
                 if (!receipt) return null;
-                const bank = data.banks.find((b) => b.id === receipt.bankId);
+                const bank = idx.banksById.get(receipt.bankId);
                 const applyStatus = (next: ReceiptStatusAction) => {
                   try {
                     if (next === "void") {
@@ -345,7 +421,11 @@ function ReceiptsPage() {
                   }
                 };
                 const rowActions = (
-                  <RowActions items={[{ label: "Delete", danger: true, onSelect: () => setDeleting(receipt) }]} />
+                  <RowActions
+                    items={[
+                      { label: "Delete", danger: true, onSelect: () => setDeleting(receipt) },
+                    ]}
+                  />
                 );
                 return (
                   <tr
@@ -358,6 +438,10 @@ function ReceiptsPage() {
                         {...drag.bind(receipt.id)}
                         {...openProps("receipt", receipt.id)}
                         onClick={() => pointer.setActiveId(receipt.id)}
+                        onContextMenu={(e) => {
+                          pointer.setActiveId(receipt.id);
+                          receiptContextMenu(e, receipt);
+                        }}
                       >
                         {dragEnabled ? (
                           <td className="px-4 py-3">
@@ -369,8 +453,7 @@ function ReceiptsPage() {
                         <td className={cn("px-4 py-3", alignClass(colAligns.aligns.from ?? "center"))} data-col="from" data-align={colAligns.aligns.from ?? "center"}>
                           <p>{receipt.receivedFrom}</p>
                           <p className="text-xs text-muted-foreground">
-                            {bank?.nickname}
-                            {receipt.checkNumber ? ` · Chk ${receipt.checkNumber}` : ""}
+                            {`${bank?.nickname ?? ""}${receipt.checkNumber ? ` · Chk ${receipt.checkNumber}` : ""}`}
                           </p>
                         </td>
                         <td className={cn("px-4 py-3", alignClass(colAligns.aligns.kind ?? "center"))} data-col="kind" data-align={colAligns.aligns.kind ?? "center"}>
@@ -504,12 +587,12 @@ function ReceiptsPage() {
                   </SelectContent>
                 </Select>
               </Field>
-              {form.method === "check" ? (
-                <Field label="Check number">
+              {methodNeedsReference(form.method) ? (
+                <Field label={methodRefLabel(form.method)}>
                   <Input
                     value={form.checkNumber}
                     onChange={(e) => setForm({ ...form, checkNumber: e.target.value })}
-                    placeholder="1044"
+                    placeholder={form.method === "check" ? "1044" : "Reference"}
                   />
                 </Field>
               ) : (
@@ -571,16 +654,5 @@ function ReceiptsPage() {
         }}
       />
     </AppShell>
-  );
-}
-
-function Stat({ label, value, currency }: { label: string; value: number; currency: string }) {
-  return (
-    <Card>
-      <CardContent>
-        <p className="eyebrow">{label}</p>
-        <Money amount={value} currency={currency} className="stat-value" />
-      </CardContent>
-    </Card>
   );
 }

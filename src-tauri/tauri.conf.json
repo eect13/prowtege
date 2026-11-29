@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Finance Manager",
-  "version": "3.63.63",
-  "identifier": "app.financemanager.desktop",
+  "productName": "Prowtege",
+  "version": "5.6.0",
+  "identifier": "app.prowtege.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://127.0.0.1:8080",
@@ -12,22 +12,23 @@
     "beforeBundleCommand": {
       "script": "node scripts/tauri-before-build.mjs bundle"
     },
-    "frontendDist": "../.vercel/output/static"
+    "frontendDist": "../dist"
   },
   "app": {
     "windows": [
       {
         "label": "main",
-        "title": "Finance Manager",
+        "title": "Prowtege",
         "width": 1440,
         "height": 900,
         "minWidth": 390,
         "minHeight": 640,
-        "resizable": true
+        "resizable": true,
+        "dragDropEnabled": false
       }
     ],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost https://fonts.googleapis.com https://fonts.gstatic.com; font-src 'self' data: blob: asset: http://asset.localhost https://fonts.gstatic.com; img-src 'self' data: asset:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self' 'unsafe-inline' 'unsafe-eval' ipc: http://ipc.localhost https://asset.localhost"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; font-src 'self' data: asset: http://asset.localhost; img-src 'self' data: asset:; style-src 'self' 'unsafe-inline'; script-src 'self' ipc: http://ipc.localhost"
     }
   },
   "bundle": {
@@ -36,10 +37,10 @@
     "category": "Finance",
     "publisher": "Eric Emerson Tan",
     "copyright": "Copyright © 2026 Eric Emerson Tan",
-    "homepage": "https://github.com/eect13/finance-manager",
+    "homepage": "https://prowtege.local",
     "licenseFile": "../LICENSE",
-    "shortDescription": "Peachtree-style books in a desktop window",
-    "longDescription": "Finance Manager is a desktop ledger: banks, register, receipts, checks, invoices, bills, reconcile, and close. Books stay on this computer.",
+    "shortDescription": "Prowtege — Peachtree-style treasury & ledger in a desktop window",
+    "longDescription": "Prowtege is a desktop ledger: banks, register, receipts, checks, invoices, bills, reconcile, and close. Books stay on this computer.",
     "icon": [
       "icons/icon.ico",
       "icons/32x32.png",
@@ -53,7 +54,7 @@
         "type": "embedBootstrapper",
         "silent": true
       },
-      "allowDowngrades": true,
+      "allowDowngrades": false,
       "nsis": {
         "installMode": "currentUser",
         "installerIcon": "icons/icon.ico",

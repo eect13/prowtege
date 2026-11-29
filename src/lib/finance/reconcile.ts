@@ -1,9 +1,20 @@
-import { differenceInCalendarDays, parseISO } from "date-fns";
 import { cashBook, compareCashLines, type CashLine } from "./register";
 import { todayIso } from "./format";
 import type { FinanceData, ReconNamedLine, ReconStatement } from "./types";
 
-function recsForBank(data: FinanceData, bankId: string): ReconStatement[] {
+const MS_PER_DAY = 86_400_000;
+
+/** Fast calendar-day integer from YYYY-MM-DD (avoids thousands of date-fns parseISO allocations). */
+function isoDayNumber(iso: string): number {
+  if (!iso || iso.length < 10) return Number.NaN;
+  const y = Number(iso.slice(0, 4));
+  const m = Number(iso.slice(5, 7));
+  const d = Number(iso.slice(8, 10));
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return Number.NaN;
+  return Math.floor(Date.UTC(y, m - 1, d) / MS_PER_DAY);
+}
+
+export function recsForBank(data: FinanceData, bankId: string): ReconStatement[] {
   return (data.reconHistory ?? [])
     .filter((r) => r.bankId === bankId)
     .sort((a, b) => a.statementDate.localeCompare(b.statementDate) || a.finishedAt - b.finishedAt);
@@ -31,31 +42,90 @@ export function lineOnFinishedRecon(
   return null;
 }
 
+export interface ReconcileSnapshot {
+  beginning: number;
+  book: number;
+  uncleared: CashLine[];
+  /** Prior statement strictly before `statementDate` (used for Beginning balance). */
+  last: ReconStatement | null;
+  /** Most recent finished statement for this bank overall (used for Last Statement print & Undo Last). */
+  latest: ReconStatement | null;
+  /** Set when prior `reconHistory` was packed into a year archive and `bank.lastStatementEnding` anchors Beginning. */
+  packedAnchorDate?: string;
+}
+
+/**
+ * Single-pass Reconcile loader: runs `cashBook` ONCE instead of 3 separate scans
+ * for beginning balance, book balance, and uncleared lines.
+ */
+export function reconcileSnapshot(
+  data: FinanceData,
+  bankId: string,
+  statementDate: string,
+): ReconcileSnapshot {
+  if (!bankId) {
+    return { beginning: 0, book: 0, uncleared: [], last: null, latest: null };
+  }
+  const last = lastReconBefore(data, bankId, statementDate);
+  const latest = lastReconForBank(data, bankId);
+  const bank = data.banks.find((b) => b.id === bankId);
+  const { opening, lines } = cashBook(data, bankId, { dateTo: statementDate });
+  const order = data.registerOrder ?? {};
+
+  let reconBeg = opening;
+  let book = opening;
+  const uncleared: CashLine[] = [];
+
+  for (const line of lines) {
+    if (!line.counts) continue;
+    const net = line.deposit - line.payment;
+    book += net;
+    if (line.kind === "opening") continue;
+    if (line.recon === "reconciled") {
+      reconBeg += net;
+    } else {
+      uncleared.push(line);
+    }
+  }
+
+  uncleared.sort((a, b) => compareCashLines(a, b, order));
+
+  // If older reconHistory was packed into a year archive, anchor Beginning on the bank's stored lastStatementEnding.
+  let beginning = last ? last.statementEnding : reconBeg;
+  let packedAnchorDate: string | undefined;
+  if (
+    !last &&
+    bank?.lastStatementDate &&
+    bank.lastStatementDate < statementDate &&
+    typeof bank.lastStatementEnding === "number" &&
+    Number.isFinite(bank.lastStatementEnding)
+  ) {
+    beginning = bank.lastStatementEnding;
+    packedAnchorDate = bank.lastStatementDate;
+  }
+
+  return {
+    beginning,
+    book,
+    uncleared,
+    last,
+    latest,
+    packedAnchorDate,
+  };
+}
+
 /** Last finished statement ending. If none, opening plus already-R lines. */
 export function reconBeginning(data: FinanceData, bankId: string, statementDate: string): number {
-  const prior = lastReconBefore(data, bankId, statementDate);
-  if (prior) return prior.statementEnding;
-  const { opening, lines } = cashBook(data, bankId, { dateTo: statementDate });
-  let beg = opening;
-  for (const line of lines) {
-    if (line.kind === "opening") continue;
-    if (line.counts && line.recon === "reconciled") beg += line.deposit - line.payment;
-  }
-  return beg;
+  return reconcileSnapshot(data, bankId, statementDate).beginning;
 }
 
 export function bookBalanceOn(data: FinanceData, bankId: string, asOf: string): number {
-  const { opening, lines } = cashBook(data, bankId, { dateTo: asOf });
-  return opening + lines.filter((line) => line.counts).reduce((sum, line) => sum + line.deposit - line.payment, 0);
+  return reconcileSnapshot(data, bankId, asOf).book;
 }
 
 /** Posted, not void, not yet R, on or before the statement date. */
 export function unclearedLines(data: FinanceData, bankId: string, statementDate: string): CashLine[] {
-  const { lines } = cashBook(data, bankId, { dateTo: statementDate });
-  const order = data.registerOrder ?? {};
-  return lines
-    .filter((line) => line.kind !== "opening" && line.counts && line.recon !== "reconciled")
-    .sort((a, b) => compareCashLines(a, b, order));
+  return reconcileSnapshot(data, bankId, statementDate).uncleared;
 }
 
 export function reconClearedNet(ticked: CashLine[]): number {
@@ -74,7 +144,10 @@ export function explainedDifference(statementEnding: number, dit: number, outsta
 
 export function daysOutstanding(date: string, asOf = todayIso()): number {
   if (!date) return 0;
-  return Math.max(0, differenceInCalendarDays(parseISO(asOf), parseISO(date)));
+  const a = isoDayNumber(asOf);
+  const b = isoDayNumber(date);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 0;
+  return Math.max(0, a - b);
 }
 
 export function reconExplain(

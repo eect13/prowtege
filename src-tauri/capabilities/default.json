@@ -1,6 +1,10 @@
 {
   "identifier": "default",
-  "description": "Main window capabilities",
+  "description": "Main window capabilities (all platforms)",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": [
+    "core:default",
+    "core:window:allow-close",
+    "core:window:allow-destroy"
+  ]
 }

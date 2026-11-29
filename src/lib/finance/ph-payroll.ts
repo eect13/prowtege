@@ -1,3 +1,4 @@
+import { differenceInCalendarDays, parseISO, startOfWeek } from "date-fns";
 import type { FinanceData, PayPeriod } from "./types";
 import { accountBalance } from "./ledger";
 
@@ -99,15 +100,15 @@ function pagMonthly(monthlyCents: number): { ee: number; er: number } {
   return { ee: share, er: share };
 }
 
-/** TRAIN monthly withholding on taxable compensation (cents). */
+/** TRAIN monthly withholding on taxable compensation (cents) — BIR RR 11-2018 Annex E (2023–2026). */
 export function birMonthlyCents(taxableCents: number): number {
   const t = Math.max(0, Math.round(taxableCents));
   if (t <= 2_083_300) return 0;
   if (t <= 3_333_300) return Math.round((t - 2_083_300) * 0.15);
   if (t <= 6_666_700) return 187_500 + Math.round((t - 3_333_300) * 0.2);
-  if (t <= 16_666_700) return 854_180 + Math.round((t - 6_666_700) * 0.25);
-  if (t <= 66_666_700) return 3_354_180 + Math.round((t - 16_666_700) * 0.3);
-  return 18_354_180 + Math.round((t - 66_666_700) * 0.35);
+  if (t <= 16_666_700) return 854_167 + Math.round((t - 6_666_700) * 0.25);
+  if (t <= 66_666_700) return 3_354_167 + Math.round((t - 16_666_700) * 0.3);
+  return 18_354_167 + Math.round((t - 66_666_700) * 0.35);
 }
 
 function share(monthly: number, period: PayPeriod): number {
@@ -123,6 +124,9 @@ export function computePhPayroll(input: {
   const gross = Math.max(0, Math.round(Number(input.gross) || 0));
   const extra = Math.max(0, Math.round(Number(input.extra) || 0));
   const period = input.period;
+  if (gross <= 0) {
+    return { ...ZERO };
+  }
   if (!input.statutory) {
     const net = gross - extra;
     return { ...ZERO, extra, net, employeeDeduct: extra };
@@ -264,7 +268,7 @@ export function rosterStatutoryCsvRows(est: RosterStatutoryEstimate): Array<Reco
   rows.push({
     Employee: "Total (this period)",
     Period: "" as const,
-    "Period gross": est.period.monthlyGross ? est.rows.reduce((s, r) => s + r.periodGross, 0) / 100 : 0,
+    "Period gross": est.rows.length > 0 ? est.rows.reduce((s, r) => s + r.periodGross, 0) / 100 : 0,
     "SSS EE": est.period.sssEe / 100,
     "PhilHealth EE": est.period.philEe / 100,
     "Pag-IBIG EE": est.period.pagEe / 100,
@@ -285,34 +289,40 @@ export function staffPayrollLumpCovers(data: FinanceData, date: string): boolean
   });
 }
 
-function paycheckInMonth(data: FinanceData, date: string, employeeId?: string): boolean {
-  const month = (date || "").slice(0, 7);
-  if (!month) return false;
-  return (data.checks ?? []).some((c) => {
-    if (!c.employeeId) return false;
-    if (employeeId && c.employeeId !== employeeId) return false;
-    if (c.status === "voided" || c.status === "bounced") return false;
-    return (c.postDate || c.issueDate || "").slice(0, 7) === month;
-  });
+export function samePayPeriod(aIso: string, bIso: string, period: PayPeriod): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(aIso) || !/^\d{4}-\d{2}-\d{2}$/.test(bIso)) return false;
+  if (period === "semimonthly") {
+    if (aIso.slice(0, 7) !== bIso.slice(0, 7)) return false;
+    return (Number(aIso.slice(8, 10)) <= 15) === (Number(bIso.slice(8, 10)) <= 15);
+  }
+  if (period === "weekly") {
+    const wa = startOfWeek(parseISO(aIso), { weekStartsOn: 1 }).getTime();
+    const wb = startOfWeek(parseISO(bIso), { weekStartsOn: 1 }).getTime();
+    return wa === wb;
+  }
+  if (period === "biweekly") {
+    return Math.abs(differenceInCalendarDays(parseISO(aIso), parseISO(bIso))) < 14;
+  }
+  return aIso.slice(0, 7) === bIso.slice(0, 7);
 }
 
-/** Active salaried people who would be paid again if Pay all ran on this date. */
+/** True only when EVERY active salaried employee has already been paid for this date's pay period. */
 export function salariedPayAlreadyPosted(data: FinanceData, date: string): boolean {
-  const month = (date || "").slice(0, 7);
-  if (!month) return false;
-  const ids = new Set(
-    (data.employees ?? [])
-      .filter((e) => e.active && e.payType !== "hourly" && e.rate > 0)
-      .map((e) => e.id),
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const activeSalaried = (data.employees ?? []).filter(
+    (e) => e.active && e.payType !== "hourly" && e.rate > 0,
   );
-  if (ids.size === 0) return false;
-  return (data.checks ?? []).some((c) => {
-    if (!c.employeeId || !ids.has(c.employeeId)) return false;
-    if (c.status === "voided" || c.status === "bounced") return false;
-    return (c.postDate || c.issueDate || "").slice(0, 7) === month;
-  });
+  if (activeSalaried.length === 0) return false;
+  return activeSalaried.every((emp) => employeePayAlreadyPosted(data, emp.id, date));
 }
 
 export function employeePayAlreadyPosted(data: FinanceData, employeeId: string, date: string): boolean {
-  return paycheckInMonth(data, date, employeeId);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
+  const emp = (data.employees ?? []).find((e) => e.id === employeeId);
+  const period: PayPeriod = emp?.payPeriod ?? "monthly";
+  return (data.checks ?? []).some((c) => {
+    if (c.employeeId !== employeeId) return false;
+    if (c.status === "voided" || c.status === "bounced") return false;
+    return samePayPeriod(c.postDate || c.issueDate || "", date, period);
+  });
 }

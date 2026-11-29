@@ -85,29 +85,234 @@ export function openingForBanks(data: FinanceData, bankId?: string): number {
     .reduce((sum, b) => sum + b.openingBalance, 0);
 }
 
-export type DatePreset = "month" | "year" | "all" | "custom";
+export type DatePreset = "month" | "quarter" | "year" | "all" | "custom";
 
-export function datePresetRange(preset: "month" | "year" | "all", today = todayIso()): { from: string; to: string } {
+export function datePresetRange(
+  preset: "month" | "quarter" | "year" | "all",
+  today = todayIso(),
+): { from: string; to: string } {
   if (preset === "month") {
     const start = `${today.slice(0, 7)}-01`;
     return { from: start, to: format(endOfMonth(parseISO(start)), "yyyy-MM-dd") };
+  }
+  if (preset === "quarter") {
+    const d = parseISO(today);
+    const y = d.getFullYear();
+    const qStartMonth = Math.floor(d.getMonth() / 3) * 3;
+    const startDate = new Date(y, qStartMonth, 1);
+    const endDate = endOfMonth(new Date(y, qStartMonth + 2, 1));
+    return {
+      from: format(startDate, "yyyy-MM-dd"),
+      to: format(endDate, "yyyy-MM-dd"),
+    };
   }
   if (preset === "year") {
     const y = today.slice(0, 4);
     return { from: `${y}-01-01`, to: `${y}-12-31` };
   }
-  const y = Number(today.slice(0, 4)) - 1;
-  return { from: `${y}-01-01`, to: "" };
+  return { from: "", to: "" };
+}
+
+type CashBookResult = { opening: number; lines: CashLine[]; freezeThrough: string; closeJournalId: string };
+
+const CASH_BOOK_CACHE = new WeakMap<FinanceData, Map<string, CashBookResult>>();
+
+/**
+ * Single-pass O(N) per-bank opening balance + dated daily net delta scanner.
+ * Semantics match calling `cashBook(data, bank.id, { dateFrom, dateTo })` for every bank,
+ * without re-scanning all checks, receipts, bills, and journals once per bank.
+ */
+export function cashDailyDeltasByBank(
+  data: FinanceData,
+  bankIds: string[],
+  dateFrom: string,
+  dateTo: string,
+): {
+  openingByBank: Map<string, number>;
+  deltasByBank: Map<string, Map<string, number>>;
+} {
+  const targetIds = new Set(bankIds);
+  const openingByBank = new Map<string, number>();
+  const freezeByBank = new Map<string, string>();
+  const deltasByBank = new Map<string, Map<string, number>>();
+
+  for (const bank of data.banks) {
+    if (!targetIds.has(bank.id)) continue;
+    openingByBank.set(bank.id, bank.openingBalance);
+    deltasByBank.set(bank.id, new Map<string, number>());
+  }
+
+  if (dateFrom) {
+    const snaps = (data.closeHistory ?? [])
+      .filter((s) => !s.reopenedAt && s.through && s.through < dateFrom)
+      .sort((a, b) => a.through.localeCompare(b.through));
+    const snap = snaps.at(-1);
+    if (snap) {
+      for (const row of snap.banks) {
+        if (!targetIds.has(row.bankId)) continue;
+        openingByBank.set(row.bankId, row.balance);
+        freezeByBank.set(row.bankId, snap.through);
+      }
+    }
+  }
+
+  const accountBank = new Map<string, string>();
+  for (const account of data.accounts) {
+    if (account.bankId && targetIds.has(account.bankId)) {
+      accountBank.set(account.id, account.bankId);
+    }
+  }
+  const journalDate = new Map<string, string>();
+  const reversalDateBySource = new Map<string, string>();
+  for (const journal of data.journals) {
+    journalDate.set(journal.id, journal.date);
+    if (journal.sourceType === "reversal" && journal.sourceId) {
+      reversalDateBySource.set(journal.sourceId, journal.date);
+    }
+  }
+
+  const applyDelta = (bankId: string, date: string, counts: boolean, signed: number) => {
+    if (!counts || signed === 0) return;
+    const freezeThrough = freezeByBank.get(bankId) ?? "";
+    if (freezeThrough && date && date <= freezeThrough) return;
+    if (dateFrom && date && date < dateFrom) {
+      openingByBank.set(bankId, (openingByBank.get(bankId) ?? 0) + signed);
+      return;
+    }
+    if (dateTo && date && date > dateTo) return;
+    const map = deltasByBank.get(bankId);
+    if (map && date) {
+      map.set(date, (map.get(date) ?? 0) + signed);
+    }
+  };
+
+  for (const journal of data.journals) {
+    if (journal.sourceType !== "condensed") continue;
+    if (dateTo && journal.date && journal.date > dateTo) continue;
+    for (const line of journal.lines) {
+      const bankId = accountBank.get(line.accountId);
+      if (!bankId) continue;
+      const freezeThrough = freezeByBank.get(bankId) ?? "";
+      if (freezeThrough && journal.date && journal.date <= freezeThrough) continue;
+      openingByBank.set(bankId, (openingByBank.get(bankId) ?? 0) + (line.debit - line.credit));
+    }
+  }
+
+  for (const check of data.checks) {
+    if (!targetIds.has(check.bankId)) continue;
+    const voided = check.status === "voided" || check.status === "bounced";
+    const revDate =
+      (check.reversalJournalId && journalDate.get(check.reversalJournalId)) ||
+      reversalDateBySource.get(check.journalId) ||
+      "";
+    const activeAtEnd = !voided || (Boolean(revDate) && Boolean(dateTo) && revDate > dateTo);
+    if (voided && !activeAtEnd && revDate && dateFrom && check.issueDate < dateFrom && revDate >= dateFrom) {
+      const freezeThrough = freezeByBank.get(check.bankId) ?? "";
+      if (!freezeThrough || check.issueDate > freezeThrough) {
+        openingByBank.set(check.bankId, (openingByBank.get(check.bankId) ?? 0) - check.amount);
+      }
+      applyDelta(check.bankId, revDate, true, check.amount);
+      continue;
+    }
+    if (activeAtEnd) {
+      applyDelta(check.bankId, check.issueDate, true, -check.amount);
+    }
+  }
+
+  for (const receipt of data.receipts) {
+    if (receipt.status === "held" || !targetIds.has(receipt.bankId)) continue;
+    const voided = receipt.status === "void";
+    const revDate =
+      (receipt.reversalJournalId && journalDate.get(receipt.reversalJournalId)) ||
+      reversalDateBySource.get(receipt.journalId) ||
+      "";
+    const activeAtEnd = !voided || (Boolean(revDate) && Boolean(dateTo) && revDate > dateTo);
+    if (voided && !activeAtEnd && revDate && dateFrom && receipt.date < dateFrom && revDate >= dateFrom) {
+      const freezeThrough = freezeByBank.get(receipt.bankId) ?? "";
+      if (!freezeThrough || receipt.date > freezeThrough) {
+        openingByBank.set(receipt.bankId, (openingByBank.get(receipt.bankId) ?? 0) + receipt.amount);
+      }
+      applyDelta(receipt.bankId, revDate, true, -receipt.amount);
+      continue;
+    }
+    if (activeAtEnd) {
+      applyDelta(receipt.bankId, receipt.date, true, receipt.amount);
+    }
+  }
+
+  for (const bill of data.bills) {
+    const voided = bill.status === "void";
+    for (const pay of bill.payments) {
+      if (!targetIds.has(pay.bankId)) continue;
+      const revDate = reversalDateBySource.get(pay.journalId) || "";
+      if (voided) {
+        const activeAtEnd = Boolean(revDate) && Boolean(dateTo) && revDate > dateTo;
+        if (activeAtEnd) {
+          applyDelta(pay.bankId, pay.date, true, -pay.amount);
+        } else if (revDate && dateFrom && pay.date < dateFrom && revDate >= dateFrom) {
+          const freezeThrough = freezeByBank.get(pay.bankId) ?? "";
+          if (!freezeThrough || pay.date > freezeThrough) {
+            openingByBank.set(pay.bankId, (openingByBank.get(pay.bankId) ?? 0) - pay.amount);
+          }
+          applyDelta(pay.bankId, revDate, true, pay.amount);
+        }
+        continue;
+      }
+      applyDelta(pay.bankId, pay.date, true, -pay.amount);
+    }
+  }
+
+  for (const journal of data.journals) {
+    if (
+      journal.sourceType !== "deposit" &&
+      journal.sourceType !== "expense" &&
+      journal.sourceType !== "transfer" &&
+      journal.sourceType !== "manual"
+    ) {
+      continue;
+    }
+    for (const line of journal.lines) {
+      const bankId = accountBank.get(line.accountId);
+      if (!bankId) continue;
+      const inbound = line.debit > 0;
+      const amount = inbound ? line.debit : line.credit;
+      applyDelta(bankId, journal.date, true, inbound ? amount : -amount);
+    }
+  }
+
+  return { openingByBank, deltasByBank };
 }
 
 export function cashBook(
   data: FinanceData,
   bankId?: string,
   range?: { dateFrom?: string; dateTo?: string },
-): { opening: number; lines: CashLine[]; freezeThrough: string; closeJournalId: string } {
+): CashBookResult {
   const dateFrom = range?.dateFrom?.trim() ?? "";
   const dateTo = range?.dateTo?.trim() ?? "";
+  const cacheKey = `${bankId ?? ""}|${dateFrom}|${dateTo}`;
+  let byParams = CASH_BOOK_CACHE.get(data);
+  const hit = byParams?.get(cacheKey);
+  if (hit) return hit;
+
+  const result = computeCashBook(data, bankId, dateFrom, dateTo);
+  if (!byParams) {
+    byParams = new Map();
+    CASH_BOOK_CACHE.set(data, byParams);
+  }
+  byParams.set(cacheKey, result);
+  return result;
+}
+
+function computeCashBook(
+  data: FinanceData,
+  bankId: string | undefined,
+  dateFrom: string,
+  dateTo: string,
+): CashBookResult {
   const lines: CashLine[] = [];
+  const activeBankIds = new Set(data.banks.filter((b) => !b.archived).map((b) => b.id));
+  const includeBank = (lineBankId: string) => (bankId ? lineBankId === bankId : activeBankIds.has(lineBankId));
   let opening = openingForBanks(data, bankId);
   let freezeThrough = "";
   let closeJournalId = "";
@@ -125,7 +330,9 @@ export function cashBook(
           closeJournalId = snap.journalId;
         }
       } else {
-        opening = snap.banks.reduce((sum, b) => sum + b.balance, 0);
+        opening = snap.banks
+          .filter((b) => activeBankIds.has(b.bankId))
+          .reduce((sum, b) => sum + b.balance, 0);
         freezeThrough = snap.through;
         closeJournalId = snap.journalId;
       }
@@ -138,6 +345,25 @@ export function cashBook(
   }
   const vendorName = new Map(data.vendors.map((v) => [v.id, v.name]));
   const journalCreated = new Map(data.journals.map((j) => [j.id, j.createdAt ?? 0]));
+  const journalDate = new Map(data.journals.map((j) => [j.id, j.date]));
+  const reversalDateBySource = new Map<string, string>();
+  for (const journal of data.journals) {
+    if (journal.sourceType === "reversal" && journal.sourceId) {
+      reversalDateBySource.set(journal.sourceId, journal.date);
+    }
+  }
+
+  for (const journal of data.journals) {
+    if (journal.sourceType !== "condensed") continue;
+    if (freezeThrough && journal.date && journal.date <= freezeThrough) continue;
+    if (dateTo && journal.date && journal.date > dateTo) continue;
+    for (const line of journal.lines) {
+      const lineBankId = accountBank.get(line.accountId);
+      if (!lineBankId) continue;
+      if (!includeBank(lineBankId)) continue;
+      opening += line.debit - line.credit;
+    }
+  }
 
   function accept(date: string, counts: boolean, signed: number, make: () => CashLine) {
     if (freezeThrough && date && date <= freezeThrough) return;
@@ -150,10 +376,38 @@ export function cashBook(
   }
 
   for (const check of data.checks) {
-    if (bankId && check.bankId !== bankId) continue;
+    if (!includeBank(check.bankId)) continue;
     const voided = check.status === "voided" || check.status === "bounced";
-    const payment = voided ? 0 : check.amount;
-    accept(check.issueDate, !voided, -payment, () => ({
+    const revDate =
+      (check.reversalJournalId && journalDate.get(check.reversalJournalId)) ||
+      reversalDateBySource.get(check.journalId) ||
+      "";
+    const activeAtEnd = !voided || (Boolean(revDate) && Boolean(dateTo) && revDate > dateTo);
+    if (voided && !activeAtEnd && revDate && dateFrom && check.issueDate < dateFrom && revDate >= dateFrom) {
+      // Issued before window, voided inside window: original affects opening, reversal lands on revDate.
+      if (!freezeThrough || check.issueDate > freezeThrough) opening -= check.amount;
+      accept(revDate, true, check.amount, () => ({
+        id: `check-rev:${check.id}`,
+        kind: "check",
+        sourceId: check.id,
+        date: revDate,
+        number: `#${check.checkNumber}`,
+        party: check.payee,
+        bankId: check.bankId,
+        payment: 0,
+        deposit: check.amount,
+        status: check.status,
+        memo: check.memo ? `Void reversal — ${check.memo}` : "Void reversal",
+        recon: "pending",
+        counts: true,
+        reschedulable: false,
+        reassignable: false,
+        createdAt: check.createdAt ?? 0,
+      }));
+      continue;
+    }
+    const payment = activeAtEnd ? check.amount : 0;
+    accept(check.issueDate, activeAtEnd, -payment, () => ({
       id: `check:${check.id}`,
       kind: "check",
       sourceId: check.id,
@@ -163,21 +417,50 @@ export function cashBook(
       bankId: check.bankId,
       payment,
       deposit: 0,
-      status: check.status,
+      status: activeAtEnd && voided ? "pending" : check.status,
       memo: check.memo,
-      recon: check.status === "voided" || check.status === "bounced" ? "pending" : (check.recon ?? "pending"),
-      counts: !voided,
-      reschedulable: (check.status === "pending" || check.status === "cleared") && check.recon !== "reconciled",
+      recon: !activeAtEnd ? "pending" : (check.recon ?? "pending"),
+      counts: activeAtEnd,
+      reschedulable: !voided && (check.status === "pending" || check.status === "cleared") && check.recon !== "reconciled",
       reassignable: !voided && check.recon !== "reconciled",
       createdAt: check.createdAt ?? 0,
     }));
   }
 
   for (const receipt of data.receipts) {
-    if (bankId && receipt.bankId !== bankId) continue;
+    if (receipt.status === "held") continue;
+    if (!includeBank(receipt.bankId)) continue;
     const voided = receipt.status === "void";
-    const deposit = voided ? 0 : receipt.amount;
-    accept(receipt.date, !voided, deposit, () => ({
+    const revDate =
+      (receipt.reversalJournalId && journalDate.get(receipt.reversalJournalId)) ||
+      reversalDateBySource.get(receipt.journalId) ||
+      "";
+    const activeAtEnd = !voided || (Boolean(revDate) && Boolean(dateTo) && revDate > dateTo);
+    if (voided && !activeAtEnd && revDate && dateFrom && receipt.date < dateFrom && revDate >= dateFrom) {
+      if (!freezeThrough || receipt.date > freezeThrough) opening += receipt.amount;
+      accept(revDate, true, -receipt.amount, () => ({
+        id: `receipt-rev:${receipt.id}`,
+        kind: receipt.kind === "payment" ? "payment" : "receipt",
+        sourceId: receipt.id,
+        date: revDate,
+        number: receipt.checkNumber ? `Chk ${receipt.checkNumber}` : receipt.number,
+        party: receipt.receivedFrom,
+        bankId: receipt.bankId,
+        payment: receipt.amount,
+        deposit: 0,
+        status: receipt.status,
+        memo: receipt.memo ? `Void reversal — ${receipt.memo}` : "Void reversal",
+        recon: "pending",
+        counts: true,
+        reschedulable: false,
+        reassignable: false,
+        method: receipt.method,
+        createdAt: receipt.createdAt ?? 0,
+      }));
+      continue;
+    }
+    const deposit = activeAtEnd ? receipt.amount : 0;
+    accept(receipt.date, activeAtEnd, deposit, () => ({
       id: `receipt:${receipt.id}`,
       kind: receipt.kind === "payment" ? "payment" : "receipt",
       sourceId: receipt.id,
@@ -187,11 +470,11 @@ export function cashBook(
       bankId: receipt.bankId,
       payment: 0,
       deposit,
-      status: receipt.status,
+      status: activeAtEnd && voided ? "posted" : receipt.status,
       memo: receipt.memo,
-      recon: receipt.status === "void" ? "pending" : (receipt.recon ?? "pending"),
-      counts: !voided,
-      reschedulable: receipt.status === "posted" && receipt.recon !== "reconciled",
+      recon: !activeAtEnd ? "pending" : (receipt.recon ?? "pending"),
+      counts: activeAtEnd,
+      reschedulable: !voided && receipt.status === "posted" && receipt.recon !== "reconciled",
       reassignable: !voided && receipt.recon !== "reconciled",
       method: receipt.method,
       createdAt: receipt.createdAt ?? 0,
@@ -199,10 +482,55 @@ export function cashBook(
   }
 
   for (const bill of data.bills) {
-    if (bill.status === "void") continue;
+    const voided = bill.status === "void";
     const party = vendorName.get(bill.vendorId) ?? bill.number;
     for (const pay of bill.payments) {
-      if (bankId && pay.bankId !== bankId) continue;
+      if (!includeBank(pay.bankId)) continue;
+      const revDate = reversalDateBySource.get(pay.journalId) || "";
+      if (voided) {
+        const activeAtEnd = Boolean(revDate) && Boolean(dateTo) && revDate > dateTo;
+        if (activeAtEnd) {
+          accept(pay.date, true, -pay.amount, () => ({
+            id: `billpay:${pay.id}`,
+            kind: "bill-payment",
+            sourceId: pay.id,
+            date: pay.date,
+            number: bill.number,
+            party,
+            bankId: pay.bankId,
+            payment: pay.amount,
+            deposit: 0,
+            status: "partial",
+            memo: bill.memo,
+            recon: pay.recon ?? "pending",
+            counts: true,
+            reschedulable: false,
+            reassignable: false,
+            createdAt: journalCreated.get(pay.journalId) ?? 0,
+          }));
+        } else if (revDate && dateFrom && pay.date < dateFrom && revDate >= dateFrom) {
+          if (!freezeThrough || pay.date > freezeThrough) opening -= pay.amount;
+          accept(revDate, true, pay.amount, () => ({
+            id: `billpay-rev:${pay.id}`,
+            kind: "bill-payment",
+            sourceId: pay.id,
+            date: revDate,
+            number: bill.number,
+            party,
+            bankId: pay.bankId,
+            payment: 0,
+            deposit: pay.amount,
+            status: "void",
+            memo: bill.memo ? `Void reversal — ${bill.memo}` : "Void reversal",
+            recon: "pending",
+            counts: true,
+            reschedulable: false,
+            reassignable: false,
+            createdAt: journalCreated.get(pay.journalId) ?? 0,
+          }));
+        }
+        continue;
+      }
       accept(pay.date, true, -pay.amount, () => ({
         id: `billpay:${pay.id}`,
         kind: "bill-payment",
@@ -236,7 +564,7 @@ export function cashBook(
     for (const line of journal.lines) {
       const lineBankId = accountBank.get(line.accountId);
       if (!lineBankId) continue;
-      if (bankId && lineBankId !== bankId) continue;
+      if (!includeBank(lineBankId)) continue;
       const inbound = line.debit > 0;
       const amount = inbound ? line.debit : line.credit;
       const legRecon = journalLegRecon(journal, lineBankId);
@@ -448,11 +776,13 @@ export function boardDates(lines: CashLine[], extra: string[]): string[] {
   return [...set].sort();
 }
 
-export function rescheduleKind(kind: CashLineKind): "check" | "receipt" | "bill-payment" | "journal" | null {
+export function rescheduleKind(
+  kind: CashLineKind,
+): "check" | "receipt" | "bill-payment" | "transfer" | "deposit" | "expense" | null {
   if (kind === "check") return "check";
   if (kind === "receipt" || kind === "payment") return "receipt";
   if (kind === "bill-payment") return "bill-payment";
-  if (kind === "transfer" || kind === "deposit" || kind === "expense") return "journal";
+  if (kind === "transfer" || kind === "deposit" || kind === "expense") return kind;
   return null;
 }
 
@@ -534,7 +864,7 @@ export function filterCashLines(
 }
 
 export function deletableLines(lines: CashLine[]): CashLine[] {
-  return lines.filter((line) => line.kind !== "opening" && Boolean(line.sourceId) && line.recon !== "reconciled");
+  return lines.filter((line) => line.kind !== "opening" && Boolean(line.sourceId) && line.reassignable);
 }
 
 export function movableLines(lines: CashLine[]): CashLine[] {

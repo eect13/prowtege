@@ -1,5 +1,6 @@
 import { newId } from "./ids";
 import { formatMoney, todayIso } from "./format";
+import { runtimeDevicePhrase } from "../runtime";
 import {
   billBalance,
   invoiceBalance,
@@ -22,8 +23,6 @@ import type {
   FinanceData,
   Invoice,
   InvoiceLine,
-  InvoiceStatus,
-  JournalEntry,
   Receipt,
   ReceiptMethod,
   RecurringItem,
@@ -31,7 +30,7 @@ import type {
   Vendor,
 } from "./types";
 import { DEFAULT_REGIONAL_MODULES, parseForecastDays } from "./types";
-import { computePhPayroll, periodPayAmount, PH_PAYROLL_CODES, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "./ph-payroll";
+import { computePhPayroll, employeePayAlreadyPosted, periodPayAmount, PH_PAYROLL_CODES, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "./ph-payroll";
 import { archiveClosedYear } from "./year-archive";
 import { capAuditEvents } from "./audit-cap";
 import { applyRegisterOrderPlacement, cashBook, pruneRegisterOrder, type ArrangePlace, type CashLineKind } from "./register";
@@ -47,6 +46,7 @@ import {
   reconBeginning,
   reconDifference,
   reconExplain,
+  recsForBank,
   unclearedAge,
   unclearedLines,
 } from "./reconcile";
@@ -60,35 +60,297 @@ import {
 } from "./types";
 import { addMonths, format, parseISO } from "date-fns";
 
-function assertOpenPeriod(data: FinanceData, date: string) {
+function assertOpenPeriod(data: FinanceData, date: string): boolean {
   const closed = (data.settings?.closedThrough ?? "").trim();
   if (closed && date && date <= closed) {
-    throw new Error(`Books are closed through ${closed}.`);
+    if (data.settings?.allowEditClosedPeriods === true) return true;
+    throw new Error(`Books are closed through ${closed}. Enable "Allow editing closed periods" in Options to override.`);
+  }
+  return false;
+}
+
+function finalizePeriodMutation(
+  next: FinanceData,
+  prev: FinanceData,
+  dates: Array<string | undefined>,
+  action: string,
+  detail: string,
+): FinanceData {
+  const closed = (prev.settings?.closedThrough ?? "").trim();
+  if (!closed || prev.settings?.allowEditClosedPeriods !== true) return next;
+  const touchedClosed = dates.filter((d): d is string => Boolean(d) && d! <= closed);
+  if (touchedClosed.length === 0) return next;
+
+  // Refresh affected active closeHistory snapshots so Register & Forecast never drift from GL after closed-period overrides.
+  let synced = next;
+  if ((next.closeHistory ?? []).length > 0) {
+    const earliest = touchedClosed.reduce((min, cur) => (cur < min ? cur : min), touchedClosed[0]);
+    const refreshedHistory = next.closeHistory.map((snap) => {
+      if (snap.reopenedAt || !snap.through || earliest > snap.through) return snap;
+      const fresh = closeTotals(next, snap.through);
+      return {
+        ...snap,
+        banks: fresh.banks,
+        ar: fresh.ar,
+        ap: fresh.ap,
+        tbDebit: fresh.tbDebit,
+        tbCredit: fresh.tbCredit,
+      };
+    });
+    synced = { ...next, closeHistory: refreshedHistory };
+  }
+
+  return appendAudit(synced, "closed-override", `${action}: ${detail} (closed through ${closed})`, {
+    old: closed,
+    new: touchedClosed[0] ?? "",
+  });
+}
+
+function assertPositiveCents(raw: unknown, label = "Amount"): number {
+  const n = Math.round(Number(raw));
+  if (!Number.isSafeInteger(n) || n <= 0) throw new Error(`${label} must be greater than zero`);
+  return n;
+}
+
+function assertCanMutateCashLine(
+  data: FinanceData,
+  opts: {
+    kind: string;
+    sourceId: string;
+    bankId?: string;
+    dates: Array<string | undefined>;
+    allowReconciled?: boolean;
+  },
+): void {
+  if (!opts.allowReconciled) {
+    assertUnlocked(data, opts.kind, opts.sourceId, opts.bankId);
+    const locked = lineOnFinishedRecon(data, opts.kind, opts.sourceId, opts.bankId);
+    if (locked) {
+      throw new Error(`This line is on the ${locked.statementDate} statement. Undo that rec first.`);
+    }
+  }
+  for (const d of opts.dates) {
+    if (d) assertOpenPeriod(data, d);
   }
 }
 
-/** Call-site bags (Quick Add, register, sheets) pass extra keys. */
-type AnyIn = Record<string, any>;
+/** Strictly typed input contracts replacing legacy untyped bags across UI/store callers. */
+export interface LineItemInput {
+  id?: string;
+  description: string;
+  quantity: number;
+  unitPrice: number;
+}
+
+export interface AddBankInput {
+  id?: string;
+  name: string;
+  nickname?: string;
+  accountNumber: string;
+  openingBalance: number;
+  date?: string;
+  isSafekeeping?: boolean;
+  parentBankId?: string;
+}
+
+export interface AddAccountInput {
+  id?: string;
+  name: string;
+  type?: AccountType;
+}
+
+export type AddCustomerInput = Omit<Customer, "id" | "sortOrder"> & { id?: string; sortOrder?: number };
+export type AddVendorInput = Omit<Vendor, "id" | "sortOrder"> & { id?: string; sortOrder?: number };
+
+export interface IssueCheckInput {
+  bankId: string;
+  payee?: string;
+  vendorId?: string;
+  accountId: string;
+  amount: number;
+  issueDate: string;
+  postDate?: string;
+  memo?: string;
+  checkNumber?: string;
+}
+
+export interface CreateInvoiceInput {
+  customerId: string;
+  date: string;
+  dueDate: string;
+  lines: LineItemInput[];
+  taxRate?: number;
+  status?: Invoice["status"];
+  notes?: string;
+}
+
+export interface RecordInvoicePaymentInput {
+  invoiceId: string;
+  date: string;
+  amount: number;
+  bankId: string;
+  memo?: string;
+  method?: ReceiptMethod;
+  checkNumber?: string;
+}
+
+export interface ApplyCustomerPaymentsInput {
+  date: string;
+  bankId: string;
+  memo?: string;
+  method?: ReceiptMethod;
+  checkNumber?: string;
+  applications: Array<{ invoiceId: string; amount: number }>;
+}
+
+export interface CreateCashSaleInput {
+  date: string;
+  bankId: string;
+  receivedFrom?: string;
+  customerId?: string;
+  lines: LineItemInput[];
+  taxRate?: number;
+  notes?: string;
+  method?: ReceiptMethod;
+  checkNumber?: string;
+}
+
+export interface CreateBillInput {
+  vendorId: string;
+  date: string;
+  dueDate: string;
+  amount: number;
+  accountId: string;
+  memo?: string;
+  reference?: string;
+  taxRate?: number;
+}
+
+export interface PayBillInput {
+  billId: string;
+  date: string;
+  amount: number;
+  bankId: string;
+}
+
+export interface AddDepositInput {
+  date: string;
+  bankId: string;
+  amount: number;
+  accountId?: string;
+  memo?: string;
+}
+
+export interface AddExpenseInput {
+  date: string;
+  bankId: string;
+  amount: number;
+  accountId: string;
+  memo?: string;
+}
+
+export interface TransferBanksInput {
+  date: string;
+  amount: number;
+  fromId?: string;
+  fromBankId?: string;
+  toId?: string;
+  toBankId?: string;
+  memo?: string;
+}
+
+export interface PatchJournalAmountInput {
+  date?: string;
+  description?: string;
+  amount?: number;
+  debitAccountId?: string;
+  creditAccountId?: string;
+  memo?: string;
+}
+
+export interface UpdateJournalEntryInput {
+  date?: string;
+  amount?: number;
+  description?: string;
+  accountId?: string;
+  bankId?: string;
+  fromBankId?: string;
+  toBankId?: string;
+  allowReconciled?: boolean;
+}
+
+export interface UpdateBillPaymentPatch {
+  date?: string;
+  amount?: number;
+  bankId?: string;
+  allowReconciled?: boolean;
+}
+
+export interface UpdateInvoicePatch {
+  date?: string;
+  dueDate?: string;
+  notes?: string;
+  taxRate?: number;
+  status?: Invoice["status"];
+  lines?: Array<Partial<LineItemInput>>;
+  restore?: boolean;
+}
+
+export interface ReassignCashBankInput {
+  kind: string;
+  sourceId: string;
+  bankId: string;
+  fromBankId?: string;
+}
+
+export interface SetCashReconInput {
+  kind: string;
+  sourceId: string;
+  bankId?: string;
+  recon: "pending" | "cleared" | "reconciled";
+}
+
+export interface AddEmployeeInput {
+  name: string;
+  title?: string;
+  email?: string;
+  phone?: string;
+  payType?: Employee["payType"];
+  rate?: number;
+  bankId?: string;
+  hireDate?: string;
+  payPeriod?: Employee["payPeriod"];
+  statutory?: boolean;
+  active?: boolean;
+  notes?: string;
+}
+
 type CashPick = { kind: string; sourceId: string; bankId?: string; fromBankId?: string; recon?: string; date?: string };
 
-export function addBank(data: FinanceData, input: AnyIn): FinanceData {
+export function addBank(data: FinanceData, input: AddBankInput): FinanceData {
   const bankId = input.id || newId();
   const accountId = newId();
-  const codeBase = 1e3 + data.banks.length * 10;
-  const bank = {
+  const usedCodes = new Set(data.accounts.map((a) => a.code));
+  let codeNum = 1e3 + data.banks.length * 10;
+  while (usedCodes.has(String(codeNum))) codeNum += 10;
+  const opDate = input.date ?? todayIso();
+  if (input.openingBalance !== 0) assertOpenPeriod(data, opDate);
+  const bank: Bank = {
     id: bankId,
     name: input.name,
     nickname: input.nickname || input.name,
     accountNumber: input.accountNumber,
     openingBalance: input.openingBalance,
     accountId,
-    archived: false
+    archived: false,
+    ...(input.isSafekeeping ? { isSafekeeping: true } : {}),
+    ...(input.parentBankId ? { parentBankId: input.parentBankId } : {}),
   };
   const equity = data.accounts.find((a) => a.code === "3000");
   if (!equity) throw new Error("Opening equity account missing");
   const journals = [...data.journals];
   if (input.openingBalance !== 0) journals.push(makeJournal({
-    date: input.date ?? todayIso(),
+    date: opDate,
     description: `Opening balance — ${bank.nickname}`,
     sourceType: "opening",
     sourceId: bankId,
@@ -102,13 +364,14 @@ export function addBank(data: FinanceData, input: AnyIn): FinanceData {
       credit: Math.max(0, input.openingBalance)
     }]
   }));
-  return {
+  const acctLabel = input.isSafekeeping ? `Cash — ${bank.nickname} (Safekeeping)` : `Cash — ${bank.nickname}`;
+  const next: FinanceData = {
     ...data,
     banks: [...data.banks, bank],
     accounts: [...data.accounts, {
       id: accountId,
-      code: String(codeBase),
-      name: `Cash — ${bank.nickname}`,
+      code: String(codeNum),
+      name: acctLabel,
       type: "asset",
       bankId,
       system: true
@@ -122,8 +385,28 @@ export function addBank(data: FinanceData, input: AnyIn): FinanceData {
       }
     }
   };
+  return input.openingBalance !== 0 ? finalizePeriodMutation(next, data, [opDate], "add-bank", bank.nickname) : next;
 }
-export function addAccount(data: FinanceData, input: AnyIn): FinanceData {
+export function addSafekeepingForBank(data: FinanceData, parentBankId: string): FinanceData {
+  const parent = data.banks.find((b) => b.id === parentBankId);
+  if (!parent) throw new Error("Parent bank not found.");
+  if (parent.isSafekeeping) throw new Error("Cannot create safekeeping under a safekeeping account.");
+  if (data.banks.some((b) => !b.archived && b.isSafekeeping && b.parentBankId === parent.id)) {
+    throw new Error(`${parent.nickname} already has an active -SK safekeeping account.`);
+  }
+  const baseLabel = (parent.nickname || parent.name).trim();
+  const nickname = `${baseLabel}-SK`;
+  const next = addBank(data, {
+    name: `${parent.name} — Safekeeping`,
+    nickname,
+    accountNumber: "Safekeeping",
+    openingBalance: 0,
+    isSafekeeping: true,
+    parentBankId: parent.id,
+  });
+  return appendAudit(next, "add-safekeeping", `Created ${nickname} linked to ${baseLabel}`);
+}
+export function addAccount(data: FinanceData, input: AddAccountInput): FinanceData {
   const name = String(input.name || "").trim();
   if (!name) throw new Error("Name the account.");
   const type = input.type || "expense";
@@ -141,24 +424,43 @@ export function addAccount(data: FinanceData, input: AnyIn): FinanceData {
   };
 }
 export function updateBank(data: FinanceData, id: string, patch: Partial<Bank>): FinanceData {
+  const bank = data.banks.find((b) => b.id === id);
+  if (!bank) return data;
+  const nextBank = { ...bank, ...patch };
+  const nextLabel = (nextBank.nickname || nextBank.name || "").trim();
+  const prevLabel = (bank.nickname || bank.name || "").trim();
+  const syncAcct =
+    (Boolean(nextLabel) && nextLabel !== prevLabel || nextBank.isSafekeeping !== bank.isSafekeeping) &&
+    Boolean(bank.accountId);
+  const acctName = nextBank.isSafekeeping ? `Cash — ${nextLabel} (Safekeeping)` : `Cash — ${nextLabel}`;
   return {
     ...data,
-    banks: data.banks.map((b) => b.id === id ? {
-      ...b,
-      ...patch
-    } : b)
+    banks: data.banks.map((b) => (b.id === id ? nextBank : b)),
+    accounts: syncAcct
+      ? data.accounts.map((a) => (a.id === bank.accountId ? { ...a, name: acctName } : a))
+      : data.accounts,
   };
 }
 export function removeBank(data: FinanceData, id: string): FinanceData {
   const bank = data.banks.find((b) => b.id === id);
   if (!bank) throw new Error("Bank not found");
+  if (data.banks.some((b) => b.parentBankId === id)) {
+    throw new Error("A safekeeping (-SK) account links to this bank. Remove or unlink that first.");
+  }
   if (data.checks.some((c) => c.bankId === id)) throw new Error("This bank still has checks. Delete those first.");
   if (data.receipts.some((r) => r.bankId === id && r.status !== "void")) throw new Error("This bank still has receipts. Delete those first.");
   if (data.invoices.some((i) => i.payments.some((p) => p.bankId === id))) throw new Error("This bank collected invoice payments. Delete those receipts first.");
   if (data.bills.some((b) => b.payments.some((p) => p.bankId === id))) throw new Error("This bank paid vendor bills. Delete those payments first.");
+  if ((data.employees ?? []).some((e) => e.bankId === id)) throw new Error("Employees still point to this bank. Reassign them first.");
+  if ((data.recurrences ?? []).some((r) => r.bankId === id)) throw new Error("Recurring items still point to this bank. Update them first.");
+  if ((data.reconHistory ?? []).some((r) => r.bankId === id)) throw new Error("This bank has finished statements. Undo them first.");
   if (data.journals.filter((j) => j.lines.some((l) => l.accountId === bank.accountId) && j.sourceType !== "opening").length > 0) throw new Error("This bank still has ledger activity.");
+  const openingDates = data.journals
+    .filter((j) => j.lines.some((l) => l.accountId === bank.accountId))
+    .map((j) => j.date);
+  for (const d of openingDates) assertOpenPeriod(data, d);
   const { [id]: _removed, ...checkNumbers } = data.nextNumbers.check;
-  return {
+  const next: FinanceData = {
     ...data,
     banks: data.banks.filter((b) => b.id !== id),
     accounts: data.accounts.filter((a) => a.id !== bank.accountId && a.bankId !== id),
@@ -168,8 +470,9 @@ export function removeBank(data: FinanceData, id: string): FinanceData {
       check: checkNumbers
     }
   };
+  return finalizePeriodMutation(next, data, openingDates, "remove-bank", bank.nickname);
 }
-export function addCustomer(data: FinanceData, input: AnyIn): FinanceData {
+export function addCustomer(data: FinanceData, input: AddCustomerInput): FinanceData {
   const sortOrder = data.customers.length;
   return {
     ...data,
@@ -203,7 +506,7 @@ export function reorderCustomers(data: FinanceData, ids: string[]): FinanceData 
     customers: applyOrder(data.customers, ids)
   };
 }
-export function addVendor(data: FinanceData, input: AnyIn): FinanceData {
+export function addVendor(data: FinanceData, input: AddVendorInput): FinanceData {
   const sortOrder = data.vendors.length;
   return {
     ...data,
@@ -227,6 +530,9 @@ export function removeVendor(data: FinanceData, id: string): FinanceData {
   if (data.bills.some((b) => b.vendorId === id && b.status !== "void")) throw new Error("This vendor has bills. Keep the record for the books.");
   if (data.checks.some((c) => c.vendorId === id && c.status !== "voided" && c.status !== "bounced")) {
     throw new Error("This vendor has checks. Keep the record for the books.");
+  }
+  if ((data.recurrences ?? []).some((r) => r.vendorId === id)) {
+    throw new Error("This vendor has recurring items. Remove those first.");
   }
   return {
     ...data,
@@ -258,49 +564,65 @@ function applyOrder<T extends { id: string; sortOrder: number }>(items: T[], ids
   });
   return ordered;
 }
-export function issueCheck(data: FinanceData, input: AnyIn): FinanceData {
+export function bumpCheckCounter(prev: number, entered?: string): number {
+  const raw = (entered ?? "").trim();
+  if (!raw) return prev + 1;
+  if (/^\d+$/.test(raw)) {
+    const n = Number.parseInt(raw, 10);
+    return Number.isSafeInteger(n) && n >= prev ? n + 1 : prev;
+  }
+  return prev;
+}
+
+export function issueCheck(data: FinanceData, input: IssueCheckInput): FinanceData {
   assertOpenPeriod(data, input.issueDate);
   const bank = data.banks.find((b) => b.id === input.bankId);
   if (!bank) throw new Error("Bank not found");
-  if (!input.vendorId || !data.vendors.some((v) => v.id === input.vendorId)) {
-    throw new Error("Payee must be a registered vendor. Type a name, then Quick Add.");
+  const vendor = input.vendorId ? data.vendors.find((v) => v.id === input.vendorId) : undefined;
+  if (input.vendorId && !vendor) {
+    throw new Error("Selected vendor was not found.");
   }
-  if (input.amount <= 0) throw new Error("Amount must be greater than zero");
+  const payee = String(input.payee ?? vendor?.name ?? "").trim();
+  if (!payee) {
+    throw new Error("Enter a payee name, or pick a vendor.");
+  }
+  if (!data.accounts.some((a) => a.id === input.accountId)) throw new Error("Account not found");
+  const amount = assertPositiveCents(input.amount);
   const next = data.nextNumbers.check[bank.id] ?? 1;
   const checkNumber = input.checkNumber?.trim() || String(next).padStart(4, "0");
   const id = newId();
   const journal = makeJournal({
     date: input.issueDate,
-    description: `Check ${checkNumber} — ${input.payee}`,
+    description: `Check ${checkNumber} — ${payee}`,
     sourceType: "check",
     sourceId: id,
     lines: [{
       accountId: input.accountId,
-      debit: input.amount,
+      debit: amount,
       credit: 0,
-      memo: input.memo
+      memo: input.memo ?? ""
     }, {
       accountId: bank.accountId,
       debit: 0,
-      credit: input.amount
+      credit: amount
     }]
   });
-  return {
+  return finalizePeriodMutation({
     ...data,
     checks: [...data.checks, {
       id,
       bankId: bank.id,
       checkNumber,
-      payee: input.payee,
+      payee,
       issueDate: input.issueDate,
       postDate: input.postDate || input.issueDate,
-      amount: input.amount,
+      amount,
       status: "pending",
       recon: "pending",
-      memo: input.memo,
+      memo: input.memo ?? "",
       accountId: input.accountId,
       journalId: journal.id,
-      vendorId: input.vendorId,
+      ...(vendor ? { vendorId: vendor.id } : {}),
       createdAt: journal.createdAt
     }],
     journals: [...data.journals, journal],
@@ -308,24 +630,30 @@ export function issueCheck(data: FinanceData, input: AnyIn): FinanceData {
       ...data.nextNumbers,
       check: {
         ...data.nextNumbers.check,
-        [bank.id]: next + 1
+        [bank.id]: bumpCheckCounter(next, input.checkNumber),
       }
     }
-  };
+  }, data, [input.issueDate], "issue-check", `Check ${checkNumber}`);
 }
 export function setCheckStatus(data: FinanceData, id: string, status: CheckStatus, date = todayIso()): FinanceData {
   const check = data.checks.find((c) => c.id === id);
   if (!check) throw new Error("Check not found");
-  if (check.recon === "reconciled") throw new Error("This line is reconciled. Unlock it first.");
   if (check.status === "voided" || check.status === "bounced") {
     throw new Error("Voided checks cannot be edited. Delete them to re-enter.");
   }
   if (check.status === status) return data;
-  if (status === "voided" || status === "bounced") {
+  const isVoiding = status === "voided" || status === "bounced";
+  assertCanMutateCashLine(data, {
+    kind: "check",
+    sourceId: id,
+    bankId: check.bankId,
+    dates: isVoiding ? [check.issueDate, date] : [check.issueDate],
+  });
+  if (isVoiding) {
     const original = data.journals.find((j) => j.id === check.journalId);
     if (!original) throw new Error("Original journal missing");
     const reversal = reverseJournal(original, date, `Check ${check.checkNumber} ${status}`);
-    return {
+    return finalizePeriodMutation({
       ...data,
       checks: data.checks.map((c) => c.id === id ? {
         ...c,
@@ -334,32 +662,38 @@ export function setCheckStatus(data: FinanceData, id: string, status: CheckStatu
         reversalJournalId: reversal.id
       } : c),
       journals: [...data.journals, reversal]
-    };
+    }, data, [check.issueDate, date], `check-${status}`, `Check ${check.checkNumber}`);
   }
   // pending ↔ cleared keeps check.status and recon aligned (register badge + Checks list).
   const recon = status === "cleared" ? "cleared" : "pending";
-  return {
+  return finalizePeriodMutation({
     ...data,
     checks: data.checks.map((c) => c.id === id ? {
       ...c,
       status,
       recon
     } : c)
-  };
+  }, data, [check.issueDate], "check-status", `Check ${check.checkNumber}`);
 }
 export function removeCheck(data: FinanceData, id: string): FinanceData {
   const check = data.checks.find((c) => c.id === id);
   if (!check) throw new Error("Check not found");
-  return dropJournalsAndReversals({
+  assertCanMutateCashLine(data, {
+    kind: "check",
+    sourceId: id,
+    bankId: check.bankId,
+    dates: [check.issueDate],
+  });
+  return finalizePeriodMutation(dropJournalsAndReversals({
     ...data,
     checks: data.checks.filter((c) => c.id !== id)
-  }, [check.journalId, check.reversalJournalId]);
+  }, [check.journalId, check.reversalJournalId]), data, [check.issueDate], "delete-check", `Check ${check.checkNumber}`);
 }
-export function createInvoice(data: FinanceData, input: AnyIn): FinanceData {
+export function createInvoice(data: FinanceData, input: CreateInvoiceInput): FinanceData {
   assertOpenPeriod(data, input.date);
   const customer = data.customers.find((c) => c.id === input.customerId);
   if (!customer) throw new Error("Customer not found");
-  const lines = input.lines.filter((l: any) => l.description.trim() && l.quantity > 0).map((l: any) => ({
+  const lines = input.lines.filter((l) => l.description.trim() && l.quantity > 0).map((l) => ({
     ...l,
     id: newId(),
     unitPrice: Math.round(l.unitPrice)
@@ -395,7 +729,7 @@ export function createInvoice(data: FinanceData, input: AnyIn): FinanceData {
     journals.push(journal);
     journalId = journal.id;
   }
-  return {
+  return finalizePeriodMutation({
     ...data,
     invoices: [...data.invoices, {
       id,
@@ -406,7 +740,7 @@ export function createInvoice(data: FinanceData, input: AnyIn): FinanceData {
       lines,
       taxRate,
       status,
-      notes: input.notes,
+      notes: input.notes ?? "",
       payments: [],
       journalId,
       createdAt: Date.now()
@@ -416,15 +750,16 @@ export function createInvoice(data: FinanceData, input: AnyIn): FinanceData {
       ...data.nextNumbers,
       invoice: data.nextNumbers.invoice + 1
     }
-  };
+  }, data, [input.date], "create-invoice", `Invoice ${number}`);
 }
 function nextReceiptNumber(data: FinanceData, date: string) {
   return `RCPT-${date.slice(0, 4)}-${String(data.nextNumbers.receipt).padStart(3, "0")}`;
 }
-export function recordInvoicePayment(data: FinanceData, input: AnyIn): FinanceData {
+export function recordInvoicePayment(data: FinanceData, input: RecordInvoicePaymentInput): FinanceData {
   assertOpenPeriod(data, input.date);
   const invoice = data.invoices.find((i) => i.id === input.invoiceId);
   if (!invoice) throw new Error("Invoice not found");
+  if (invoice.status === "draft") throw new Error("Post or send this draft invoice before recording payment.");
   if (invoice.status === "void" || invoice.status === "paid") throw new Error("Invoice cannot accept payment");
   const bank = data.banks.find((b) => b.id === input.bankId);
   if (!bank) throw new Error("Bank not found");
@@ -491,7 +826,7 @@ export function recordInvoicePayment(data: FinanceData, input: AnyIn): FinanceDa
     recon: "pending",
     createdAt: journal.createdAt
   };
-  return {
+  return finalizePeriodMutation({
     ...data,
     invoices: data.invoices.map((i) => i.id === invoice.id ? {
       ...invoice,
@@ -504,9 +839,9 @@ export function recordInvoicePayment(data: FinanceData, input: AnyIn): FinanceDa
       ...data.nextNumbers,
       receipt: data.nextNumbers.receipt + 1
     }
-  };
+  }, data, [input.date], "invoice-payment", `Payment ${invoice.number}`);
 }
-export function applyCustomerPayments(data: FinanceData, input: AnyIn): FinanceData {
+export function applyCustomerPayments(data: FinanceData, input: ApplyCustomerPaymentsInput): FinanceData {
   assertOpenPeriod(data, input.date);
   let next = data;
   for (const app of input.applications) {
@@ -527,16 +862,38 @@ export function voidInvoice(data: FinanceData, id: string, date = todayIso()): F
   const invoice = data.invoices.find((i) => i.id === id);
   if (!invoice) throw new Error("Invoice not found");
   if (invoice.status === "void") return data;
+  const childReceipts = data.receipts.filter((r) => r.invoiceId === id && r.status === "posted");
+  const dates = [invoice.date, date, ...childReceipts.map((r) => r.date)];
+  for (const d of dates) assertOpenPeriod(data, d);
+  for (const r of childReceipts) {
+    assertUnlocked(data, "payment", r.id, r.bankId);
+    const locked = lineOnFinishedRecon(data, "payment", r.id, r.bankId);
+    if (locked) {
+      throw new Error(`Payment receipt ${r.number} is on the ${locked.statementDate} statement. Undo that rec first.`);
+    }
+  }
   const journals = [...data.journals];
   if (invoice.journalId) {
     const original = data.journals.find((j) => j.id === invoice.journalId);
     if (original) journals.push(reverseJournal(original, date, `Void ${invoice.number}`));
   }
+  const revByReceiptId = new Map<string, string>();
+  const reversedPaymentJournals = new Set<string>();
+  for (const r of childReceipts) {
+    const original = data.journals.find((j) => j.id === r.journalId);
+    if (original) {
+      const rev = reverseJournal(original, date, `Void payment ${invoice.number}`);
+      journals.push(rev);
+      revByReceiptId.set(r.id, rev.id);
+      reversedPaymentJournals.add(r.journalId);
+    }
+  }
   for (const payment of invoice.payments) {
+    if (reversedPaymentJournals.has(payment.journalId)) continue;
     const original = data.journals.find((j) => j.id === payment.journalId);
     if (original) journals.push(reverseJournal(original, date, `Void payment ${invoice.number}`));
   }
-  return {
+  return finalizePeriodMutation({
     ...data,
     invoices: data.invoices.map((i) => i.id === id ? {
       ...i,
@@ -544,36 +901,49 @@ export function voidInvoice(data: FinanceData, id: string, date = todayIso()): F
     } : i),
     receipts: data.receipts.map((r) => r.invoiceId === id && r.status === "posted" ? {
       ...r,
-      status: "void"
+      status: "void",
+      recon: "pending",
+      ...(revByReceiptId.has(r.id) ? { reversalJournalId: revByReceiptId.get(r.id) } : {}),
     } : r),
     journals
-  };
+  }, data, dates, "void-invoice", `Void ${invoice.number}`);
 }
 export function removeInvoice(data: FinanceData, id: string): FinanceData {
   const invoice = data.invoices.find((i) => i.id === id);
   if (!invoice) throw new Error("Invoice not found");
   const related = data.receipts.filter((r) => r.invoiceId === id);
+  const dates = [invoice.date, ...invoice.payments.map((p) => p.date), ...related.map((r) => r.date)];
+  for (const d of dates) assertOpenPeriod(data, d);
+  for (const r of related) {
+    const kind = r.kind === "payment" ? "payment" : "receipt";
+    assertUnlocked(data, kind, r.id, r.bankId);
+    const locked = lineOnFinishedRecon(data, kind, r.id, r.bankId);
+    if (locked) {
+      throw new Error(`Payment receipt ${r.number} is on the ${locked.statementDate} statement. Undo that rec first.`);
+    }
+  }
   const ids = [
     invoice.journalId,
     ...invoice.payments.map((p) => p.journalId),
     ...related.flatMap((r) => [r.journalId, r.reversalJournalId])
   ];
-  return dropJournalsAndReversals({
+  return finalizePeriodMutation(dropJournalsAndReversals({
     ...data,
     invoices: data.invoices.filter((i) => i.id !== id),
     receipts: data.receipts.filter((r) => r.invoiceId !== id)
-  }, ids);
+  }, ids), data, dates, "delete-invoice", `Delete ${invoice.number}`);
 }
-export function createCashSale(data: FinanceData, input: AnyIn): FinanceData {
+export function createCashSale(data: FinanceData, input: CreateCashSaleInput): FinanceData {
   assertOpenPeriod(data, input.date);
   const bank = data.banks.find((b) => b.id === input.bankId);
   if (!bank) throw new Error("Bank not found");
-  const customer = data.customers.find((c) => c.id === input.customerId);
-  if (!customer) throw new Error("Pick a customer on file, or add them first.");
+  const customer = input.customerId ? data.customers.find((c) => c.id === input.customerId) : undefined;
+  const receivedFrom = String(input.receivedFrom ?? "").trim() || customer?.name || "";
+  if (!receivedFrom) throw new Error("Enter who paid or pick a customer.");
   const method = input.method ?? "cash";
   const checkNumber = input.checkNumber?.trim() ?? "";
   if (methodNeedsReference(method) && !checkNumber) throw new Error(`Enter the ${methodLabel(method).toLowerCase()} reference.`);
-  const lines = input.lines.filter((l: any) => l.description.trim() && l.quantity > 0).map((l: any) => ({
+  const lines = input.lines.filter((l) => l.description.trim() && l.quantity > 0).map((l) => ({
     ...l,
     id: newId(),
     unitPrice: Math.round(l.unitPrice)
@@ -589,7 +959,6 @@ export function createCashSale(data: FinanceData, input: AnyIn): FinanceData {
   const taxSale = amount - subSale;
   const id = newId();
   const number = nextReceiptNumber(data, input.date);
-  const receivedFrom = customer.name;
   const checkBit = method === "check" ? `Check ${checkNumber} ` : method === "card" ? `Card ${checkNumber} ` : method === "echeck" ? `e-Check ${checkNumber} ` : "";
   const journal = makeJournal({
     date: input.date,
@@ -613,7 +982,7 @@ export function createCashSale(data: FinanceData, input: AnyIn): FinanceData {
     kind: "cash-sale",
     method,
     checkNumber,
-    customerId: input.customerId,
+    ...(customer ? { customerId: customer.id } : {}),
     receivedFrom,
     bankId: bank.id,
     lines,
@@ -626,7 +995,7 @@ export function createCashSale(data: FinanceData, input: AnyIn): FinanceData {
     recon: "pending",
     createdAt: journal.createdAt
   };
-  return {
+  return finalizePeriodMutation({
     ...data,
     receipts: [...data.receipts, receipt as Receipt],
     journals: [...data.journals, journal],
@@ -634,17 +1003,170 @@ export function createCashSale(data: FinanceData, input: AnyIn): FinanceData {
       ...data.nextNumbers,
       receipt: data.nextNumbers.receipt + 1
     }
-  };
+  }, data, [input.date], "cash-sale", `Receipt ${number}`);
 }
+
+export function safekeepCheck(
+  data: FinanceData,
+  input: {
+    date: string;
+    postDate?: string;
+    receivedFrom: string;
+    customerId?: string;
+    checkNumber: string;
+    issuingBank?: string;
+    amount: number;
+    bankId?: string;
+    accountId?: string;
+    notes?: string;
+  },
+): FinanceData {
+  assertOpenPeriod(data, input.date);
+  const receivedFrom = String(input.receivedFrom ?? "").trim();
+  if (!receivedFrom) throw new Error("Enter who the check was received from.");
+  const checkNumber = String(input.checkNumber ?? "").trim();
+  if (!checkNumber) throw new Error("Enter the check number.");
+  const amount = assertPositiveCents(input.amount);
+  const id = newId();
+  const number = nextReceiptNumber(data, input.date);
+  const postDate = input.postDate?.trim() || input.date;
+  const fallbackAcct =
+    data.accounts.find((a) => a.code === "4000") ??
+    data.accounts.find((a) => a.type === "income") ??
+    data.accounts.find((a) => !a.bankId);
+  const accountId =
+    input.accountId && data.accounts.some((a) => a.id === input.accountId && !a.bankId)
+      ? input.accountId
+      : fallbackAcct?.id ?? "";
+  const bankId =
+    input.bankId && data.banks.some((b) => b.id === input.bankId)
+      ? input.bankId
+      : data.banks.find((b) => b.id === "bank-safe")?.id ?? data.banks.find((b) => !b.archived)?.id ?? "";
+
+  const receipt: Receipt = {
+    id,
+    number,
+    date: input.date,
+    kind: "safekeep",
+    method: "check",
+    checkNumber,
+    ...(input.customerId ? { customerId: input.customerId } : {}),
+    receivedFrom,
+    bankId,
+    lines: [],
+    amount,
+    taxRate: 0,
+    status: "held",
+    postDate,
+    issuingBank: (input.issuingBank ?? "").trim(),
+    ...(accountId ? { accountId } : {}),
+    memo: (input.notes ?? "").trim(),
+    journalId: "",
+    sortOrder: data.receipts.length,
+    recon: "pending",
+    createdAt: Date.now(),
+  };
+  return finalizePeriodMutation(
+    {
+      ...data,
+      receipts: [...data.receipts, receipt],
+      nextNumbers: {
+        ...data.nextNumbers,
+        receipt: data.nextNumbers.receipt + 1,
+      },
+    },
+    data,
+    [input.date],
+    "safekeep-check",
+    `Safekeep ${number} · Chk ${checkNumber}`,
+  );
+}
+
+export function depositSafekeptCheck(
+  data: FinanceData,
+  id: string,
+  input: { bankId: string; date?: string; accountId?: string },
+): FinanceData {
+  const receipt = data.receipts.find((r) => r.id === id);
+  if (!receipt) throw new Error("Receipt not found");
+  if (receipt.status !== "held") throw new Error("Only held safekept checks can be deposited.");
+  const date = input.date?.trim() || todayIso();
+  assertOpenPeriod(data, receipt.date);
+  assertOpenPeriod(data, date);
+  const bank = data.banks.find((b) => b.id === input.bankId && !b.archived);
+  if (!bank) throw new Error("Pick an active bank to deposit into.");
+  const accountId =
+    input.accountId ||
+    receipt.accountId ||
+    data.accounts.find((a) => a.code === "4000")?.id ||
+    data.accounts.find((a) => a.type === "income")?.id ||
+    "";
+  if (!accountId || !data.accounts.some((a) => a.id === accountId && !a.bankId)) {
+    throw new Error("Pick an income or liability account to credit.");
+  }
+  const journal = makeJournal({
+    date,
+    description: `Deposit Chk ${receipt.checkNumber} (${receipt.number}) — ${receipt.receivedFrom}`.trim(),
+    sourceType: "receipt",
+    sourceId: receipt.id,
+    lines: [
+      { accountId: bank.accountId, debit: receipt.amount, credit: 0, memo: receipt.memo },
+      { accountId, debit: 0, credit: receipt.amount, memo: receipt.memo },
+    ],
+  });
+  return finalizePeriodMutation(
+    {
+      ...data,
+      receipts: data.receipts.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              bankId: bank.id,
+              accountId,
+              date,
+              depositedDate: date,
+              status: "posted" as const,
+              journalId: journal.id,
+              recon: "pending" as const,
+            }
+          : r,
+      ),
+      journals: [...data.journals, journal],
+    },
+    data,
+    [receipt.date, date],
+    "deposit-check",
+    `Deposit ${receipt.number} → ${bank.nickname}`,
+  );
+}
+
 export function voidReceipt(data: FinanceData, id: string, date = todayIso()): FinanceData {
   const receipt = data.receipts.find((r) => r.id === id);
   if (!receipt) throw new Error("Receipt not found");
   if (receipt.status === "void") return data;
-  if (receipt.recon === "reconciled") throw new Error("This line is reconciled. Unlock it first.");
-  const locked = lineOnFinishedRecon(data, receipt.kind === "payment" ? "payment" : "receipt", id);
-  if (locked) {
-    throw new Error(`This line is on the ${locked.statementDate} statement. Undo that rec first.`);
+  if (receipt.status === "held" && !receipt.journalId) {
+    assertOpenPeriod(data, receipt.date);
+    assertOpenPeriod(data, date);
+    return finalizePeriodMutation(
+      {
+        ...data,
+        receipts: data.receipts.map((r) =>
+          r.id === id ? { ...r, status: "void", recon: "pending" } : r,
+        ),
+      },
+      data,
+      [receipt.date, date],
+      "void-receipt",
+      `Void ${receipt.number}`,
+    );
   }
+  const kind = receipt.kind === "payment" ? "payment" : "receipt";
+  assertCanMutateCashLine(data, {
+    kind,
+    sourceId: id,
+    bankId: receipt.bankId,
+    dates: [receipt.date, date],
+  });
   const original = data.journals.find((j) => j.id === receipt.journalId);
   if (!original) throw new Error("Original journal missing");
   const reversal = reverseJournal(original, date, `Void ${receipt.number}`);
@@ -667,7 +1189,7 @@ export function voidReceipt(data: FinanceData, id: string, date = todayIso()): F
       status: invoice.status === "void" ? invoice.status : status
     };
   });
-  return {
+  return finalizePeriodMutation({
     ...data,
     invoices,
     receipts: data.receipts.map((r) => r.id === id ? {
@@ -677,11 +1199,18 @@ export function voidReceipt(data: FinanceData, id: string, date = todayIso()): F
       reversalJournalId: reversal.id
     } : r),
     journals: [...data.journals, reversal]
-  };
+  }, data, [receipt.date, date], "void-receipt", `Void ${receipt.number}`);
 }
 export function removeReceipt(data: FinanceData, id: string): FinanceData {
   const receipt = data.receipts.find((r) => r.id === id);
   if (!receipt) throw new Error("Receipt not found");
+  const kind = receipt.kind === "payment" ? "payment" : "receipt";
+  assertCanMutateCashLine(data, {
+    kind,
+    sourceId: id,
+    bankId: receipt.bankId,
+    dates: [receipt.date],
+  });
   let invoices = data.invoices;
   if (receipt.kind === "payment" && receipt.invoiceId && receipt.paymentId) invoices = invoices.map((invoice) => {
     if (invoice.id !== receipt.invoiceId) return invoice;
@@ -705,11 +1234,11 @@ export function removeReceipt(data: FinanceData, id: string): FinanceData {
       status
     };
   });
-  return dropJournalsAndReversals({
+  return finalizePeriodMutation(dropJournalsAndReversals({
     ...data,
     invoices,
     receipts: data.receipts.filter((r) => r.id !== id)
-  }, [receipt.journalId, receipt.reversalJournalId]);
+  }, [receipt.journalId, receipt.reversalJournalId]), data, [receipt.date], "delete-receipt", `Delete ${receipt.number}`);
 }
 export function reorderReceipts(data: FinanceData, ids: string[]): FinanceData {
   return {
@@ -717,7 +1246,7 @@ export function reorderReceipts(data: FinanceData, ids: string[]): FinanceData {
     receipts: applyOrder(data.receipts, ids)
   };
 }
-export function createBill(data: FinanceData, input: AnyIn): FinanceData {
+export function createBill(data: FinanceData, input: CreateBillInput): FinanceData {
   assertOpenPeriod(data, input.date);
   const vendor = data.vendors.find((v) => v.id === input.vendorId);
   if (!vendor) throw new Error("Vendor not found");
@@ -765,7 +1294,7 @@ export function createBill(data: FinanceData, input: AnyIn): FinanceData {
     createdAt: journal.createdAt,
     taxRate,
   };
-  return {
+  return finalizePeriodMutation({
     ...data,
     bills: [...data.bills, bill as Bill],
     journals: [...data.journals, journal],
@@ -773,9 +1302,9 @@ export function createBill(data: FinanceData, input: AnyIn): FinanceData {
       ...data.nextNumbers,
       bill: data.nextNumbers.bill + 1
     }
-  };
+  }, data, [input.date], "create-bill", `Bill ${number}`);
 }
-export function payBill(data: FinanceData, input: AnyIn): FinanceData {
+export function payBill(data: FinanceData, input: PayBillInput): FinanceData {
   assertOpenPeriod(data, input.date);
   const bill = data.bills.find((b) => b.id === input.billId);
   if (!bill) throw new Error("Bill not found");
@@ -813,7 +1342,7 @@ export function payBill(data: FinanceData, input: AnyIn): FinanceData {
     recon: "pending" as const
   }];
   const status = payments.reduce((s, p) => s + p.amount, 0) >= bill.amount ? "paid" : "partial";
-  return {
+  return finalizePeriodMutation({
     ...data,
     bills: data.bills.map((b) => b.id === bill.id ? {
       ...bill,
@@ -821,12 +1350,21 @@ export function payBill(data: FinanceData, input: AnyIn): FinanceData {
       status
     } as Bill : b),
     journals: [...data.journals, journal]
-  };
+  }, data, [input.date], "pay-bill", `Payment ${bill.number}`);
 }
 export function voidBill(data: FinanceData, id: string, date = todayIso()): FinanceData {
   const bill = data.bills.find((b) => b.id === id);
   if (!bill) throw new Error("Bill not found");
   if (bill.status === "void") return data;
+  const dates = [bill.date, date, ...bill.payments.map((p) => p.date)];
+  for (const d of dates) assertOpenPeriod(data, d);
+  for (const pay of bill.payments) {
+    assertUnlocked(data, "bill-payment", pay.id, pay.bankId);
+    const locked = lineOnFinishedRecon(data, "bill-payment", pay.id, pay.bankId);
+    if (locked) {
+      throw new Error(`A payment on ${bill.number} is on the ${locked.statementDate} statement. Undo that rec first.`);
+    }
+  }
   const journals = [...data.journals];
   if (bill.journalId) {
     const original = data.journals.find((j) => j.id === bill.journalId);
@@ -836,40 +1374,55 @@ export function voidBill(data: FinanceData, id: string, date = todayIso()): Fina
     const original = data.journals.find((j) => j.id === payment.journalId);
     if (original) journals.push(reverseJournal(original, date, `Void payment ${bill.number}`));
   }
-  return {
+  return finalizePeriodMutation({
     ...data,
     bills: data.bills.map((b) => b.id === id ? {
       ...b,
       status: "void"
     } : b),
     journals
-  };
+  }, data, dates, "void-bill", `Void ${bill.number}`);
 }
 export function removeBill(data: FinanceData, id: string): FinanceData {
   const bill = data.bills.find((b) => b.id === id);
   if (!bill) throw new Error("Bill not found");
+  const dates = [bill.date, ...bill.payments.map((p) => p.date)];
+  for (const d of dates) assertOpenPeriod(data, d);
+  for (const pay of bill.payments) {
+    assertUnlocked(data, "bill-payment", pay.id, pay.bankId);
+    const locked = lineOnFinishedRecon(data, "bill-payment", pay.id, pay.bankId);
+    if (locked) {
+      throw new Error(`A payment on ${bill.number} is on the ${locked.statementDate} statement. Undo that rec first.`);
+    }
+  }
   const ids = [bill.journalId, ...bill.payments.map((p) => p.journalId)];
-  return dropJournalsAndReversals({
+  return finalizePeriodMutation(dropJournalsAndReversals({
     ...data,
     bills: data.bills.filter((b) => b.id !== id)
-  }, ids);
+  }, ids), data, dates, "delete-bill", `Delete ${bill.number}`);
 }
 export function removeBillPayment(data: FinanceData, paymentId: string): FinanceData {
   const bill = data.bills.find((b) => b.payments.some((p) => p.id === paymentId));
   if (!bill) throw new Error("Vendor payment not found");
   const pay = bill.payments.find((p) => p.id === paymentId);
   if (!pay) throw new Error("Vendor payment not found");
+  assertCanMutateCashLine(data, {
+    kind: "bill-payment",
+    sourceId: paymentId,
+    bankId: pay.bankId,
+    dates: [pay.date],
+  });
   const payments = bill.payments.filter((p) => p.id !== paymentId);
   const paid = payments.reduce((s, p) => s + p.amount, 0);
   const status = paid <= 0 ? "open" : paid >= bill.amount ? "paid" : "partial";
-  return dropJournalsAndReversals({
+  return finalizePeriodMutation(dropJournalsAndReversals({
     ...data,
     bills: data.bills.map((b) => b.id === bill.id ? {
       ...bill,
       payments,
       status
     } : b)
-  }, [pay.journalId]);
+  }, [pay.journalId]), data, [pay.date], "delete-bill-payment", `Delete payment on ${bill.number}`);
 }
 export function removeCashLine(data: FinanceData, line: CashPick): FinanceData {
   if (!line.sourceId || line.kind === "opening") throw new Error("This line cannot be deleted.");
@@ -879,7 +1432,15 @@ export function removeCashLine(data: FinanceData, line: CashPick): FinanceData {
   if (line.kind === "check") return removeCheck(data, line.sourceId);
   if (line.kind === "receipt" || line.kind === "payment") return removeReceipt(data, line.sourceId);
   if (line.kind === "bill-payment") return removeBillPayment(data, line.sourceId);
-  if (line.kind === "deposit" || line.kind === "expense" || line.kind === "transfer") return dropJournalsAndReversals(data, [line.sourceId]);
+  if (line.kind === "deposit" || line.kind === "expense" || line.kind === "transfer") {
+    return finalizePeriodMutation(
+      dropJournalsAndReversals(data, [line.sourceId]),
+      data,
+      [date],
+      "delete-cash",
+      `Delete ${line.kind}`,
+    );
+  }
   throw new Error("This line cannot be deleted.");
 }
 export function removeCashLines(data: FinanceData, lines: CashPick[]): {
@@ -930,8 +1491,9 @@ export function reorderBills(data: FinanceData, ids: string[]): FinanceData {
     bills: applyOrder(data.bills, ids)
   };
 }
-export function addDeposit(data: FinanceData, input: AnyIn): FinanceData {
+export function addDeposit(data: FinanceData, input: AddDepositInput): FinanceData {
   assertOpenPeriod(data, input.date);
+  const amount = assertPositiveCents(input.amount);
   const bank = data.banks.find((b) => b.id === input.bankId);
   if (!bank) throw new Error("Bank not found");
   const income = input.accountId ? data.accounts.find((a) => a.id === input.accountId) : data.accounts.find((a) => a.code === "4000");
@@ -943,23 +1505,25 @@ export function addDeposit(data: FinanceData, input: AnyIn): FinanceData {
     sourceId: bank.id,
     lines: [{
       accountId: bank.accountId,
-      debit: input.amount,
+      debit: amount,
       credit: 0
     }, {
       accountId: income.id,
       debit: 0,
-      credit: input.amount
+      credit: amount
     }]
   });
-  return {
+  return finalizePeriodMutation({
     ...data,
     journals: [...data.journals, journal]
-  };
+  }, data, [input.date], "add-deposit", journal.description);
 }
-export function addExpense(data: FinanceData, input: AnyIn): FinanceData {
+export function addExpense(data: FinanceData, input: AddExpenseInput): FinanceData {
   assertOpenPeriod(data, input.date);
+  const amount = assertPositiveCents(input.amount);
   const bank = data.banks.find((b) => b.id === input.bankId);
   if (!bank) throw new Error("Bank not found");
+  if (!data.accounts.some((a) => a.id === input.accountId)) throw new Error("Expense account missing");
   const journal = makeJournal({
     date: input.date,
     description: input.memo || `Expense — ${bank.nickname}`,
@@ -967,21 +1531,22 @@ export function addExpense(data: FinanceData, input: AnyIn): FinanceData {
     sourceId: bank.id,
     lines: [{
       accountId: input.accountId,
-      debit: input.amount,
+      debit: amount,
       credit: 0
     }, {
       accountId: bank.accountId,
       debit: 0,
-      credit: input.amount
+      credit: amount
     }]
   });
-  return {
+  return finalizePeriodMutation({
     ...data,
     journals: [...data.journals, journal]
-  };
+  }, data, [input.date], "add-expense", journal.description);
 }
-export function transferBanks(data: FinanceData, input: AnyIn): FinanceData {
+export function transferBanks(data: FinanceData, input: TransferBanksInput): FinanceData {
   assertOpenPeriod(data, input.date);
+  const amount = assertPositiveCents(input.amount);
   const fromId = String(input.fromId || input.fromBankId || "");
   const toId = String(input.toId || input.toBankId || "");
   if (fromId === toId) throw new Error("Pick two different banks");
@@ -995,20 +1560,20 @@ export function transferBanks(data: FinanceData, input: AnyIn): FinanceData {
       sourceType: "transfer",
       lines: [{
         accountId: to.accountId,
-        debit: input.amount,
+        debit: amount,
         credit: 0
       }, {
         accountId: from.accountId,
         debit: 0,
-        credit: input.amount
+        credit: amount
       }]
     }),
     reconByBank: { [from.id]: "pending" as const, [to.id]: "pending" as const },
   };
-  return {
+  return finalizePeriodMutation({
     ...data,
     journals: [...data.journals, journal]
-  };
+  }, data, [input.date], "transfer", journal.description);
 }
 export function upsertBudget(data: FinanceData, item: Omit<BudgetItem, "id"> & { id?: string }): FinanceData {
   if (item.id) return {
@@ -1033,16 +1598,56 @@ export function removeBudget(data: FinanceData, id: string): FinanceData {
     budgetItems: data.budgetItems.filter((b) => b.id !== id)
   };
 }
-export function rescheduleCashLine(data: FinanceData, input: CashPick & { date: string; kind: string }): FinanceData {
-  assertOpenPeriod(data, input.date);
-  assertUnlocked(data, input.kind, input.sourceId);
+export function rescheduleCashLine(
+  data: FinanceData,
+  input: CashPick & { date: string; kind: string; allowReconciled?: boolean },
+): FinanceData {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.date)) throw new Error("Pick a valid date.");
-  if (input.kind === "check") return rescheduleCheck(data, input.sourceId, input.date);
-  if (input.kind === "receipt") return rescheduleReceipt(data, input.sourceId, input.date);
-  if (input.kind === "journal" || input.kind === "transfer" || input.kind === "deposit" || input.kind === "expense") {
-    return setJournalDate(data, input.sourceId, input.date);
+  const oldDate = cashLineDate(data, input.kind, input.sourceId);
+  const wasReconciled =
+    cashReconOf(data, input.kind, input.sourceId, input.bankId) === "reconciled" ||
+    Boolean(lineOnFinishedRecon(data, input.kind, input.sourceId, input.bankId));
+  assertCanMutateCashLine(data, {
+    kind: input.kind,
+    sourceId: input.sourceId,
+    bankId: input.bankId,
+    dates: [oldDate, input.date],
+    allowReconciled: input.allowReconciled,
+  });
+  let next: FinanceData;
+  if (input.kind === "check") next = rescheduleCheck(data, input.sourceId, input.date);
+  else if (input.kind === "receipt" || input.kind === "payment") next = rescheduleReceipt(data, input.sourceId, input.date);
+  else if (input.kind === "journal" || input.kind === "transfer" || input.kind === "deposit" || input.kind === "expense") {
+    next = setJournalDate(data, input.sourceId, input.date);
+  } else {
+    next = rescheduleBillPayment(data, input.sourceId, input.date);
   }
-  return rescheduleBillPayment(data, input.sourceId, input.date);
+  if (input.allowReconciled && wasReconciled) {
+    if (input.kind === "transfer") {
+      next = {
+        ...next,
+        journals: next.journals.map((j) => {
+          if (j.id !== input.sourceId) return j;
+          const resetMap: Record<string, "pending"> = {};
+          for (const bid of Object.keys(j.reconByBank ?? {})) resetMap[bid] = "pending";
+          if (input.bankId) resetMap[input.bankId] = "pending";
+          return { ...j, recon: "pending" as const, reconByBank: resetMap };
+        }),
+      };
+    } else {
+      next = applyCashRecon(next, {
+        kind: input.kind,
+        sourceId: input.sourceId,
+        bankId: input.bankId,
+        recon: "pending",
+      });
+    }
+    next = appendAudit(next, "edit-reconciled", `Rescheduled reconciled ${input.kind} to ${input.date}`, {
+      old: oldDate ?? "",
+      new: input.date,
+    });
+  }
+  return finalizePeriodMutation(next, data, [oldDate, input.date], "reschedule", `${input.kind} → ${input.date}`);
 }
 
 /**
@@ -1172,12 +1777,71 @@ function dropJournalsAndReversals(data: FinanceData, ids: Array<string | undefin
     journals: data.journals.filter((j) => !drop.has(j.id))
   };
 }
-function patchJournalAmount(data: FinanceData, journalId: string, input: AnyIn) {
+function dropOnlyReversals(
+  data: FinanceData,
+  originalJournalIds: Array<string | undefined>,
+  explicitReversalIds: Array<string | undefined> = [],
+): FinanceData {
+  const origSet = new Set(originalJournalIds.filter((id): id is string => Boolean(id)));
+  const drop = new Set(explicitReversalIds.filter((id): id is string => Boolean(id)));
+  for (const j of data.journals) {
+    if (j.sourceType === "reversal" && j.sourceId && origSet.has(j.sourceId)) {
+      drop.add(j.id);
+    }
+  }
+  if (drop.size === 0) return data;
+  return {
+    ...data,
+    journals: data.journals.filter((j) => !drop.has(j.id)),
+  };
+}
+
+function syncReversalsFor(
+  data: FinanceData,
+  originalJournalId: string | undefined,
+  explicitReversalId?: string,
+): FinanceData {
+  if (!originalJournalId) return data;
+  const orig = data.journals.find((j) => j.id === originalJournalId);
+  if (!orig) return data;
+  const hasReversal = data.journals.some(
+    (j) =>
+      j.id === explicitReversalId ||
+      (j.sourceType === "reversal" && j.sourceId === originalJournalId),
+  );
+  if (!hasReversal) return data;
+  return {
+    ...data,
+    journals: data.journals.map((j) => {
+      if (
+        j.id !== explicitReversalId &&
+        !(j.sourceType === "reversal" && j.sourceId === originalJournalId)
+      ) {
+        return j;
+      }
+      return {
+        ...j,
+        lines: orig.lines.map((l) => ({
+          id: newId(),
+          accountId: l.accountId,
+          debit: l.credit,
+          credit: l.debit,
+          memo: l.memo,
+        })),
+      };
+    }),
+  };
+}
+
+function patchJournalAmount(data: FinanceData, journalId: string, input: PatchJournalAmountInput) {
   return {
     ...data,
     journals: data.journals.map((journal) => {
       if (journal.id !== journalId) return journal;
       const amount = input.amount;
+      if (typeof amount === "number" && journal.lines.length > 2) {
+        throw new Error("Multi-line journals cannot have their amount overwritten directly.");
+      }
       const lines = journal.lines.map((line) => {
         const isDebit = line.debit > 0 && line.credit === 0;
         const nextAmount = typeof amount === "number" ? amount : isDebit ? line.debit : line.credit;
@@ -1196,6 +1860,11 @@ function patchJournalAmount(data: FinanceData, journalId: string, input: AnyIn) 
           memo: input.memo ?? line.memo
         };
       });
+      const debit = lines.reduce((s, l) => s + l.debit, 0);
+      const credit = lines.reduce((s, l) => s + l.credit, 0);
+      if (debit !== credit) {
+        throw new Error(`Unbalanced journal patch: debit ${debit} credit ${credit}`);
+      }
       return {
         ...journal,
         date: input.date ?? journal.date,
@@ -1205,31 +1874,80 @@ function patchJournalAmount(data: FinanceData, journalId: string, input: AnyIn) 
     })
   };
 }
-export function updateCheck(data: FinanceData, id: string, patch: Partial<CheckRecord>): FinanceData {
+export function updateCheck(
+  data: FinanceData,
+  id: string,
+  patch: Partial<CheckRecord> & { allowReconciled?: boolean; restore?: boolean },
+): FinanceData {
   const check = data.checks.find((c) => c.id === id);
   if (!check) throw new Error("Check not found");
-  if (check.status === "voided" || check.status === "bounced") throw new Error("Voided checks cannot be edited. Delete them to re-enter.");
+  const isVoided = check.status === "voided" || check.status === "bounced";
   const payee = (patch.payee ?? check.payee).trim();
-  const amount = patch.amount ?? check.amount;
+  const amount = Math.round(patch.amount ?? check.amount);
   const issueDate = patch.issueDate ?? check.issueDate;
-  const postDate = patch.postDate ?? check.postDate;
+  const postDate = patch.postDate ?? issueDate;
   const memo = patch.memo ?? check.memo;
   const checkNumber = (patch.checkNumber ?? check.checkNumber).trim() || check.checkNumber;
   const accountId = patch.accountId ?? check.accountId;
   const bankId = patch.bankId ?? check.bankId;
   if (!payee) throw new Error("Payee is required.");
-  if (amount <= 0) throw new Error("Amount must be greater than zero");
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Amount must be greater than zero");
   const bank = data.banks.find((b) => b.id === bankId);
   if (!bank) throw new Error("Bank not found");
-  const next = patchJournalAmount(data, check.journalId, {
-    date: issueDate,
-    description: `Check ${checkNumber} — ${payee}`,
-    amount,
-    memo,
-    debitAccountId: accountId,
-    creditAccountId: bank.accountId
+  const wasReconciled = check.recon === "reconciled";
+  assertCanMutateCashLine(data, {
+    kind: "check",
+    sourceId: id,
+    bankId: check.bankId,
+    dates: [check.issueDate, issueDate],
+    allowReconciled: patch.allowReconciled,
   });
-  return {
+  const journal = data.journals.find((j) => j.id === check.journalId);
+  const isMultiLine = (journal?.lines.length ?? 0) > 2;
+  let next: FinanceData;
+  if (isMultiLine) {
+    if (amount !== check.amount) {
+      throw new Error("Cannot change the amount of a split payroll check directly. Void or delete it and re-post from Employees → Pay.");
+    }
+    if (accountId !== check.accountId) {
+      throw new Error("Cannot change the expense account of a split payroll check directly.");
+    }
+    const oldBank = data.banks.find((b) => b.id === check.bankId);
+    const description = `Check ${checkNumber} — ${payee}`;
+    next = {
+      ...data,
+      journals: data.journals.map((j) => {
+        if (j.id !== check.journalId) return j;
+        return {
+          ...j,
+          date: issueDate,
+          description,
+          lines: j.lines.map((l) =>
+            oldBank && l.accountId === oldBank.accountId && l.credit > 0
+              ? { ...l, accountId: bank.accountId }
+              : l,
+          ),
+        };
+      }),
+    };
+  } else {
+    next = patchJournalAmount(data, check.journalId, {
+      date: issueDate,
+      description: `Check ${checkNumber} — ${payee}`,
+      amount,
+      memo,
+      debitAccountId: accountId,
+      creditAccountId: bank.accountId
+    });
+  }
+  const restoring = isVoided && Boolean(patch.restore);
+  if (restoring) {
+    next = dropOnlyReversals(next, [check.journalId], [check.reversalJournalId]);
+  } else if (isVoided) {
+    next = syncReversalsFor(next, check.journalId, check.reversalJournalId);
+  }
+  const bankMoved = bankId !== check.bankId;
+  next = {
     ...next,
     checks: next.checks.map((c) => c.id === id ? {
       ...c,
@@ -1240,36 +1958,117 @@ export function updateCheck(data: FinanceData, id: string, patch: Partial<CheckR
       memo,
       checkNumber,
       accountId,
-      bankId
+      bankId,
+      ...(restoring
+        ? { status: "pending" as const, recon: "pending" as const, reversalJournalId: undefined }
+        : bankMoved || (wasReconciled && !isVoided)
+          ? { recon: "pending" as const, status: "pending" as const }
+          : {}),
     } : c)
   };
+  if (restoring) {
+    next = appendAudit(next, "restore-check", `Restored check #${checkNumber}`);
+  } else if (wasReconciled) {
+    next = appendAudit(next, "edit-reconciled", `Edited reconciled check #${checkNumber} (reset to pending)`);
+  }
+  return finalizePeriodMutation(next, data, [check.issueDate, issueDate], "edit-check", `Check ${checkNumber}`);
 }
-export function updateReceipt(data: FinanceData, id: string, patch: Partial<Receipt> & { amount?: number }): FinanceData {
+
+function rescaleReceiptLines(lines: InvoiceLine[], oldSub: number, newSub: number): InvoiceLine[] {
+  if (lines.length === 0 || oldSub <= 0 || newSub === oldSub) return lines;
+  let allocated = 0;
+  const scaled = lines.map((line, i, arr) => {
+    const qty = line.quantity || 1;
+    if (i === arr.length - 1) {
+      const rest = newSub - allocated;
+      return { ...line, unitPrice: Math.round(rest / qty) };
+    }
+    const lineAmt = Math.round(line.quantity * line.unitPrice);
+    const nextAmt = Math.round((lineAmt * newSub) / oldSub);
+    allocated += nextAmt;
+    return { ...line, unitPrice: Math.round(nextAmt / qty) };
+  });
+  const got = invoiceSubtotal(scaled);
+  if (got !== newSub && scaled.length > 0) {
+    const last = scaled.at(-1)!;
+    const qty = last.quantity || 1;
+    const diff = newSub - got;
+    if (qty === 1 || diff % qty === 0) {
+      scaled[scaled.length - 1] = { ...last, unitPrice: last.unitPrice + Math.round(diff / qty) };
+    } else if (qty > 1) {
+      const baseUnit = last.unitPrice;
+      scaled[scaled.length - 1] = { ...last, quantity: qty - 1, unitPrice: baseUnit };
+      scaled.push({ id: newId(), description: last.description, quantity: 1, unitPrice: baseUnit + diff });
+    }
+  }
+  return scaled;
+}
+
+export function updateReceipt(
+  data: FinanceData,
+  id: string,
+  patch: Partial<Receipt> & { amount?: number; allowReconciled?: boolean; restore?: boolean },
+): FinanceData {
   const receipt = data.receipts.find((r) => r.id === id);
   if (!receipt) throw new Error("Receipt not found");
-  if (receipt.status === "void") throw new Error("Voided receipts cannot be edited. Delete them to re-enter.");
+  const isVoid = receipt.status === "void";
   const date = patch.date ?? receipt.date;
+  const number = (patch.number ?? receipt.number).trim() || receipt.number;
   const receivedFrom = (patch.receivedFrom ?? receipt.receivedFrom).trim();
-  const amount = patch.amount ?? receipt.amount;
+  const amount = Math.round(patch.amount ?? receipt.amount);
   const memo = patch.memo ?? receipt.memo;
   const method = patch.method ?? receipt.method;
   const checkNumber = (patch.checkNumber ?? receipt.checkNumber).trim();
   const bankId = patch.bankId ?? receipt.bankId;
+  const postDate = patch.postDate ?? date;
   if (!receivedFrom) throw new Error("Received from is required.");
-  if (amount <= 0) throw new Error("Amount must be greater than zero");
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Amount must be greater than zero");
   if (methodNeedsReference(method) && !checkNumber) throw new Error(`Enter the ${methodLabel(method).toLowerCase()} reference.`);
+  const wasReconciled = receipt.recon === "reconciled";
+
+  // Safekept check still held (no bank journal yet): allow direct edits/restores cleanly.
+  if (receipt.status === "held" && !receipt.journalId) {
+    assertOpenPeriod(data, receipt.date);
+    assertOpenPeriod(data, date);
+    return finalizePeriodMutation(
+      {
+        ...data,
+        receipts: data.receipts.map((r) =>
+          r.id === id
+            ? { ...r, number, date, postDate, receivedFrom, amount, memo, method, checkNumber }
+            : r,
+        ),
+      },
+      data,
+      [receipt.date, date],
+      "edit-receipt",
+      `Receipt ${number}`,
+    );
+  }
+
   const bank = data.banks.find((b) => b.id === bankId);
   if (!bank) throw new Error("Bank not found");
+  assertCanMutateCashLine(data, {
+    kind: receipt.kind === "payment" ? "payment" : "receipt",
+    sourceId: id,
+    bankId: receipt.bankId,
+    dates: [receipt.date, date],
+    allowReconciled: patch.allowReconciled,
+  });
   let next = data;
   if (receipt.kind === "payment" && receipt.invoiceId && receipt.paymentId) {
     const invoice = data.invoices.find((i) => i.id === receipt.invoiceId);
     if (invoice) {
-      const payments = invoice.payments.map((p) => p.id === receipt.paymentId ? {
-        ...p,
-        date,
-        amount,
-        bankId
-      } : p);
+      const existsInInv = invoice.payments.some((p) => p.id === receipt.paymentId);
+      let payments = invoice.payments.map((p) =>
+        p.id === receipt.paymentId ? { ...p, date, amount, bankId } : p,
+      );
+      if (!existsInInv && isVoid && patch.restore) {
+        payments = [
+          ...invoice.payments,
+          { id: receipt.paymentId, date, amount, bankId, journalId: receipt.journalId },
+        ];
+      }
       const paid = payments.reduce((s, p) => s + p.amount, 0);
       const total = invoiceTotal(data, invoice.id);
       if (paid > total) throw new Error("Payment exceeds the invoice total.");
@@ -1285,10 +2084,7 @@ export function updateReceipt(data: FinanceData, id: string, patch: Partial<Rece
     }
   }
   const checkBit = method === "check" ? `Check ${checkNumber} ` : method === "card" ? `Card ${checkNumber} ` : method === "echeck" ? `e-Check ${checkNumber} ` : "";
-  const description = `${checkBit}Receipt ${receipt.number} — ${receivedFrom}`.trim();
-  // Taxed cash sales are 3-line (bank / sales / output VAT). patchJournalAmount would
-  // set every credit line to the full amount and unbalance the journal — same class as
-  // the old invoice-edit bug. Rebuild like createCashSale / updateInvoiceRecord.
+  const description = `${checkBit}Receipt ${number} — ${receivedFrom}`.trim();
   const journal = next.journals.find((j) => j.id === receipt.journalId);
   const taxRate = receipt.taxRate ?? 0;
   const needsVatRebuild =
@@ -1297,7 +2093,6 @@ export function updateReceipt(data: FinanceData, id: string, patch: Partial<Rece
     const sales = next.accounts.find((a) => a.code === "4000");
     const vat = next.accounts.find((a) => a.code === "2200");
     if (!sales) throw new Error("Income account missing");
-    // amount is bank total (gross). Split so sales + VAT credits equal amount exactly.
     const sub = taxRate > 0 ? Math.round((amount * 100) / (100 + taxRate)) : amount;
     const tax = amount - sub;
     const creditLines = tax > 0 && vat
@@ -1322,30 +2117,11 @@ export function updateReceipt(data: FinanceData, id: string, patch: Partial<Rece
     };
     if (receipt.kind === "cash-sale" && receipt.lines.length > 0 && receipt.amount > 0 && amount !== receipt.amount) {
       const oldSub = taxRate > 0 ? Math.round((receipt.amount * 100) / (100 + taxRate)) : receipt.amount;
-      if (oldSub > 0 && sub !== oldSub) {
-        let allocated = 0;
-        const scaled = receipt.lines.map((line, i, arr) => {
-          const qty = line.quantity || 1;
-          if (i === arr.length - 1) {
-            const rest = sub - allocated;
-            return { ...line, unitPrice: Math.round(rest / qty) };
-          }
-          const lineAmt = Math.round(line.quantity * line.unitPrice);
-          const nextAmt = Math.round((lineAmt * sub) / oldSub);
-          allocated += nextAmt;
-          return { ...line, unitPrice: Math.round(nextAmt / qty) };
-        });
-        const got = invoiceSubtotal(scaled);
-        if (got !== sub && scaled.length > 0) {
-          const last = scaled[scaled.length - 1];
-          const qty = last.quantity || 1;
-          scaled[scaled.length - 1] = { ...last, unitPrice: last.unitPrice + Math.round((sub - got) / qty) };
-        }
-        next = {
-          ...next,
-          receipts: next.receipts.map((r) => (r.id === id ? { ...r, lines: scaled } : r)),
-        };
-      }
+      const scaled = rescaleReceiptLines(receipt.lines, oldSub, sub);
+      next = {
+        ...next,
+        receipts: next.receipts.map((r) => (r.id === id ? { ...r, lines: scaled } : r)),
+      };
     }
   } else {
     next = patchJournalAmount(next, receipt.journalId, {
@@ -1355,37 +2131,77 @@ export function updateReceipt(data: FinanceData, id: string, patch: Partial<Rece
       memo,
       debitAccountId: bank.accountId
     });
+    if (receipt.kind === "cash-sale" && receipt.lines.length > 0 && receipt.amount > 0 && amount !== receipt.amount) {
+      const scaled = rescaleReceiptLines(receipt.lines, receipt.amount, amount);
+      next = {
+        ...next,
+        receipts: next.receipts.map((r) => (r.id === id ? { ...r, lines: scaled } : r)),
+      };
+    }
   }
-  return {
+  const restoring = isVoid && Boolean(patch.restore);
+  if (restoring) {
+    next = dropOnlyReversals(next, [receipt.journalId], [receipt.reversalJournalId]);
+  } else if (isVoid) {
+    next = syncReversalsFor(next, receipt.journalId, receipt.reversalJournalId);
+  }
+  const bankMoved = bankId !== receipt.bankId;
+  next = {
     ...next,
     receipts: next.receipts.map((r) => r.id === id ? {
       ...r,
+      number,
       date,
+      postDate,
       receivedFrom,
       amount,
       memo,
       method,
       checkNumber,
-      bankId
+      bankId,
+      ...(restoring
+        ? {
+            status: receipt.journalId ? ("posted" as const) : ("held" as const),
+            recon: "pending" as const,
+            reversalJournalId: undefined,
+          }
+        : bankMoved || (wasReconciled && !isVoid)
+          ? { recon: "pending" as const }
+          : {}),
     } : r)
   };
+  if (restoring) {
+    next = appendAudit(next, "restore-receipt", `Restored receipt ${number}`);
+  } else if (wasReconciled) {
+    next = appendAudit(next, "edit-reconciled", `Edited reconciled receipt ${number} (reset to pending)`);
+  }
+  return finalizePeriodMutation(next, data, [receipt.date, date], "edit-receipt", `Receipt ${number}`);
 }
-export function updateBillRecord(data: FinanceData, id: string, patch: Partial<Bill>): FinanceData {
+export function updateBillRecord(
+  data: FinanceData,
+  id: string,
+  patch: Partial<Bill> & { restore?: boolean },
+): FinanceData {
   const bill = data.bills.find((b) => b.id === id);
   if (!bill) throw new Error("Bill not found");
-  if (bill.status === "void") throw new Error("Voided bills cannot be edited.");
+  const isVoid = bill.status === "void";
   const date = patch.date ?? bill.date;
   const dueDate = patch.dueDate ?? bill.dueDate;
-  const amount = patch.amount ?? bill.amount;
+  const amount = Math.round(patch.amount ?? bill.amount);
   const memo = patch.memo ?? bill.memo;
   const taxRate = patch.taxRate ?? bill.taxRate ?? 0;
+  const accountId = patch.accountId ?? bill.accountId;
+  assertOpenPeriod(data, bill.date);
+  assertOpenPeriod(data, date);
   const paid = bill.payments.reduce((s, p) => s + p.amount, 0);
-  if (amount <= 0) throw new Error("Amount must be greater than zero");
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Amount must be greater than zero");
   if (amount < paid) throw new Error("Amount cannot be less than already paid.");
-  const status = paid <= 0 ? "open" : paid >= amount ? "paid" : "partial";
+  const computedStatus = paid <= 0 ? "open" : paid >= amount ? "paid" : "partial";
+  const restoring = isVoid && Boolean(patch.restore);
+  const status = isVoid && !restoring ? "void" : computedStatus;
   let next = data;
   if (bill.journalId) {
-    const expense = next.accounts.find((a) => a.id === bill.accountId);
+    const expense = next.accounts.find((a) => a.id === accountId);
     const ap = next.accounts.find((a) => a.code === "2000");
     const vat = next.accounts.find((a) => a.code === "1300");
     const journal = next.journals.find((j) => j.id === bill.journalId);
@@ -1424,50 +2240,218 @@ export function updateBillRecord(data: FinanceData, id: string, patch: Partial<B
         date,
         description: `Bill ${bill.number}${memo ? ` — ${memo}` : ""}`,
         amount,
+        debitAccountId: accountId,
         memo
       });
     }
   }
-  return {
+  if (restoring) {
+    next = dropOnlyReversals(next, [bill.journalId, ...bill.payments.map((p) => p.journalId)]);
+  } else if (isVoid) {
+    next = syncReversalsFor(next, bill.journalId);
+  }
+  next = {
     ...next,
     bills: next.bills.map((b) => b.id === id ? {
       ...b,
       date,
       dueDate,
       amount,
+      accountId,
       memo,
       taxRate,
       status
     } : b)
   };
+  if (restoring) {
+    next = appendAudit(next, "restore-bill", `Restored bill ${bill.number}`);
+  }
+  return finalizePeriodMutation(next, data, [bill.date, date], "edit-bill", `Bill ${bill.number}`);
 }
-export function updateJournalEntry(data: FinanceData, id: string, patch: AnyIn): FinanceData {
+export function updateBillPayment(
+  data: FinanceData,
+  billId: string,
+  paymentId: string,
+  patch: UpdateBillPaymentPatch,
+): FinanceData {
+  const bill = data.bills.find((b) => b.id === billId);
+  if (!bill) throw new Error("Bill not found");
+  const pay = bill.payments.find((p) => p.id === paymentId);
+  if (!pay) throw new Error("Vendor payment not found");
+  const date = patch.date ?? pay.date;
+  const amount = Math.round(patch.amount ?? pay.amount);
+  const bankId = patch.bankId ?? pay.bankId;
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Amount must be greater than zero");
+  const bank = data.banks.find((b) => b.id === bankId);
+  if (!bank) throw new Error("Bank not found");
+  const wasReconciled = pay.recon === "reconciled";
+  assertCanMutateCashLine(data, {
+    kind: "bill-payment",
+    sourceId: paymentId,
+    bankId: pay.bankId,
+    dates: [pay.date, date],
+    allowReconciled: patch.allowReconciled,
+  });
+  const payments = bill.payments.map((p) =>
+    p.id === paymentId
+      ? {
+          ...p,
+          date,
+          amount,
+          bankId,
+          ...(wasReconciled || bankId !== pay.bankId ? { recon: "pending" as const } : {}),
+        }
+      : p,
+  );
+  const paid = payments.reduce((s, p) => s + p.amount, 0);
+  if (paid > bill.amount) throw new Error("Total payments exceed bill amount.");
+  const status = bill.status === "void" ? "void" : paid <= 0 ? "open" : paid >= bill.amount ? "paid" : "partial";
+  const vendor = data.vendors.find((v) => v.id === bill.vendorId);
+  let next = patchJournalAmount(data, pay.journalId, {
+    date,
+    description: `Payment ${bill.number} — ${vendor?.name ?? ""}`,
+    amount,
+    creditAccountId: bank.accountId,
+  });
+  next = {
+    ...next,
+    bills: next.bills.map((b) => (b.id === bill.id ? { ...b, payments, status } : b)),
+  };
+  if (wasReconciled) {
+    next = appendAudit(next, "edit-reconciled", `Edited reconciled bill payment on ${bill.number} (reset to pending)`);
+  }
+  return finalizePeriodMutation(next, data, [pay.date, date], "edit-bill-payment", `Payment ${bill.number}`);
+}
+export function updateJournalEntry(data: FinanceData, id: string, patch: UpdateJournalEntryInput): FinanceData {
   const journal = data.journals.find((j) => j.id === id);
   if (!journal) throw new Error("Entry not found");
   if (journal.sourceType !== "deposit" && journal.sourceType !== "expense" && journal.sourceType !== "transfer") throw new Error("Open the source document to edit this line.");
-  const amount = patch.amount ?? journal.lines.reduce((s, l) => s + l.debit, 0);
-  if (amount <= 0) throw new Error("Amount must be greater than zero");
-  return patchJournalAmount(data, id, {
+  const nextDate = patch.date ?? journal.date;
+  const wasReconciled =
+    journal.sourceType === "transfer"
+      ? journalAnyLegReconciled(journal) || journal.recon === "reconciled"
+      : journal.recon === "reconciled";
+  assertCanMutateCashLine(data, {
+    kind: journal.sourceType,
+    sourceId: id,
+    dates: [journal.date, nextDate],
+    allowReconciled: patch.allowReconciled,
+  });
+  const amount = Math.round(patch.amount ?? journal.lines.reduce((s, l) => s + l.debit, 0));
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Amount must be greater than zero");
+
+  let debitAccountId: string | undefined;
+  let creditAccountId: string | undefined;
+  let bankChanged = false;
+  let reconByBank = journal.reconByBank;
+
+  if (journal.sourceType === "expense") {
+    if (patch.accountId) debitAccountId = patch.accountId;
+    if (patch.bankId) {
+      const bank = data.banks.find((b) => b.id === patch.bankId);
+      if (!bank) throw new Error("Bank not found");
+      const prevCredit = journal.lines.find((l) => l.credit > 0)?.accountId;
+      bankChanged = prevCredit !== bank.accountId;
+      creditAccountId = bank.accountId;
+    }
+  } else if (journal.sourceType === "deposit") {
+    if (patch.bankId) {
+      const bank = data.banks.find((b) => b.id === patch.bankId);
+      if (!bank) throw new Error("Bank not found");
+      const prevDebit = journal.lines.find((l) => l.debit > 0)?.accountId;
+      bankChanged = prevDebit !== bank.accountId;
+      debitAccountId = bank.accountId;
+    }
+    if (patch.accountId) creditAccountId = patch.accountId;
+  } else if (journal.sourceType === "transfer") {
+    const oldDebitId = journal.lines.find((l) => l.debit > 0)?.accountId;
+    const oldCreditId = journal.lines.find((l) => l.credit > 0)?.accountId;
+    const oldToBank = data.banks.find((b) => b.accountId === oldDebitId);
+    const oldFromBank = data.banks.find((b) => b.accountId === oldCreditId);
+    const nextFromBank = patch.fromBankId ? data.banks.find((b) => b.id === patch.fromBankId) : oldFromBank;
+    const nextToBank = patch.toBankId ? data.banks.find((b) => b.id === patch.toBankId) : oldToBank;
+    if ((patch.fromBankId && !nextFromBank) || (patch.toBankId && !nextToBank)) {
+      throw new Error("Bank not found");
+    }
+    if (nextFromBank && nextToBank && nextFromBank.id === nextToBank.id) {
+      throw new Error("Choose two different banks for a transfer.");
+    }
+    if (nextFromBank) {
+      creditAccountId = nextFromBank.accountId;
+      if (oldFromBank && nextFromBank.id !== oldFromBank.id) {
+        bankChanged = true;
+        if (reconByBank) {
+          const { [oldFromBank.id]: _old, ...rest } = reconByBank;
+          reconByBank = { ...rest, [nextFromBank.id]: "pending" };
+        }
+      } else if (wasReconciled && reconByBank) {
+        reconByBank = { ...reconByBank, [nextFromBank.id]: "pending" };
+      }
+    }
+    if (nextToBank) {
+      debitAccountId = nextToBank.accountId;
+      if (oldToBank && nextToBank.id !== oldToBank.id) {
+        bankChanged = true;
+        if (reconByBank) {
+          const { [oldToBank.id]: _old, ...rest } = reconByBank;
+          reconByBank = { ...rest, [nextToBank.id]: "pending" };
+        }
+      } else if (wasReconciled && reconByBank) {
+        reconByBank = { ...reconByBank, [nextToBank.id]: "pending" };
+      }
+    }
+  }
+
+  let next = patchJournalAmount(data, id, {
     date: patch.date,
     description: patch.description,
-    amount
+    amount,
+    debitAccountId,
+    creditAccountId,
   });
+
+  if (wasReconciled || bankChanged || reconByBank !== journal.reconByBank) {
+    next = {
+      ...next,
+      journals: next.journals.map((j) =>
+        j.id !== id
+          ? j
+          : {
+              ...j,
+              ...(j.sourceType === "transfer" ? { recon: "pending" as const } : { recon: "pending" as const }),
+              ...(reconByBank ? { reconByBank } : {}),
+            },
+      ),
+    };
+  }
+  if (wasReconciled) {
+    next = appendAudit(next, "edit-reconciled", `Edited reconciled ${journal.sourceType} (reset to pending)`);
+  }
+  return finalizePeriodMutation(next, data, [journal.date, nextDate], "edit-journal", journal.description);
 }
-export function updateInvoiceRecord(data: FinanceData, id: string, patch: AnyIn): FinanceData {
+export function updateInvoiceRecord(
+  data: FinanceData,
+  id: string,
+  patch: UpdateInvoicePatch,
+): FinanceData {
   const invoice = data.invoices.find((i) => i.id === id);
   if (!invoice) throw new Error("Invoice not found");
-  if (invoice.status === "void") throw new Error("Voided invoices cannot be edited.");
+  const isVoid = invoice.status === "void";
   const date = patch.date ?? invoice.date;
   const dueDate = patch.dueDate ?? invoice.dueDate;
   const notes = patch.notes ?? invoice.notes;
+  assertOpenPeriod(data, invoice.date);
+  assertOpenPeriod(data, date);
   let lines = invoice.lines;
   if (patch.lines) {
-    lines = patch.lines.filter((l: any) => l.description?.trim() && l.quantity > 0).map((l: any, i: number) => ({
-      id: l.id || invoice.lines[i]?.id || newId(),
-      description: String(l.description).trim(),
-      quantity: l.quantity,
-      unitPrice: Math.round(l.unitPrice)
-    }));
+    lines = patch.lines
+      .filter((l): l is Partial<LineItemInput> & { description: string; quantity: number } => Boolean(l.description?.trim() && (l.quantity ?? 0) > 0))
+      .map((l, i) => ({
+        id: l.id || invoice.lines[i]?.id || newId(),
+        description: String(l.description).trim(),
+        quantity: l.quantity,
+        unitPrice: Math.round(l.unitPrice ?? 0),
+      }));
     if (lines.length === 0) throw new Error("Add at least one line");
   }
   const taxRate = patch.taxRate ?? invoice.taxRate;
@@ -1476,10 +2460,14 @@ export function updateInvoiceRecord(data: FinanceData, id: string, patch: AnyIn)
   const total = sub + invoiceTax(sub, taxRate, taxRate > 0);
   const paid = invoice.payments.reduce((s, p) => s + p.amount, 0);
   if (total < paid) throw new Error("Total cannot be less than already paid.");
-  const status = invoice.status === "draft" ? "draft" : paid <= 0 ? "sent" : paid >= total ? "paid" : "partial";
+  const restoring = isVoid && Boolean(patch.restore);
+  const nextBaseStatus = invoice.status === "draft" && patch.status === "sent" ? "sent" : restoring ? "sent" : invoice.status;
+  const computedStatus = nextBaseStatus === "draft" ? "draft" : paid <= 0 ? "sent" : paid >= total ? "paid" : "partial";
+  const status = isVoid && !restoring ? "void" : computedStatus;
   const customer = data.customers.find((c) => c.id === invoice.customerId);
   let next = data;
-  if (invoice.journalId) {
+  let journalId = invoice.journalId;
+  if (invoice.journalId || (status !== "draft" && total > 0)) {
     const ar = next.accounts.find((a) => a.code === "1200");
     const sales = next.accounts.find((a) => a.code === "4000");
     const vat = next.accounts.find((a) => a.code === "2200");
@@ -1492,27 +2480,57 @@ export function updateInvoiceRecord(data: FinanceData, id: string, patch: AnyIn)
         ]
       : [{ id: newId(), accountId: sales.id, debit: 0, credit: total, memo: "" }];
     const description = `Invoice ${invoice.number} — ${customer?.name ?? ""}`.trim();
-    const rebuilt = [
-      { id: newId(), accountId: ar.id, debit: total, credit: 0, memo: "" },
-      ...creditLines,
-    ];
-    const deb = rebuilt.reduce((s, l) => s + l.debit, 0);
-    const cred = rebuilt.reduce((s, l) => s + l.credit, 0);
-    if (deb !== cred) throw new Error(`Unbalanced invoice journal: debit ${deb} credit ${cred}`);
+    if (invoice.journalId) {
+      const rebuilt = [
+        { id: newId(), accountId: ar.id, debit: total, credit: 0, memo: "" },
+        ...creditLines,
+      ];
+      const deb = rebuilt.reduce((s, l) => s + l.debit, 0);
+      const cred = rebuilt.reduce((s, l) => s + l.credit, 0);
+      if (deb !== cred) throw new Error(`Unbalanced invoice journal: debit ${deb} credit ${cred}`);
+      next = {
+        ...next,
+        journals: next.journals.map((journal) => {
+          if (journal.id !== invoice.journalId) return journal;
+          return {
+            ...journal,
+            date,
+            description,
+            lines: rebuilt,
+          };
+        }),
+      };
+    } else {
+      const created = makeJournal({
+        date,
+        description,
+        sourceType: "invoice",
+        sourceId: invoice.id,
+        lines: [{ accountId: ar.id, debit: total, credit: 0 }, ...creditLines],
+      });
+      journalId = created.id;
+      next = { ...next, journals: [...next.journals, created] };
+    }
+  }
+  if (restoring) {
+    const childReceipts = next.receipts.filter((r) => r.invoiceId === id && r.status === "void");
+    next = dropOnlyReversals(
+      next,
+      [journalId, ...invoice.payments.map((p) => p.journalId), ...childReceipts.map((r) => r.journalId)],
+      childReceipts.map((r) => r.reversalJournalId),
+    );
     next = {
       ...next,
-      journals: next.journals.map((journal) => {
-        if (journal.id !== invoice.journalId) return journal;
-        return {
-          ...journal,
-          date,
-          description,
-          lines: rebuilt,
-        };
-      }),
+      receipts: next.receipts.map((r) =>
+        r.invoiceId === id && r.status === "void"
+          ? { ...r, status: "posted" as const, recon: "pending" as const, reversalJournalId: undefined }
+          : r,
+      ),
     };
+  } else if (isVoid) {
+    next = syncReversalsFor(next, journalId);
   }
-  return {
+  next = {
     ...next,
     invoices: next.invoices.map((i) => i.id === id ? {
       ...i,
@@ -1521,9 +2539,14 @@ export function updateInvoiceRecord(data: FinanceData, id: string, patch: AnyIn)
       notes,
       lines,
       taxRate,
-      status
+      status,
+      journalId,
     } : i)
   };
+  if (restoring) {
+    next = appendAudit(next, "restore-invoice", `Restored invoice ${invoice.number}`);
+  }
+  return finalizePeriodMutation(next, data, [invoice.date, date], "edit-invoice", `Invoice ${invoice.number}`);
 }
 export function updateSettings(data: FinanceData, patch: Partial<Settings>): FinanceData {
   const settings = {
@@ -1563,16 +2586,27 @@ function ensurePhPayrollAccounts(accounts: FinanceData["accounts"]): FinanceData
   add("5310", "acct-5310", "Employer contributions", "expense");
   return next;
 }
-export function reassignCashBank(data: FinanceData, input: AnyIn): FinanceData {
+export function reassignCashBank(data: FinanceData, input: ReassignCashBankInput): FinanceData {
   if (input.kind === "opening") throw new Error("Opening balance stays on its banks.");
-  assertUnlocked(data, input.kind, input.sourceId);
+  const date = cashLineDate(data, input.kind, input.sourceId);
+  assertCanMutateCashLine(data, {
+    kind: input.kind,
+    sourceId: input.sourceId,
+    bankId: input.fromBankId,
+    dates: [date],
+  });
   const bank = data.banks.find((b) => b.id === input.bankId);
   if (!bank || bank.archived) throw new Error("Bank not found");
-  if (input.kind === "check") return updateCheck(data, input.sourceId, { bankId: input.bankId });
-  if (input.kind === "receipt" || input.kind === "payment") return updateReceipt(data, input.sourceId, { bankId: input.bankId });
-  if (input.kind === "bill-payment") return reassignBillPayment(data, input.sourceId, input.bankId);
-  if (input.kind === "deposit" || input.kind === "expense" || input.kind === "transfer") return reassignJournalBank(data, input.sourceId, input.bankId, input.fromBankId);
-  throw new Error("This line cannot move banks.");
+  let next: FinanceData;
+  if (input.kind === "check") next = updateCheck(data, input.sourceId, { bankId: input.bankId });
+  else if (input.kind === "receipt" || input.kind === "payment") next = updateReceipt(data, input.sourceId, { bankId: input.bankId });
+  else if (input.kind === "bill-payment") next = reassignBillPayment(data, input.sourceId, input.bankId);
+  else if (input.kind === "deposit" || input.kind === "expense" || input.kind === "transfer") {
+    next = reassignJournalBank(data, input.sourceId, input.bankId, input.fromBankId);
+  } else {
+    throw new Error("This line cannot move banks.");
+  }
+  return finalizePeriodMutation(next, data, [date], "reassign-bank", `${input.kind} → ${bank.nickname}`);
 }
 export function reassignCashBanks(data: FinanceData, lines: CashPick[], bankId: string): FinanceData {
   return lines.reduce((acc, line) => reassignCashBank(acc, {
@@ -1595,7 +2629,8 @@ function reassignBillPayment(data: FinanceData, paymentId: string, bankId: strin
       ...b,
       payments: b.payments.map((p) => p.id === paymentId ? {
         ...p,
-        bankId
+        bankId,
+        recon: "pending" as const,
       } : p)
     } : b)
   };
@@ -1616,13 +2651,14 @@ function reassignJournalBank(data: FinanceData, journalId: string, toBankId: str
     journals: data.journals.map((j) => {
       if (j.id !== journalId) return j;
       let reconByBank = j.reconByBank;
-      if (reconByBank && Object.prototype.hasOwnProperty.call(reconByBank, fromBank.id)) {
-        const { [fromBank.id]: moved, ...rest } = reconByBank;
-        reconByBank = { ...rest, [toBank.id]: moved };
+      if (reconByBank && Object.hasOwn(reconByBank, fromBank.id)) {
+        const { [fromBank.id]: _moved, ...rest } = reconByBank;
+        reconByBank = { ...rest, [toBank.id]: "pending" };
       }
       return {
         ...j,
         description,
+        ...(j.sourceType === "transfer" ? {} : { recon: "pending" as const }),
         ...(reconByBank ? { reconByBank } : {}),
         lines: j.lines.map((l) => l.accountId === fromBank.accountId ? {
           ...l,
@@ -1645,7 +2681,7 @@ function cashReconOf(data: FinanceData, kind: string, sourceId: string, bankId?:
   if (kind === "deposit" || kind === "expense" || kind === "transfer" || kind === "journal") {
     const journal = data.journals.find((j) => j.id === sourceId);
     if (!journal) return "pending";
-    if (kind === "transfer") {
+    if (kind === "transfer" || journal.sourceType === "transfer") {
       if (bankId) return journalLegRecon(journal, bankId);
       // No bank: any reconciled leg locks edit/delete/reschedule of the shared journal.
       return journalAnyLegReconciled(journal) ? "reconciled" : (journal.recon ?? "pending");
@@ -1661,7 +2697,7 @@ function assertUnlocked(data: FinanceData, kind: string, sourceId: string, bankI
   }
 }
 
-export function setCashRecon(data: FinanceData, input: AnyIn): FinanceData {
+export function setCashRecon(data: FinanceData, input: SetCashReconInput): FinanceData {
   if (input.recon === "reconciled") {
     throw new Error("Mark reconciled from Reconcile → Finish statement.");
   }
@@ -1671,7 +2707,8 @@ export function setCashRecon(data: FinanceData, input: AnyIn): FinanceData {
   }
   const date = cashLineDate(data, input.kind, input.sourceId);
   if (date) assertOpenPeriod(data, date);
-  return applyCashRecon(data, input);
+  const next = applyCashRecon(data, input);
+  return finalizePeriodMutation(next, data, [date], "recon-status", `${input.kind} → ${input.recon}`);
 }
 
 function cashLineDate(data: FinanceData, kind: string, sourceId: string): string {
@@ -1689,7 +2726,7 @@ function cashLineDate(data: FinanceData, kind: string, sourceId: string): string
   return "";
 }
 
-function applyCashRecon(data: FinanceData, input: AnyIn): FinanceData {
+function applyCashRecon(data: FinanceData, input: SetCashReconInput): FinanceData {
   const recon = input.recon === "cleared" || input.recon === "reconciled" ? input.recon : "pending";
   if (input.kind === "check") {
     const check = data.checks.find((c) => c.id === input.sourceId);
@@ -1726,14 +2763,15 @@ function applyCashRecon(data: FinanceData, input: AnyIn): FinanceData {
     if (!journal) throw new Error("Entry not found");
     // Transfers: only the selected bank leg. Deposits/expenses keep shared journal.recon.
     if (input.kind === "transfer") {
-      if (!input.bankId) throw new Error("Pick which bank leg to reconcile.");
+      const targetBankId = input.bankId;
+      if (!targetBankId) throw new Error("Pick which bank leg to reconcile.");
       return {
         ...data,
         journals: data.journals.map((j) => {
           if (j.id !== input.sourceId) return j;
           return {
             ...j,
-            reconByBank: { ...(j.reconByBank ?? {}), [input.bankId]: recon },
+            reconByBank: { ...(j.reconByBank ?? {}), [targetBankId]: recon },
           };
         })
       };
@@ -1758,7 +2796,9 @@ export function purgeClosedThrough(data: FinanceData, throughDate: string) {
   };
 }
 
-const AUDIT_WHO = "this browser";
+function auditWho() {
+  return runtimeDevicePhrase();
+}
 
 function appendAudit(
   data: FinanceData,
@@ -1769,7 +2809,7 @@ function appendAudit(
   const event: AuditEvent = {
     id: newId(),
     at: Date.now(),
-    who: AUDIT_WHO,
+    who: auditWho(),
     action,
     detail,
     old: extra?.old ?? "",
@@ -1782,8 +2822,8 @@ function appendAudit(
 export function closeBooks(data: FinanceData, throughDate: string, packetPrinted = false): FinanceData {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(throughDate)) throw new Error("Pick a valid date.");
   const current = (data.settings.closedThrough ?? "").trim();
-  if (current && throughDate < current) {
-    throw new Error(`Already closed through ${current}. Reopen first if you must move the date back.`);
+  if (current && throughDate <= current) {
+    throw new Error(`Already closed through ${current}. Reopen first if you must move or re-close that date.`);
   }
   const check = closeChecklist(data, throughDate);
   if (!check.ok) throw new Error(check.blockers[0] || "Close checklist is not clear.");
@@ -1853,6 +2893,7 @@ export function finishRecon(
   },
 ): FinanceData {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(input.statementDate)) throw new Error("Pick a statement date.");
+  assertOpenPeriod(data, input.statementDate);
   const bank = data.banks.find((b) => b.id === input.bankId);
   if (!bank) throw new Error("Bank not found");
   const last = lastReconBefore(data, input.bankId, input.statementDate);
@@ -1910,20 +2951,23 @@ export function finishRecon(
     ),
     reconHistory: [...(next.reconHistory ?? []), report],
   };
-  return appendAudit(next, "recon", `Finished ${bank.nickname} statement ${input.statementDate}.`, {
-    old: formatMoney(last ? last.statementEnding : beginning, data.settings.currency),
-    new: formatMoney(input.statementEnding, data.settings.currency),
-  });
+  return finalizePeriodMutation(
+    appendAudit(next, "recon", `Finished ${bank.nickname} statement ${input.statementDate}.`, {
+      old: formatMoney(last ? last.statementEnding : beginning, data.settings.currency),
+      new: formatMoney(input.statementEnding, data.settings.currency),
+    }),
+    data,
+    [input.statementDate],
+    "recon",
+    `${bank.nickname} ${input.statementDate}`,
+  );
 }
 
 export function undoLastRecon(data: FinanceData, bankId: string): FinanceData {
-  const history = (data.reconHistory ?? []).filter((r) => r.bankId === bankId);
+  const history = recsForBank(data, bankId);
   const last = history.at(-1);
   if (!last) throw new Error("No finished statement on this bank.");
-  const closed = (data.settings.closedThrough ?? "").trim();
-  if (closed && last.statementDate <= closed) {
-    throw new Error(`That statement is inside the closed period (${closed}). Reopen first.`);
-  }
+  assertOpenPeriod(data, last.statementDate);
   let next = data;
   for (const line of last.lines) {
     next = applyCashRecon(next, {
@@ -1934,7 +2978,7 @@ export function undoLastRecon(data: FinanceData, bankId: string): FinanceData {
     });
   }
   const rest = (next.reconHistory ?? []).filter((r) => r.id !== last.id);
-  const prev = rest.filter((r) => r.bankId === bankId).at(-1);
+  const prev = recsForBank({ ...next, reconHistory: rest }, bankId).at(-1);
   const bank = next.banks.find((b) => b.id === bankId);
   next = {
     ...next,
@@ -1949,10 +2993,16 @@ export function undoLastRecon(data: FinanceData, bankId: string): FinanceData {
         : b,
     ),
   };
-  return appendAudit(next, "recon-undo", `Undid ${bank?.nickname ?? "bank"} statement ${last.statementDate}.`, {
-    old: formatMoney(last.statementEnding, data.settings.currency),
-    new: prev ? formatMoney(prev.statementEnding, data.settings.currency) : "",
-  });
+  return finalizePeriodMutation(
+    appendAudit(next, "recon-undo", `Undid ${bank?.nickname ?? "bank"} statement ${last.statementDate}.`, {
+      old: formatMoney(last.statementEnding, data.settings.currency),
+      new: prev ? formatMoney(prev.statementEnding, data.settings.currency) : "",
+    }),
+    data,
+    [last.statementDate],
+    "recon-undo",
+    `${bank?.nickname ?? "bank"} ${last.statementDate}`,
+  );
 }
 
 export function postReconAdjustment(
@@ -1980,7 +3030,7 @@ export function postReconAdjustment(
           accountId: income.id,
           memo: input.memo || "Interest earned",
         });
-  const journal = next.journals[next.journals.length - 1];
+  const journal = next.journals.at(-1);
   const money = formatMoney(amount, data.settings.currency);
   return { data: appendAudit(next, "recon-adj", `${input.kind === "fee" ? "Service charge" : "Interest"} ${money}`, { new: money }), journalId: journal?.id ?? "" };
 }
@@ -2134,7 +3184,7 @@ export function postDueRecurring(
 
 
 
-export function addEmployee(data: FinanceData, input: AnyIn): FinanceData {
+export function addEmployee(data: FinanceData, input: AddEmployeeInput): FinanceData {
   const name = String(input.name ?? "").trim();
   if (!name) throw new Error("Enter an employee name.");
   const employee = {
@@ -2238,10 +3288,13 @@ export function payEmployee(data: FinanceData, input: {
   const bank = data.banks.find((b) => b.id === bankId);
   if (!bank) throw new Error("Pick a bank to pay from.");
   const hours = Number(input.hours);
-  let amount = Math.round(Number(input.amount) || 0);
-  if (employee.payType === "hourly" && Number.isFinite(hours) && hours > 0) {
-    amount = Math.round(hours * employee.rate);
-  }
+  const explicitAmount = Math.round(Number(input.amount) || 0);
+  const amount =
+    explicitAmount > 0
+      ? explicitAmount
+      : employee.payType === "hourly" && Number.isFinite(hours) && hours > 0
+        ? Math.round(hours * employee.rate)
+        : 0;
   if (amount <= 0) throw new Error("Enter a paycheck amount.");
   const extra = Math.max(0, Math.round(Number(input.withholding) || 0));
   const moduleOn = data.settings.modulePhPayroll === true;
@@ -2338,7 +3391,7 @@ export function payEmployee(data: FinanceData, input: {
   const deb = journal.lines.reduce((s, l) => s + l.debit, 0);
   const cred = journal.lines.reduce((s, l) => s + l.credit, 0);
   if (deb !== cred) throw new Error(`Unbalanced paycheck journal: debit ${deb} credit ${cred}`);
-  return {
+  return finalizePeriodMutation({
     ...working,
     checks: [...working.checks, {
       id,
@@ -2365,7 +3418,7 @@ export function payEmployee(data: FinanceData, input: {
         [bank.id]: nextNum + 1,
       },
     },
-  };
+  }, data, [date], "pay-employee", `Check ${checkNumber} — ${employee.name}`);
 }
 
 const PERIOD_LABEL = {
@@ -2375,11 +3428,11 @@ const PERIOD_LABEL = {
   monthly: "monthly",
 } as const;
 
-/** Post paychecks for every active salary employee. Hourly staff need hours — skip those. */
+/** Post paychecks for every active salary employee due in this pay period. Hourly staff need hours — skip those. */
 export function payEmployees(
   data: FinanceData,
   input: { date?: string; bankId?: string; withholding?: number; statutory?: boolean },
-): { data: FinanceData; posted: number; skippedHourly: number } {
+): { data: FinanceData; posted: number; skippedHourly: number; skippedAlreadyPaid: number } {
   const date = input.date || todayIso();
   if (staffPayrollLumpCovers(data, date)) {
     throw new Error(
@@ -2388,19 +3441,24 @@ export function payEmployees(
   }
   if (salariedPayAlreadyPosted(data, date)) {
     throw new Error(
-      "This month already has paychecks for salaried staff. Pay all would post them again. Use a single slip only for an extra payment.",
+      "This pay period already has paychecks for all active salaried staff. Use a single slip only for an extra payment.",
     );
   }
   const active = (data.employees ?? []).filter((e) => e.active);
   let working = data;
   let posted = 0;
   let skippedHourly = 0;
+  let skippedAlreadyPaid = 0;
   for (const emp of active) {
     if (emp.payType === "hourly") {
       skippedHourly += 1;
       continue;
     }
     if (emp.rate <= 0) continue;
+    if (employeePayAlreadyPosted(working, emp.id, date)) {
+      skippedAlreadyPaid += 1;
+      continue;
+    }
     const period = emp.payPeriod ?? "monthly";
     const amount = periodPayAmount(emp.rate, period, emp.payType);
     if (amount <= 0) continue;
@@ -2415,6 +3473,11 @@ export function payEmployees(
     });
     posted += 1;
   }
+  if (posted === 0 && skippedAlreadyPaid > 0) {
+    throw new Error(
+      "This pay period already has paychecks for all active salaried staff. Use a single slip only for an extra payment.",
+    );
+  }
   if (posted === 0 && skippedHourly === 0) throw new Error("No active salaried employees to pay.");
-  return { data: working, posted, skippedHourly };
+  return { data: working, posted, skippedHourly, skippedAlreadyPaid };
 }

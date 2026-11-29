@@ -4,24 +4,24 @@ cd /d "%~dp0."
 cd /d "..\.."
 if not exist "package.json" goto :noroots
 
-if exist "src-tauri\target\release\Finance Manager.exe" (
-  start "" "src-tauri\target\release\Finance Manager.exe"
+if exist "src-tauri\target\release\prowtege.exe" (
+  start "" "src-tauri\target\release\prowtege.exe"
   exit /b 0
 )
-if exist "src-tauri\target\release\finance-manager.exe" (
-  start "" "src-tauri\target\release\finance-manager.exe"
+if exist "src-tauri\target\release\Prowtege.exe" (
+  start "" "src-tauri\target\release\Prowtege.exe"
   exit /b 0
 )
 
-echo Install Finance Manager first.
-echo Double-click deploy.bat at the repo root, then run the NSIS setup under:
-echo   src-tauri\target\release\bundle\nsis\
-echo After install, launch Finance Manager from the Start menu.
+echo Install Prowtege first.
+echo Double-click deploy.bat at the repo root, then run the setup under:
+echo   builds\windows\
+echo After install, launch Prowtege from the Start menu or Desktop.
 echo.
 pause
 exit /b 1
 
 :noroots
-echo ERROR: Could not find the Finance Manager repo root.
+echo ERROR: Could not find the Prowtege repo root.
 pause
 exit /b 1

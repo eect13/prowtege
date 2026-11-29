@@ -8,7 +8,7 @@ if not exist "scripts\deploy.mjs" goto :noroots
 where node >nul 2>nul
 if errorlevel 1 goto :nonode
 
-echo Building Finance Manager for Windows (.exe)...
+echo Building Prowtege for Windows (.exe / .msi)...
 echo Leave this window open. First build can take a few minutes.
 echo.
 node scripts\deploy.mjs
@@ -18,8 +18,8 @@ pause
 exit /b 0
 
 :noroots
-echo ERROR: Could not find the Finance Manager repo root.
-echo Double-click deploy.bat at the unzipped GitHub folder instead.
+echo ERROR: Could not find the Prowtege repo root.
+echo Double-click deploy.bat at the repo root instead.
 pause
 exit /b 1
 

@@ -1,100 +1,69 @@
-# Finance Manager v3.63.63
+# Prowtege v5.6.0
 
-Treasury books in a **desktop window**, and in the browser. Banks, receipts, checks, invoices, bills, **employees**, and a **bank register**.
+**Offline-first double-entry treasury & accounting ledger** built for desktop (Tauri 2), Android (APK), and local static web — with zero cloud dependency, accounts, or subscriptions.
 
-Pacific Harbor Trading is the default **sample company** — a full 2026 year of trading for a mid-size warehouse, about **40 customers**, **30 vendors**, **14 employees**, and **~1,700 documents**. Payee is the customer or vendor name; memo is the reason. Create more companies from the name in the header or from Settings. **Remove sample** deletes that file from this browser; **Restore last local copy** puts back the last automatic snapshot; Reload sample brings the demo back.
+Pacific Harbor Trading is the built-in **5-year Philippine sample company** (**100 customers**, **50 vendors**, **30 mixed monthly/semi-monthly/hourly employees**, **5 Philippine operating banks `BDO`, `UB`, `PNB`, `RCBC`, `BPI` + 5 `-SK` safekeeping vaults**, **4 full years `2022–2025` reconciled & closed**, statutory & VAT remittances paid through Oct 2026, and live Nov 2026 open AR/AP/PDCs). Create additional companies from the header switcher or **Options → Company & sample**. On Desktop and Android, books live locally in an embedded **SQLite WAL database** with **delta-only IPC**, **incremental FTS5 full-text search**, clean-exit **WAL checkpointing**, and composite **B-Tree keyset pagination**; on Web, books use incremental per-company IndexedDB storage with `Ctrl+Z` / `Ctrl+Y` Undo/Redo and portable JSON backups.
 
-**License:** MIT. Light or dark. No accounts, no server, no cloud. Books stay on this computer (IndexedDB). Options → Backup can save a JSON company file (pick a backup folder on desktop). Open replaces this company; Merge adds records that are not already here.
+## Highlights
 
-The app mark is a **navy tile with cream pillars**. Windows uses a BMP 32-bit `.ico` (PNG-in-ICO showed as a white square). NSIS writes one Desktop shortcut named **Finance Manager** (navy tile). A second launch focuses the existing window.
-
-## Install (fresh GitHub download)
-
-Unzip the repo (a second unzip named `finance-manager-main (1)` is fine) so `deploy.bat` sits next to `package.json`. Then:
-
-| Target | Double-click | What you get |
-| --- | --- | --- |
-| **Windows** | `deploy.bat` | **NSIS setup** (and **MSI** if WiX v3 is installed) under `src-tauri/target/release/bundle/`. Copy that installer to other PCs — they do not need Node or Rust. WebView2 is bundled. |
-| **Android** | `apk.bat` (or `deploy/android/apk.bat`) | Real **Tauri APK** (same WebView app, not a PWA). Sideload `deploy/android/finance-manager-v{ver}-arm64-release.apk`. |
-| **Try on this PC** | `desktop-setup.bat` | Installs Rust if needed and opens the app window. |
-| **Web** | `deploy/web/build.bat` then `serve.bat` | Static `web/` folder. Do not open `file://`. |
-
-**Windows, once:** [Node.js 22 LTS](https://nodejs.org) and [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) with **Desktop development with C++**. The script can install Rust. First compile is slow.
-
-**Android, once:** Node 22, the same C++ tools + Rust, [Microsoft OpenJDK 17](https://learn.microsoft.com/java/openjdk/download) or Temurin 17 (not Android Studio JBR / JDK 25), and Android Studio SDK + NDK. The packer adds the `aarch64-linux-android` Rust target and runs `npm install` if `node_modules` is missing.
-
-Vite is installed with the packages — no global `vite` command. `.npmrc` has `legacy-peer-deps=true`.
-
-After the Windows installer: Desktop has one **Finance Manager** shortcut (navy pillars). Pin that — do not keep leftover `finance-manager` aliases from older builds.
-
-## What's new in v3.63.63
-
-- **Desk close banner is one sentence.** It no longer repeats the month-end date in front of the blocker.
-- **Open position is not the cash path.** The second figure on the desk is labeled as book cash plus invoices minus bills.
-- **A packed year is marked.** Reports and the register say the detail is in a year file. Balances are unchanged.
-- **Forecast names match the whole name.** “Warehouse power” does not cover “Warehouse rent,” and an exact amount does not jump accounts.
-
-## What's new in v3.63.62
-
-- **A closed year can leave the file:** Options → Storage → Pack closed year. Books must already be closed through that date. Expenses and cleared documents move into a year file you can restore. Open items, budgets, and the roster stay. Balances stay the same.
-- **Two honesty lines:** A budget with no usable name says Untagged. Payroll says the worksheet is not the annual return.
-
-## What's new in v3.63.61
-
-- **Forecast counts what is still open:** Overdue invoices and bills land today. A budget line adds only the gap (a half payroll check leaves the other half). This month’s leftover budget lands today, not next month.
-- **Pay all once a month:** A month that already has salaried paychecks will not post them again. A single slip stays available as extra cash.
-
-Older point-release notes live in [docs/BUGS-AND-IMPROVEMENTS.md](docs/BUGS-AND-IMPROVEMENTS.md).
-
-## Regional modules (what they do / don’t)
-
-All are Settings toggles. Off hides the UI; data stays.
-
-| Module | Does | Does not |
-| --- | --- | --- |
-| **PH payroll / 13th / BIR** | Statutory split on pay, remittance balances, 13th estimate, 1601-C / VAT CSV | BIR eFiling, eBIRForms, TRAIN year-end annualization |
-| **US payroll** | FIT + FICA estimate, W-2 style table + CSV from posted gross or salary | IRS e-file, Form W-2/941, Pub 15-T, state tax |
-| **Singapore CPF** | EE 20% / ER 17% OW estimate + CSV | CPF Board filing, age bands, Additional Wage ceiling |
-| **Generic VAT/GST** | Rate + input/output + monthly journal workbook + CSV | Official VAT/GST return |
-| **AU PAYG / BAS** | Resident PAYG estimate + GST remittance-style summary + CSV | ATO BAS, STP, tax-free threshold phase-ins |
-| **UK PAYE + NI** | PAYE + Class 1 NI estimate + CSV | HMRC RTI, student loan, pensions |
-| **Multi-currency FX** | Rate table, secondary currency convert helpers, document CSV | Per-invoice foreign currency, live FX feed, auto gain/loss journals |
-
-**Defaults:** PHP / Pacific Harbor → PH on. USD → US payroll. SGD → CPF. AUD → PAYG/BAS. GBP → PAYE. Generic VAT on when sales tax is already enabled. FX off until you turn it on. Applying a country pack can enable related toggles.
+- **2-Color Light/Dark Identity & Live Persistence Status Bar:** Crisp 2-color `bag-icon` brand marks across Web, Windows, and Android plus `agent-loading` startup/slow-work emblem; `Pending save…` → `Saving…` → `Saved` persistence phases with `3px` top bar, inline footer progress track, paint-yielding busy runner, and a non-blocking floating pill with elapsed time for slow operations (>250ms).
+- **Multi-Mode Print Preview & Stress-Tested CSV Exports:** **Single page (`◀/▶`)**, **Scroll**, and **2-up Multi-page** preview modes with **Fit 1 page**, row-aware pagination with repeating table headers, lazy-mounted print portals, single-BOM RFC-4180 CSV exports (21 spreadsheets verified across 5 years of transactions), and formula-injection guards.
+- **100% Unified Workspace Tables:** Every table across Register, Banks, Customers, Vendors, Employees, Invoices, Bills, Receipts, Checks, Reconcile, Forecast, **Reports (all sub-tabs)**, **Ledger (Journal, Chart of Accounts, Account Register)**, **Close (Checklist, Snapshot, Audit)**, and **Options → Recurring** shares consistent Search, Filters, View (**List** with resizable/hideable/alignable columns + **Auto-fit default** & **Auto-fit all**, and **Grid** virtualized cards).
+- **Modular 2026 Regional Tax & Payroll Engines:** Toggleable on/off in **Options → Tax & modules** — updated 2026 **Philippines** (SSS 15%, PhilHealth 5%, Pag-IBIG ₱10k cap, BIR RR 11-2018 Annex E, ₱90k 13th-month exempt split, mixed monthly + semi-monthly cutoffs), **UK** (15% / £5k Employer NI + PA taper), **US** (2026 IRS Rev. Proc. 2025-32), **AU** (12% Super Guarantee + Stage 3 PAYG/BAS), and **SG** (2026 S$8,000 CPF ceiling).
 
 ## Screenshots
 
-![Treasury desk](docs/screenshots/desk.png)
+| Treasury Desk (Light) | Treasury Desk (Dark) |
+| --- | --- |
+| ![Treasury Desk Light](docs/screenshots/desk.png) | ![Treasury Desk Dark](docs/screenshots/desk-dark.png) |
 
-![Bank register](docs/screenshots/register.png)
+| Bank Register | Daily Bank Balance Forecast |
+| --- | --- |
+| ![Bank Register](docs/screenshots/register.png) | ![Daily Bank Forecast](docs/screenshots/forecast.png) |
 
-![Reports — AR then AP aging](docs/screenshots/reports.png)
+| Reports & 2026 Payroll | Mobile Responsive (Light & Dark) |
+| --- | --- |
+| ![Reports](docs/screenshots/reports.png) | ![Mobile Desk](docs/screenshots/desk-phone.png) |
 
-![Reconcile — statement vs book](docs/screenshots/reconcile.png)
+## Download Latest Release
 
-![Employees](docs/screenshots/employees.png)
+Prebuilt offline installers are published on [GitHub Releases](https://github.com/eect13/prowtege/releases/latest):
+- **Windows:** `Prowtege_5.6.0_x64-setup.exe` (NSIS) or `Prowtege_5.6.0_x64_en-US.msi` (MSI)
+- **Android:** `prowtege-v5.6.0-arm64-release.apk`
+- **Web (Static):** `prowtege-v5.6.0-web.zip` (unzip and run `node serve.mjs`)
 
-![Options](docs/screenshots/options.png)
+## Install & Build Output (`builds/`)
 
-![Desk on a phone](docs/screenshots/desk-phone.png)
+Unzip or clone the repository so `deploy.bat` sits alongside `package.json`. All build scripts output cleanly into `Prowtege/builds/{windows,android,web}/` (differing older binaries move to `archive/`):
 
-![Register on a phone](docs/screenshots/register-phone.png)
+| Target | Command / Double-click | Output |
+| --- | --- | --- |
+| **Windows (Installer)** | `deploy.bat` or `node scripts/deploy.mjs` | `builds/windows/Prowtege_{ver}_x64-setup.exe` & `.msi` (bundles WebView2, Start Menu + Desktop shortcuts) |
+| **Android (APK)** | `apk.bat` or `node scripts/pack-android.mjs` | `builds/android/prowtege-v{ver}-arm64-release.apk` |
+| **Web (Static)** | `deploy/web/build.bat` or `node scripts/pack-web.mjs` | `builds/web/` (serve locally with `node builds/web/serve.mjs`; do not open `file://`) |
+| **Dev Desktop** | `desktop-setup.bat` or `npm run desktop` | Opens live Tauri desktop window |
 
-Books do **not** follow you to another phone or laptop. Download a backup on one device and restore it on the other.
+### Prerequisites
 
-## Using the books
+- **Windows:** [Node.js 22 LTS](https://nodejs.org), Rust toolchain (`rustup`), and [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (*Desktop development with C++*).
+- **Android:** Node 22, Rust (`aarch64-linux-android`), JDK 17 (Microsoft OpenJDK 17 or Temurin 17), and Android Studio SDK + NDK.
+- **Note:** `.npmrc` sets `legacy-peer-deps=true`. Local storage keys (`prowtege-*`) silently fall back to legacy `finance-manager-*` keys so existing preferences migrate without data loss.
 
-- **Register** opens on this month. Filters → Month, Year, or All dates (last calendar year through an open end). Tick lines to delete or reassign bank. Double-click or Enter opens Post. Print is an on-screen sheet (Letter/A4 and friends).
-- **Reports → Aging** stacks Receivables then Payables (never two skinny columns).
-- **Close** recs every live bank, posts recurring, then locks. Reopen is a dated event (type REOPEN).
-- **Employees → Pay**: salary uses the rate; hourly is hours × rate. With statutory on, the slip splits SSS / PhilHealth / Pag-IBIG / TRAIN. Reports → Payroll shows posted remittance, or a roster estimate when those accounts are still zero.
-- **Forecast**: pick 30 / 60 / 90 / 180 days. Monthly budget fills a future month only when that account has no check or open bill already.
-- **Backup**: Options → Backup. Pick a backup folder (desktop) then Save company file writes JSON there; otherwise download/save picker. Open replaces this company; Merge adds missing records; Restore last local copy is this browser’s snapshot. Header Export is CSV only.
+## Verification
 
-The register is still the book. See [docs/BUGS-AND-IMPROVEMENTS.md](docs/BUGS-AND-IMPROVEMENTS.md) for the full fixed/open list and older release notes.
+```bash
+node --test scripts/vibe-installers.test.mjs
+node scripts/sync-version.mjs --check
+npm run typecheck
+npm run lint
+npm test
+npm run build
+npm run test:e2e
+cargo test --manifest-path src-tauri/Cargo.toml
+cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
+```
 
-## Deploy notes
+See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [deploy/README.md](deploy/README.md) for more details.
 
-More detail: [deploy/README.md](deploy/README.md), [deploy/windows/README.md](deploy/windows/README.md), [deploy/android/README.md](deploy/android/README.md).
-
-This is a **Tauri 2** desktop app — not a PWA wrapper and not a packed Node `.exe`.
+**License:** MIT — see [LICENSE](LICENSE).

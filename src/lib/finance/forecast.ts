@@ -1,5 +1,6 @@
 import { addDaysIso, todayIso } from "./format";
-import { billBalance, invoiceBalance, openPayables, pendingChecksTotal, totalCash } from "./ledger";
+import { billBalance, invoiceBalance, openPayables, totalCash } from "./ledger";
+import { cashDailyDeltasByBank } from "./register";
 import type { BudgetItem, FinanceData } from "./types";
 
 export interface ForecastPoint {
@@ -7,6 +8,36 @@ export interface ForecastPoint {
   cash: number;
   inflows: number;
   outflows: number;
+}
+
+export interface BankMatrixColumn {
+  id: string;
+  nickname: string;
+  name: string;
+  isSafekeeping: boolean;
+  startingBalance: number;
+  minBalance: number;
+  endingBalance: number;
+}
+
+export interface BankMatrixRow {
+  date: string;
+  balances: Record<string, number>;
+  deltas: Record<string, number>;
+  total: number;
+  dayDelta: number;
+  hasActivity: boolean;
+}
+
+export interface BankDailyMatrix {
+  asOf: string;
+  endDate: string;
+  days: number;
+  banks: BankMatrixColumn[];
+  rows: BankMatrixRow[];
+  totalStarting: number;
+  totalEnding: number;
+  totalMin: number;
 }
 
 function bump(map: Map<string, number>, date: string, amount: number) {
@@ -153,7 +184,14 @@ export function budgetItemCovered(data: FinanceData, item: BudgetItem, month: st
 export function cashForecast(data: FinanceData, days = 90, asOf = forecastAsOf(data)): ForecastPoint[] {
   const start = asOf;
   const thisMonth = start.slice(0, 7);
-  let cash = totalCash(data) + pendingChecksTotal(data);
+  const activeBanks = new Set(data.banks.filter((b) => !b.archived).map((b) => b.id));
+  let futurePending = 0;
+  for (const chk of data.checks) {
+    if (chk.status !== "pending") continue;
+    if (!activeBanks.has(chk.bankId)) continue;
+    if ((chk.postDate || chk.issueDate) >= start) futurePending += chk.amount;
+  }
+  let cash = totalCash(data) + futurePending;
   const points: ForecastPoint[] = [];
   const inByDate = new Map<string, number>();
   const outByDate = new Map<string, number>();
@@ -202,4 +240,96 @@ export function projectedCash(data: FinanceData): number {
     .filter((i) => i.status === "sent" || i.status === "partial")
     .reduce((s, i) => s + invoiceBalance(data, i.id), 0);
   return totalCash(data) + receivables - openPayables(data);
+}
+
+/**
+ * Strict bank-assigned daily ending balance matrix across `days` (1–365).
+ * Accumulates opening balance before `asOf` plus daily dated inflows/outflows (including pending/PDCs and transfers)
+ * for each active bank so every row shows that day's ending balance per bank and combined Total.
+ */
+export function bankDailyBalanceForecast(
+  data: FinanceData,
+  days = 30,
+  asOf = todayIso(),
+  opts?: { includeSafekeeping?: boolean },
+): BankDailyMatrix {
+  const dayCount = Math.max(1, Math.min(365, Math.round(Number.isFinite(days) ? days : 30)));
+  const start = asOf;
+  const endDate = addDaysIso(start, dayCount - 1);
+  const includeSk = opts?.includeSafekeeping !== false;
+  const activeBanks = data.banks.filter((b) => !b.archived && (includeSk || !b.isSafekeeping));
+
+  const { openingByBank, deltasByBank } = cashDailyDeltasByBank(
+    data,
+    activeBanks.map((b) => b.id),
+    start,
+    endDate,
+  );
+
+  const running = new Map<string, number>();
+  const startingByBank = new Map<string, number>();
+  const minByBank = new Map<string, number>();
+
+  let totalStarting = 0;
+  for (const bank of activeBanks) {
+    const opening = openingByBank.get(bank.id) ?? bank.openingBalance;
+    running.set(bank.id, opening);
+    startingByBank.set(bank.id, opening);
+    minByBank.set(bank.id, opening);
+    totalStarting += opening;
+  }
+
+  const rows: BankMatrixRow[] = [];
+  let totalMin = totalStarting;
+
+  for (let i = 0; i < dayCount; i += 1) {
+    const date = addDaysIso(start, i);
+    const balances: Record<string, number> = {};
+    const deltas: Record<string, number> = {};
+    let total = 0;
+    let dayDelta = 0;
+    let hasActivity = false;
+
+    for (const bank of activeBanks) {
+      const bankDelta = deltasByBank.get(bank.id)?.get(date) ?? 0;
+      const next = (running.get(bank.id) ?? 0) + bankDelta;
+      running.set(bank.id, next);
+      balances[bank.id] = next;
+      deltas[bank.id] = bankDelta;
+      total += next;
+      dayDelta += bankDelta;
+      if (bankDelta !== 0) hasActivity = true;
+      const curMin = minByBank.get(bank.id);
+      if (i === 0 || curMin === undefined || next < curMin) minByBank.set(bank.id, next);
+    }
+
+    if (i === 0 || total < totalMin) totalMin = total;
+    rows.push({ date, balances, deltas, total, dayDelta, hasActivity });
+  }
+
+  let totalEnding = 0;
+  const banks: BankMatrixColumn[] = activeBanks.map((bank) => {
+    const endingBalance = running.get(bank.id) ?? 0;
+    totalEnding += endingBalance;
+    return {
+      id: bank.id,
+      nickname: bank.nickname,
+      name: bank.name,
+      isSafekeeping: Boolean(bank.isSafekeeping),
+      startingBalance: startingByBank.get(bank.id) ?? 0,
+      minBalance: minByBank.get(bank.id) ?? 0,
+      endingBalance,
+    };
+  });
+
+  return {
+    asOf: start,
+    endDate,
+    days: dayCount,
+    banks,
+    rows,
+    totalStarting,
+    totalEnding,
+    totalMin,
+  };
 }

@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
-const KEY = "finance-manager-ui-zoom";
+const KEY = "prowtege-ui-zoom";
+const LEGACY_KEY = "finance-manager-ui-zoom";
 const CSS_VAR = "--app-ui-zoom";
 export const UI_ZOOM_MIN = 0.75;
 export const UI_ZOOM_MAX = 1.5;
@@ -24,7 +25,7 @@ export function parseUiZoom(raw: string | null): number {
 export function readUiZoom(): number {
   if (typeof localStorage === "undefined") return UI_ZOOM_DEFAULT;
   try {
-    return parseUiZoom(localStorage.getItem(KEY));
+    return parseUiZoom(localStorage.getItem(KEY) ?? localStorage.getItem(LEGACY_KEY));
   } catch {
     return UI_ZOOM_DEFAULT;
   }

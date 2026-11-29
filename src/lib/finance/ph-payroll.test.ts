@@ -1,4 +1,4 @@
-import { describe, it } from "node:test";
+import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import {
   birMonthlyCents,
@@ -6,7 +6,6 @@ import {
   monthlyFromPeriod,
   periodPayAmount,
   periodShare,
-  remittanceIsEmpty,
   rosterStatutoryEstimate,
   sssMscCents,
   staffPayrollLumpCovers,
@@ -83,8 +82,7 @@ describe("PH statutory 2026", () => {
     assert.equal(semi.periodGross, Math.round(semi.monthlyGross / 2));
     assert.ok(est.period.sssEe > 0);
     assert.ok(est.period.sssEe < est.monthly.sssEe);
-    assert.equal(staffPayrollLumpCovers(data, "2026-09-13"), true);
     assert.equal(staffPayrollLumpCovers(data, "2027-02-13"), false);
-    assert.throws(() => payEmployees(data, { date: "2026-09-27" }), /vendor lump/);
+    assert.throws(() => payEmployees(data, { date: "2026-11-25" }), /already has paychecks/);
   });
 });

@@ -21,11 +21,11 @@ export type InvoiceStatus = "draft" | "sent" | "partial" | "paid" | "void";
 
 export type BillStatus = "open" | "partial" | "paid" | "void";
 
-export type ReceiptKind = "cash-sale" | "payment";
+export type ReceiptKind = "cash-sale" | "payment" | "safekeep";
 
 export type ReceiptMethod = "cash" | "check" | "card" | "echeck" | "other";
 
-export type ReceiptStatus = "posted" | "void";
+export type ReceiptStatus = "posted" | "held" | "void";
 
 export type JournalSource =
   | "opening"
@@ -132,6 +132,8 @@ export interface Settings {
   registerColumns: RegisterCols;
   /** ISO date. Dates on or before this cannot be posted or edited. Empty = open. */
   closedThrough: string;
+  /** Explicit override in Options allowing edits inside closedThrough (audited). */
+  allowEditClosedPeriods?: boolean;
   /** Group thousands in amounts (9,825,076.00). Default on. */
   useThousandSeparators: boolean;
   /** Fraction digits for money display (0–4). Default 2. */
@@ -274,6 +276,8 @@ export interface Bank {
   openingBalance: number;
   accountId: string;
   archived: boolean;
+  isSafekeeping?: boolean;
+  parentBankId?: string;
   lastStatementDate?: string;
   lastStatementEnding?: number;
 }
@@ -405,6 +409,14 @@ export interface Receipt {
   amount: number;
   taxRate: number;
   status: ReceiptStatus;
+  /** Optional check maturity / post-dated date for safekept checks. */
+  postDate?: string;
+  /** Optional issuing bank name for safekept customer/third-party checks. */
+  issuingBank?: string;
+  /** Target credit income/liability account when a safekept check is deposited. */
+  accountId?: string;
+  /** ISO date when a safekept check was deposited into a bank. */
+  depositedDate?: string;
   memo: string;
   journalId: string;
   sortOrder: number;
@@ -724,6 +736,7 @@ export const DEFAULT_SETTINGS: Settings = {
   registerFontSize: 12,
   registerColumns: DEFAULT_REGISTER_COLS,
   closedThrough: "",
+  allowEditClosedPeriods: false,
   useThousandSeparators: true,
   decimalPlaces: 2,
   dateFormat: "MDY",

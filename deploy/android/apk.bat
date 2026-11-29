@@ -1,7 +1,6 @@
 @echo off
 setlocal EnableExtensions
 REM Always run from repo root. This file lives in deploy\android\.
-REM Two cd steps: trailing slash + parentheses in "finance-manager-main (1)" are OK.
 cd /d "%~dp0."
 cd /d "..\.."
 if not exist "package.json" goto :noroots
@@ -10,10 +9,10 @@ if not exist "scripts\pack-android.mjs" goto :noroots
 where node >nul 2>nul
 if errorlevel 1 goto :nonode
 
-echo Finance Manager - Android APK (Tauri)
+echo Prowtege - Android APK (Tauri)
 echo Same WebView app as the desktop window. Not a PWA.
 echo.
-echo One-click solo build from a fresh GitHub unzip:
+echo One-click solo build:
 echo   - npm install if node_modules is missing
 echo   - JDK 17 (Microsoft or Temurin, not Studio JBR / JDK 25)
 echo   - Android Studio SDK + NDK
@@ -31,9 +30,9 @@ if errorlevel 1 goto :fail
 echo.
 echo === SUCCESS ===
 echo APK folder:
-echo   %CD%\deploy\android\
+echo   %CD%\builds\android\
 set "FOUND_VERSIONED=0"
-for %%F in ("deploy\android\finance-manager-v*-arm64-release.apk") do (
+for %%F in ("builds\android\prowtege-v*-arm64-release.apk") do (
   if exist "%%~F" (
     set "FOUND_VERSIONED=1"
     echo   Versioned: %%~nxF
@@ -42,20 +41,20 @@ for %%F in ("deploy\android\finance-manager-v*-arm64-release.apk") do (
   )
 )
 if "%FOUND_VERSIONED%"=="0" (
-  echo   WARNING: no finance-manager-v*-arm64-release.apk found
+  echo   WARNING: no prowtege-v*-arm64-release.apk found
 )
-if exist "deploy\android\finance-manager-arm64-release.apk" (
-  echo   Friendly:  finance-manager-arm64-release.apk
-  for %%F in ("deploy\android\finance-manager-arm64-release.apk") do echo     size:    %%~zF bytes
+if exist "builds\android\prowtege-arm64-release.apk" (
+  echo   Friendly:  prowtege-arm64-release.apk
+  for %%F in ("builds\android\prowtege-arm64-release.apk") do echo     size:    %%~zF bytes
 )
 echo.
-start "" explorer "%CD%\deploy\android"
+start "" explorer "%CD%\builds\android"
 pause
 exit /b 0
 
 :noroots
-echo ERROR: Could not find the Finance Manager repo root.
-echo Unzip the GitHub download and double-click apk.bat at the repo root,
+echo ERROR: Could not find the Prowtege repo root.
+echo Unzip the download and double-click apk.bat at the repo root,
 echo or deploy\android\apk.bat inside that folder.
 pause
 exit /b 1

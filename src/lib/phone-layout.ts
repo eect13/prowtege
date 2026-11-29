@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { readStoragePref, writeStoragePref } from "./storage-keys";
 
 export type PhoneLayout = "grid" | "list";
 
@@ -35,26 +36,18 @@ export function defaultListLayout(): PhoneLayout {
 }
 
 export function readPhoneLayout(key: string, fallback: PhoneLayout = defaultListLayout()): PhoneLayout {
-  try {
-    const v = localStorage.getItem(key);
-    if (v === "grid" || v === "list") return v;
-  } catch {
-    /* private mode */
-  }
+  const v = readStoragePref(key);
+  if (v === "grid" || v === "list") return v;
   return fallback;
 }
 
 export function writePhoneLayout(key: string, layout: PhoneLayout) {
-  try {
-    localStorage.setItem(key, layout);
-  } catch {
-    /* private mode */
-  }
+  writeStoragePref(key, layout);
 }
 
 /** Shared desk+phone Register Grid|List preference. */
-export const REGISTER_PHONE_LAYOUT_KEY = "finance-manager-register-phone-layout";
-export const RECONCILE_PHONE_LAYOUT_KEY = "finance-manager-reconcile-phone-layout";
+export const REGISTER_PHONE_LAYOUT_KEY = "prowtege-register-phone-layout";
+export const RECONCILE_PHONE_LAYOUT_KEY = "prowtege-reconcile-phone-layout";
 
 export function usePhoneUi() {
   return useMedia(PHONE_UI_MQ, isPhoneUi);

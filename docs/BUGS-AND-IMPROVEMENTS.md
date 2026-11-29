@@ -1,6 +1,36 @@
-# Finance Manager — bugs & improvements (v3.63)
+# Prowtege — bugs & improvements (v5.2.0)
 
-Re-verified in code 2026-10-04. Updated for v3.63.63.
+Updated for **v5.2.0** (`2026-11-28`). Historical notes remain preserved below.
+
+## Resolved in v5.2.0
+
+| # | Area | Issue / Improvement | Resolution |
+| --- | --- | --- | --- |
+| P52-1 | Window Close | `onCloseRequested` blocked close with `preventDefault()` while `default.json` lacked `core:window:allow-close` / `allow-destroy` | Granted `core:window:allow-close` + `allow-destroy`, moved close listener to singleton, skipped `preventDefault()` when idle (`hasPendingPersistence()`), and called `win.destroy()` after flushing |
+| P52-2 | Runtime Freezes | Redundant 5s 5 MB IndexedDB `JSON.stringify` mirror on Tauri SQLite WAL + per-row `ResizeObserver` storms in `RowActions` | Skipped IndexedDB local-backup mirror under Tauri runtime, raised store debounce to `350ms`, and removed per-row `ResizeObserver` from `RowActions` |
+| P52-3 | `DateInput` Typing | Mid-keystroke `maskTypedDate` injected `/` on digit 3 (`120` → `1/20`), corrupting `120526` typing | Replaced with free-typing buffer formatted cleanly on `Tab`/`Enter`/`Blur` plus `-`/`.` separators and QuickBooks `T`/`+`/`−`/`W`/`K`/`M`/`H`/`Y`/`R` keys |
+| P52-4 | Calendar | WebView2 `dragDropEnabled` swallowed desktop drag and 7-col mobile month was cramped | Disabled native file-drop hook (`"dragDropEnabled": false`), removed HTML5 drag completely, added configurable **Month / Week / Agenda** views (mobile defaults **Agenda**) + **Hide weekends** + 1-click **Move to date…** |
+| P52-5 | Registers | No direct Bank Register jump from Banks or GL running-balance Account Register | Promoted top Bank tabs + `?bank=<id>` deep link from Banks, and added `accountRegisterLines` + **Account register** tab & Chart of Accounts drill-down in General Ledger |
+| P52-6 | Cash Forecast | Aggregate-only curve lacked per-bank daily ending balance matrix | Added `bankDailyBalanceForecast` + configurable `X`-day **Daily bank balances** matrix tab on Forecast (linked from Reports) |
+| P52-7 | Mobile UI | Sticky flush select bar, 2-col orphan 3rd KPI tile on Employees, squeezed filter wrap, duplicate card buttons | Fixed floating mobile Register bar, 3-up `grid-cols-3` Employees KPIs, deduplicated card actions into `⋯`, unified toolbar wrapping, and removed dead CSS/imports |
+
+---
+
+## Resolved in v5.1.0
+
+| # | Area | Issue / Improvement | Resolution |
+| --- | --- | --- | --- |
+| P51-1 | Persistence & Close | Full-table SQLite rewrites on every mutation could block WebView/UI or miss last-second close writes | Switched `src-tauri/src/db.rs` to async `spawn_blocking`, incremental entity & journal/line diffing, dirty-only `FTS5` rebuilds, `PRAGMA cache_size = -16000`, O(1) idle backup diff, and Tauri `onCloseRequested` `flushPendingPersistence()` |
+| P51-2 | Safekeeping & + Post | Redundant global `bank-safe` & `Hold in safekeeping` checkboxes cluttering `+ Post`, `Receipts`, and `RecordSheet` | Replaced with per-bank sibling vaults (`+ Add -SK`, `Bank.isSafekeeping` / `parentBankId`), **Spendable cash** vs **In safekeeping (-SK)** totals, 1-click **Deposit to Parent**, and a 24-month sample (`2025–2026`, `BDO` + `BDO-SK`) |
+| P51-3 | Gestalt Card Grids | Asymmetric virtualized column padding narrowed middle grid columns on desktop | Unified `--list-card-gap` & `--list-grid-inset` to `0.75rem` (`12px`), measured actual container width in `useCardLanes`, and computed exact equal `colWidth`/`colLeft` offsets in `CardGrid` |
+| P51-4 | Options UI | Single vertical scroll stack in Desktop Options left wide screens empty | Built a 6-category **2-Pane Options Console** (`Company & sample`, `Display & lists`, `Tax & modules`, `Backup, close & DB`, `Recurring`, `Tutorial & shortcuts`) with hash-to-category routing |
+| P51-5 | Tutorial | Blocking modal dialog dimmed UI and showed wrong Quick Tour total (`Step X of 9`) | Rebuilt as a collapsible non-blocking **Floating Coach Dock** (`Quick Tour` 5 steps vs `Full Guide` 9 steps), `[data-coach-active]` spotlighting, and route-persistent `Go there` navigation |
+| P51-6 | Calendar Drag | Cards inside Calendar `DayPanel` couldn't be dragged onto days, and reconciled lines failed silently | Added `DayPanel` drop zones, draggable cards, WebView2 state fallback, 520ms month-edge hover stepping, unlocked `allowReconciled: true` rescheduling, and **Move to date…** modal |
+| P51-7 | Mobile Card Actions | Swipe-right-to-delete conflicted with OS edge back gestures | Removed `swipe-row.tsx`; added explicit `⋯` (`CardMoreButton`) + 480ms scroll-safe long-press (`useCardLongPress`) across all card views |
+| P51-8 | QuickBooks Autofill | Comboboxes required `Enter` and ranked substring matches before prefix matches | Added `rankComboMatches` (prefix-first), muted inline `ghostSuffixFor` hint, and `Tab` + blur auto-commit in `PartyCombo`, `BankCombo`, and `AccountCombo` |
+| P51-9 | Tooltips | Interactive toolbars used slow/stale native browser `title=` strings | Standardized chrome tooltips on Radix `<Tip>` popovers with updated copy |
+
+---
 
 ## Fixed in v3.63.63
 

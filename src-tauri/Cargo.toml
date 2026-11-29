@@ -1,12 +1,12 @@
 [package]
-name = "finance-manager"
-version = "3.63.63"
-description = "Finance Manager"
+name = "prowtege"
+version = "5.6.0"
+description = "Prowtege"
 edition = "2021"
 rust-version = "1.77"
 
 [lib]
-name = "finance_manager_lib"
+name = "prowtege_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
@@ -14,10 +14,16 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = ["image-png"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
 
 # Desktop only — Android must not pull this crate.
 [target.'cfg(any(target_os = "macos", windows, target_os = "linux"))'.dependencies]
 tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "2"
+tauri-plugin-persisted-scope = "2"
 
 # Production builds must enable custom-protocol. Without it, tauri-macros sets
 # `dev: true` and the WebView loads build.devUrl (http://127.0.0.1:8080) instead

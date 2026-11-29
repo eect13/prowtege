@@ -1,7 +1,10 @@
+import { toast } from "sonner";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
+import { useShallow } from "zustand/react/shallow";
 import {
   addBank,
+  addSafekeepingForBank,
   addAccount,
   addCustomer,
   addEmployee,
@@ -12,6 +15,7 @@ import {
   createBill,
   createCashSale,
   createInvoice,
+  depositSafekeptCheck,
   issueCheck,
   payBill,
   payEmployee,
@@ -31,11 +35,13 @@ import {
   reorderCustomers,
   reorderReceipts,
   reorderVendors,
+  safekeepCheck,
   arrangeCashLine,
   rescheduleCashLine,
   setCheckStatus,
   transferBanks,
   updateBank,
+  updateBillPayment,
   updateBillRecord,
   updateCheck,
   updateCustomer,
@@ -71,9 +77,11 @@ import { newId } from "./ids";
 import { listLocalBackups, readLocalBackup, writeLocalBackups } from "./local-backup";
 import { normalizeBooks } from "./normalize";
 import { parseDateFormat, setDateFormatPref, setMoneyFormatPrefs } from "./format";
+import { usePersistStatus } from "./persist-status";
 import { createSeed, emptyBooks, SAMPLE_COMPANY_ID } from "./seed";
 import { booksStorage, createDebouncedPersistStorage } from "./storage";
 import { watchPersistentStorage } from "./storage-usage";
+import { runtimeDevicePhrase } from "@/lib/runtime";
 import type {
   Bank,
   BudgetItem,
@@ -113,16 +121,24 @@ function sliceData(next: FinanceData): FinanceData {
   };
 }
 
-/** In-memory undo/redo depth — generous; each entry is a full company snapshot. */
+/** In-memory undo/redo depth — generous for active editing, bounded as multi-year ledgers grow. */
 export const UNDO_MAX = 100;
+
+export function adaptiveUndoLimit(data: Pick<FinanceData, "journals">): number {
+  const count = data.journals?.length ?? 0;
+  if (count >= 20_000) return 20;
+  if (count >= 5_000) return 40;
+  return UNDO_MAX;
+}
 
 /** Snapshot + short human label for undo/redo toasts (e.g. "delete invoice INV-1042"). */
 export type UndoEntry = { data: FinanceData; label: string };
 
 type UndoLabel = string | ((before: FinanceData, after: FinanceData) => string);
 
+/** Structural-sharing snapshot — actions treat FinanceData and its collections as copy-on-write. */
 function snapshot(data: FinanceData): FinanceData {
-  return structuredClone(sliceData(data));
+  return sliceData(data);
 }
 
 function resolveUndoLabel(label: UndoLabel, before: FinanceData, after: FinanceData): string {
@@ -139,8 +155,9 @@ function pushUndo(
   current: FinanceData,
   label: string,
 ): Pick<FinanceState, "undoStack" | "redoStack"> {
+  const cap = adaptiveUndoLimit(current);
   return {
-    undoStack: [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(-UNDO_MAX),
+    undoStack: [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(-cap),
     redoStack: [],
   };
 }
@@ -203,8 +220,9 @@ export interface FinanceState {
   switchCompany: (id: string) => void;
   removeCompany: (id: string) => void;
   addBank: (input: Parameters<typeof addBank>[1]) => void;
+  addSafekeepingForBank: (parentBankId: string) => void;
   addAccount: (input: { id?: string; name: string; type: "asset" | "liability" | "equity" | "income" | "expense" }) => void;
-  updateBank: (id: string, patch: Partial<Pick<Bank, "name" | "nickname" | "accountNumber" | "archived">>) => void;
+  updateBank: (id: string, patch: Partial<Pick<Bank, "name" | "nickname" | "accountNumber" | "archived" | "isSafekeeping" | "parentBankId">>) => void;
   removeBank: (id: string) => void;
   addCustomer: (input: Omit<Customer, "id"> & { id?: string }) => void;
   updateCustomer: (id: string, patch: Partial<Omit<Customer, "id">>) => void;
@@ -232,6 +250,8 @@ export interface FinanceState {
   voidInvoice: (id: string) => void;
   removeInvoice: (id: string) => void;
   createCashSale: (input: Parameters<typeof createCashSale>[1]) => void;
+  safekeepCheck: (input: Parameters<typeof safekeepCheck>[1]) => void;
+  depositSafekeptCheck: (id: string, input: Parameters<typeof depositSafekeptCheck>[2]) => void;
   voidReceipt: (id: string) => void;
   removeReceipt: (id: string) => void;
   reorderReceipts: (ids: string[]) => void;
@@ -249,6 +269,7 @@ export interface FinanceState {
   updateSettings: (patch: Partial<Settings>) => void;
   updateCheck: (id: string, patch: Parameters<typeof updateCheck>[2]) => void;
   updateReceipt: (id: string, patch: Parameters<typeof updateReceipt>[2]) => void;
+  updateBillPayment: (billId: string, paymentId: string, patch: Parameters<typeof updateBillPayment>[3]) => void;
   updateBillRecord: (id: string, patch: Parameters<typeof updateBillRecord>[2]) => void;
   updateJournalEntry: (id: string, patch: Parameters<typeof updateJournalEntry>[2]) => void;
   updateInvoiceRecord: (id: string, patch: Parameters<typeof updateInvoiceRecord>[2]) => void;
@@ -259,7 +280,7 @@ export interface FinanceState {
   updateEmployee: (id: string, patch: Parameters<typeof updateEmployee>[2]) => void;
   removeEmployee: (id: string) => void;
   payEmployee: (input: Parameters<typeof payEmployee>[1]) => void;
-  payEmployees: (input: Parameters<typeof payEmployees>[1]) => { posted: number; skippedHourly: number };
+  payEmployees: (input: Parameters<typeof payEmployees>[1]) => { posted: number; skippedHourly: number; skippedAlreadyPaid: number };
   purgeClosedThrough: (throughDate: string) => { removed: number; beforeBytes: number; afterBytes: number };
   restoreYearArchive: (archive: YearArchive) => void;
   closeBooks: (throughDate: string, packetPrinted?: boolean) => void;
@@ -289,7 +310,7 @@ const packed: Pick<FinanceState, "companies" | "companyOrder" | "activeCompanyId
 };
 
 /** Stable empty snapshot so selectors never allocate a new books object on every read. */
-const EMPTY_BOOKS: FinanceData = emptyBooks();
+export const EMPTY_BOOKS: FinanceData = emptyBooks();
 
 export const useFinanceStore = create<FinanceState>()(
   persist(
@@ -402,28 +423,30 @@ export const useFinanceStore = create<FinanceState>()(
           return { added, skipped };
         },
         restoreLocalCopy: async () => {
-          const s = get();
-          const mine = await readLocalBackup(s.activeCompanyId);
+          const activeId = get().activeCompanyId;
+          const mine = await readLocalBackup(activeId);
           if (mine) {
-            set({
+            set((s) => ({
               companies: { ...s.companies, [s.activeCompanyId]: sliceData(mine.data) },
               hydrated: true,
               openRecord: null,
               ...clearHistory(),
-            });
+            }));
             return { name: mine.data.settings.companyName, savedAt: mine.savedAt, revived: false };
           }
           const newest = (await listLocalBackups()).sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0];
-          if (!newest) throw new Error("No local copy in this browser yet.");
-          const companies = { ...s.companies, [newest.id]: sliceData(newest.data) };
-          const order = s.companyOrder.includes(newest.id) ? s.companyOrder : [...s.companyOrder, newest.id];
-          set({
-            companies,
-            companyOrder: order,
-            activeCompanyId: newest.id,
-            hydrated: true,
-            openRecord: null,
-            ...clearHistory(),
+          if (!newest) throw new Error(`No local copy in ${runtimeDevicePhrase()} yet.`);
+          set((s) => {
+            const companies = { ...s.companies, [newest.id]: sliceData(newest.data) };
+            const order = s.companyOrder.includes(newest.id) ? s.companyOrder : [...s.companyOrder, newest.id];
+            return {
+              companies,
+              companyOrder: order,
+              activeCompanyId: newest.id,
+              hydrated: true,
+              openRecord: null,
+              ...clearHistory(),
+            };
           });
           return { name: newest.data.settings.companyName, savedAt: newest.savedAt, revived: true };
         },
@@ -465,6 +488,11 @@ export const useFinanceStore = create<FinanceState>()(
         },
         addBank: (input) =>
           apply((d) => addBank(d, input), `add bank ${input.nickname || input.name || ""}`.trim()),
+        addSafekeepingForBank: (parentBankId) =>
+          apply((d) => addSafekeepingForBank(d, parentBankId), (before) => {
+            const p = before.banks.find((x) => x.id === parentBankId);
+            return `add ${p?.nickname || p?.name || "bank"}-SK safekeeping`;
+          }),
         addAccount: (input) =>
           apply((d) => addAccount(d, input), `add account ${input.name || ""}`.trim()),
         updateBank: (id, patch) =>
@@ -497,13 +525,15 @@ export const useFinanceStore = create<FinanceState>()(
         payEmployees: (input) => {
           let posted = 0;
           let skippedHourly = 0;
+          let skippedAlreadyPaid = 0;
           apply((d) => {
             const next = payEmployees(d, input);
             posted = next.posted;
             skippedHourly = next.skippedHourly;
+            skippedAlreadyPaid = next.skippedAlreadyPaid;
             return next.data;
           }, `pay run ${input.date || ""}`.trim());
-          return { posted, skippedHourly };
+          return { posted, skippedHourly, skippedAlreadyPaid };
         },
         updateCustomer: (id, patch) =>
           apply((d) => updateCustomer(d, id, patch), (before) => {
@@ -579,6 +609,16 @@ export const useFinanceStore = create<FinanceState>()(
           apply((d) => createCashSale(d, input), (_b, after) => {
             const created = after.receipts.find((r) => !_b.receipts.some((x) => x.id === r.id));
             return created ? `post cash sale ${created.number}` : "post cash sale";
+          }),
+        safekeepCheck: (input) =>
+          apply((d) => safekeepCheck(d, input), (_b, after) => {
+            const created = after.receipts.find((r) => !_b.receipts.some((x) => x.id === r.id));
+            return created ? `safekeep check ${created.number}` : "safekeep check";
+          }),
+        depositSafekeptCheck: (id, input) =>
+          apply((d) => depositSafekeptCheck(d, id, input), (before) => {
+            const r = before.receipts.find((x) => x.id === id);
+            return r ? `deposit check ${r.number}` : "deposit check";
           }),
         voidReceipt: (id) =>
           apply((d) => voidReceipt(d, id), (before) => {
@@ -662,6 +702,8 @@ export const useFinanceStore = create<FinanceState>()(
             const r = before.receipts.find((x) => x.id === id);
             return r ? `edit receipt ${r.number}` : "edit receipt";
           }),
+        updateBillPayment: (billId, paymentId, patch) =>
+          apply((d) => updateBillPayment(d, billId, paymentId, patch), "edit vendor payment"),
         updateBillRecord: (id, patch) =>
           apply((d) => updateBillRecord(d, id, patch), (before) => {
             const bill = before.bills.find((x) => x.id === id);
@@ -681,24 +723,28 @@ export const useFinanceStore = create<FinanceState>()(
           ),
         setCashRecon: (input) => apply((d) => setCashRecon(d, input), "toggle cleared"),
         purgeClosedThrough: (throughDate) => {
-          const s = get();
-          const id = s.activeCompanyId;
-          const current = s.companies[id] ?? emptyBooks();
-          const result = purgeClosedThrough(current, throughDate);
-          set({
-            companies: { ...s.companies, [id]: sliceData(result.data) },
-            ...pushUndo(s, current, `pack closed through ${throughDate}`),
+          let summary = { removed: 0, beforeBytes: 0, afterBytes: 0 };
+          set((s) => {
+            const id = s.activeCompanyId;
+            const current = s.companies[id] ?? emptyBooks();
+            const result = purgeClosedThrough(current, throughDate);
+            summary = { removed: result.removed, beforeBytes: result.beforeBytes, afterBytes: result.afterBytes };
+            return {
+              companies: { ...s.companies, [id]: sliceData(result.data) },
+              ...pushUndo(s, current, `pack closed through ${throughDate}`),
+            };
           });
-          return { removed: result.removed, beforeBytes: result.beforeBytes, afterBytes: result.afterBytes };
+          return summary;
         },
         restoreYearArchive: (archive) => {
-          const s = get();
-          const id = s.activeCompanyId;
-          const current = s.companies[id] ?? emptyBooks();
-          const next = restoreClosedYear(current, archive);
-          set({
-            companies: { ...s.companies, [id]: sliceData(next) },
-            ...pushUndo(s, current, `restore year through ${archive.through}`),
+          set((s) => {
+            const id = s.activeCompanyId;
+            const current = s.companies[id] ?? emptyBooks();
+            const next = restoreClosedYear(current, archive);
+            return {
+              companies: { ...s.companies, [id]: sliceData(next) },
+              ...pushUndo(s, current, `restore year through ${archive.through}`),
+            };
           });
         },
         closeBooks: (throughDate, packetPrinted) =>
@@ -748,67 +794,78 @@ export const useFinanceStore = create<FinanceState>()(
             return `post recurring ${r?.name || ""}`.trim();
           }),
         postDueRecurring: (through) => {
-          const s = get();
-          const id = s.activeCompanyId;
-          const current = s.companies[id] ?? emptyBooks();
-          const result = postDueRecurring(current, through);
-          const n = result.posted.length;
-          set({
-            companies: { ...s.companies, [id]: sliceData(result.data) },
-            ...pushUndo(
-              s,
-              current,
-              n === 0 ? "post due recurring" : `post ${n} recurring ${n === 1 ? "item" : "items"}`,
-            ),
+          let posted: Array<{ name: string; date: string }> = [];
+          set((s) => {
+            const id = s.activeCompanyId;
+            const current = s.companies[id] ?? emptyBooks();
+            const result = postDueRecurring(current, through);
+            posted = result.posted;
+            const n = posted.length;
+            if (n === 0) return s;
+            return {
+              companies: { ...s.companies, [id]: sliceData(result.data) },
+              ...pushUndo(s, current, `post ${n} recurring ${n === 1 ? "item" : "items"}`),
+            };
           });
-          return result.posted;
+          return posted;
         },
         openRecord: null,
         openTxn: (kind, id) => set({ openRecord: { kind, id } }),
         closeTxn: () => set({ openRecord: null }),
         undo: () => {
-          const s = get();
-          const stack = s.undoStack ?? [];
-          const entry = stack.at(-1);
-          if (!entry) return null;
-          const id = s.activeCompanyId;
-          const current = s.companies[id] ?? emptyBooks();
-          // Tolerate pre-label in-memory snapshots (HMR) shaped as bare FinanceData.
-          const raw = entry as UndoEntry | FinanceData;
-          const prev = "data" in raw && raw.data && "settings" in raw.data ? raw.data : (raw as FinanceData);
-          const label = "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
-          set({
-            companies: { ...s.companies, [id]: sliceData(prev) },
-            undoStack: stack.slice(0, -1),
-            redoStack: [...(s.redoStack ?? []), { data: snapshot(current), label }].slice(-UNDO_MAX),
-            openRecord: null,
+          let out: string | null = null;
+          set((s) => {
+            const stack = s.undoStack ?? [];
+            const entry = stack.at(-1);
+            if (!entry) return s;
+            const id = s.activeCompanyId;
+            const current = s.companies[id] ?? emptyBooks();
+            const raw = entry as UndoEntry | FinanceData;
+            const prev = "data" in raw && raw.data && "settings" in raw.data ? raw.data : (raw as FinanceData);
+            const label = "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
+            out = label;
+            const cap = adaptiveUndoLimit(current);
+            return {
+              companies: { ...s.companies, [id]: sliceData(prev) },
+              undoStack: stack.slice(0, -1),
+              redoStack: [...(s.redoStack ?? []), { data: snapshot(current), label }].slice(-cap),
+              openRecord: null,
+            };
           });
-          return label;
+          return out;
         },
         redo: () => {
-          const s = get();
-          const stack = s.redoStack ?? [];
-          const entry = stack.at(-1);
-          if (!entry) return null;
-          const id = s.activeCompanyId;
-          const current = s.companies[id] ?? emptyBooks();
-          const raw = entry as UndoEntry | FinanceData;
-          const next = "data" in raw && raw.data && "settings" in raw.data ? raw.data : (raw as FinanceData);
-          const label = "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
-          set({
-            companies: { ...s.companies, [id]: sliceData(next) },
-            redoStack: stack.slice(0, -1),
-            undoStack: [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(-UNDO_MAX),
-            openRecord: null,
+          let out: string | null = null;
+          set((s) => {
+            const stack = s.redoStack ?? [];
+            const entry = stack.at(-1);
+            if (!entry) return s;
+            const id = s.activeCompanyId;
+            const current = s.companies[id] ?? emptyBooks();
+            const raw = entry as UndoEntry | FinanceData;
+            const next = "data" in raw && raw.data && "settings" in raw.data ? raw.data : (raw as FinanceData);
+            const label = "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
+            out = label;
+            const cap = adaptiveUndoLimit(current);
+            return {
+              companies: { ...s.companies, [id]: sliceData(next) },
+              redoStack: stack.slice(0, -1),
+              undoStack: [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(-cap),
+              openRecord: null,
+            };
           });
-          return label;
+          return out;
         },
       };
     },
-    {
-      name: "finance-manager-v1",
+      {
+      name: "prowtege-v1",
       version: 14,
-      storage: createDebouncedPersistStorage(booksStorage),
+      storage: createDebouncedPersistStorage(booksStorage, 350, {
+        onError: () => {
+          toast.error("Could not save changes to local storage — export a backup file.");
+        },
+      }),
       skipHydration: true,
       migrate: (persisted, version) => migrateBooks(persisted, version),
       partialize: (state) => ({
@@ -828,15 +885,29 @@ function syncMoneyFormatFromData(data: FinanceData) {
   setDateFormatPref(parseDateFormat(data.settings.dateFormat));
 }
 
+export function getActiveBooks(): FinanceData {
+  const s = useFinanceStore.getState();
+  return s.companies[s.activeCompanyId] ?? EMPTY_BOOKS;
+}
+
 export function useFinanceData(): FinanceData {
-  return useFinanceStore((s) => {
-    const data = s.companies[s.activeCompanyId] ?? EMPTY_BOOKS;
-    syncMoneyFormatFromData(data);
-    return data;
-  });
+  return useFinanceStore((s) => s.companies[s.activeCompanyId] ?? EMPTY_BOOKS);
+}
+
+export function useMoneyFormatPrefs() {
+  return useFinanceStore(
+    useShallow((s) => {
+      const set = (s.companies[s.activeCompanyId] ?? EMPTY_BOOKS).settings;
+      return {
+        useThousandSeparators: set.useThousandSeparators !== false,
+        decimalPlaces: set.decimalPlaces ?? 2,
+      };
+    }),
+  );
 }
 
 if (typeof window !== "undefined") {
+  syncMoneyFormatFromData(getActiveBooks());
   useFinanceStore.subscribe((s) => {
     const data = s.companies[s.activeCompanyId];
     if (data) syncMoneyFormatFromData(data);
@@ -854,6 +925,14 @@ export function bootBooks(): Promise<void> {
         useFinanceStore.getState().ensureBooks();
         useFinanceStore.getState().hydrate();
         const s = useFinanceStore.getState();
+        syncMoneyFormatFromData(s.companies[s.activeCompanyId] ?? EMPTY_BOOKS);
+        usePersistStatus.setState((ps) => ({
+          phase: ps.errorMessage ? "error" : "saved",
+          busyLabel: "",
+          busySince: null,
+          progress: null,
+          lastSavedAt: ps.lastSavedAt ?? Date.now(),
+        }));
         if (Object.keys(s.companies).length > 0) void writeLocalBackups(s.companies);
         watchPersistentStorage();
       });

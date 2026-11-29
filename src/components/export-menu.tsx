@@ -1,6 +1,7 @@
 import { Download } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { Tip } from "@/components/ui/tooltip";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,6 +15,7 @@ import {
   cashRegisterRows,
   checkRegisterRows,
   customerRows,
+  employeeRows,
   exportCsv,
   invoiceRows,
   ledgerRows,
@@ -33,120 +35,170 @@ import {
 import { sgCpfCsvRows } from "@/lib/finance/sg-cpf";
 import { ukPayeCsvRows } from "@/lib/finance/uk-paye";
 import { usW2CsvRows } from "@/lib/finance/us-payroll";
+import { useShallow } from "zustand/react/shallow";
 import { todayIso } from "@/lib/finance/format";
-import type { FinanceData } from "@/lib/finance/types";
+import { getActiveBooks, useFinanceStore } from "@/lib/finance/store";
+import { withBusyStatus } from "@/lib/finance/persist-status";
+import type { FinanceData, Settings } from "@/lib/finance/types";
 
 function stamp() {
   return new Date().toISOString().slice(0, 10);
 }
 
-function saveCsv(filename: string, rows: Array<Record<string, string | number>>) {
-  exportCsv(filename, rows);
-  toast.success("Downloaded CSV.");
+async function saveCsv(
+  filename: string,
+  rowsOrBuild: Array<Record<string, string | number>> | (() => Array<Record<string, string | number>>),
+) {
+  try {
+    const saved = await withBusyStatus(
+      "Preparing CSV…",
+      async (report) => {
+        report(25, "Building rows…");
+        const rows = typeof rowsOrBuild === "function" ? rowsOrBuild() : rowsOrBuild;
+        report(75, `Writing ${rows.length.toLocaleString()} rows…`);
+        return await exportCsv(filename, rows);
+      },
+      { initialProgress: 10 },
+    );
+    if (saved) toast.success("Downloaded CSV.");
+  } catch (err) {
+    toast.error(err instanceof Error ? err.message : "Could not export CSV.");
+  }
 }
 
 export type ExportCsvAction = { label: string; filename: string; rows: Array<Record<string, string | number>> };
+export type ExportCsvSpec = {
+  label: string;
+  filename: string;
+  build: (data: FinanceData) => Array<Record<string, string | number>>;
+};
 
-export function exportCsvActions(data: FinanceData, day = stamp()): ExportCsvAction[] {
+export function exportCsvSpecs(
+  settings: Pick<Settings, "modulePhBirExports" | "modulePh13thMonth" | "modules">,
+  day = stamp(),
+): ExportCsvSpec[] {
   const asOf = todayIso();
   const year = Number(asOf.slice(0, 4)) || new Date().getFullYear();
   const yearStart = `${year}-01-01`;
-  const s = data.settings;
-  const actions: ExportCsvAction[] = [
-    { label: "General ledger CSV", filename: `ledger-${day}.csv`, rows: ledgerRows(data) },
-    { label: "Trial balance CSV", filename: `trial-balance-${day}.csv`, rows: trialBalanceRows(data) },
-    { label: "Bank register CSV", filename: `bank-register-${day}.csv`, rows: cashRegisterRows(data) },
-    { label: "Check register CSV", filename: `checks-${day}.csv`, rows: checkRegisterRows(data) },
-    { label: "Invoices CSV", filename: `invoices-${day}.csv`, rows: invoiceRows(data) },
-    { label: "Customers CSV", filename: `customers-${day}.csv`, rows: customerRows(data) },
-    { label: "Vendors CSV", filename: `vendors-${day}.csv`, rows: vendorRows(data) },
-    { label: "Receipts CSV", filename: `receipts-${day}.csv`, rows: receiptRows(data) },
-    { label: "Bills CSV", filename: `bills-${day}.csv`, rows: billRows(data) },
-    { label: "Banks CSV", filename: `banks-${day}.csv`, rows: bankRows(data) },
+  const specs: ExportCsvSpec[] = [
+    { label: "General ledger CSV", filename: `ledger-${day}.csv`, build: (d) => ledgerRows(d) },
+    { label: "Trial balance CSV", filename: `trial-balance-${day}.csv`, build: (d) => trialBalanceRows(d) },
+    { label: "Bank register CSV", filename: `bank-register-${day}.csv`, build: (d) => cashRegisterRows(d) },
+    { label: "Check register CSV", filename: `checks-${day}.csv`, build: (d) => checkRegisterRows(d) },
+    { label: "Invoices CSV", filename: `invoices-${day}.csv`, build: (d) => invoiceRows(d) },
+    { label: "Customers CSV", filename: `customers-${day}.csv`, build: (d) => customerRows(d) },
+    { label: "Vendors CSV", filename: `vendors-${day}.csv`, build: (d) => vendorRows(d) },
+    { label: "Employees CSV", filename: `employees-${day}.csv`, build: (d) => employeeRows(d) },
+    { label: "Receipts CSV", filename: `receipts-${day}.csv`, build: (d) => receiptRows(d) },
+    { label: "Bills CSV", filename: `bills-${day}.csv`, build: (d) => billRows(d) },
+    { label: "Banks CSV", filename: `banks-${day}.csv`, build: (d) => bankRows(d) },
   ];
-  // BIR-flavored / PH helpers — only build rows when the regional module is on (avoids work on every Export open).
-  if (s.modulePhBirExports) {
-    actions.push({ label: "VAT summary CSV", filename: `vat-summary-${day}.csv`, rows: vatSummaryRows(data, asOf) });
-    actions.push({
+  if (settings.modulePhBirExports) {
+    specs.push({ label: "VAT summary CSV", filename: `vat-summary-${day}.csv`, build: (d) => vatSummaryRows(d, asOf) });
+    specs.push({
       label: "1601-C withholding CSV",
       filename: `1601c-withholding-${year}.csv`,
-      rows: withholding1601cRows(data, yearStart, asOf),
+      build: (d) => withholding1601cRows(d, yearStart, asOf),
     });
   }
-  if (s.modulePh13thMonth) {
-    actions.push({
+  if (settings.modulePh13thMonth) {
+    specs.push({
       label: "13th month estimate CSV",
       filename: `13th-month-${year}.csv`,
-      rows: thirteenthMonthCsvRows(data, year, asOf),
+      build: (d) => thirteenthMonthCsvRows(d, year, asOf),
     });
   }
-  const m = s.modules ?? {};
+  const m = settings.modules ?? {};
   if (m.usPayroll) {
-    actions.push({
+    specs.push({
       label: "US W-2 style estimate CSV",
       filename: `us-w2-estimate-${year}.csv`,
-      rows: usW2CsvRows(data, year, asOf),
+      build: (d) => usW2CsvRows(d, year, asOf),
     });
   }
   if (m.sgCpf) {
-    actions.push({
+    specs.push({
       label: "Singapore CPF estimate CSV",
       filename: `sg-cpf-estimate-${year}.csv`,
-      rows: sgCpfCsvRows(data, year, asOf),
+      build: (d) => sgCpfCsvRows(d, year, asOf),
     });
   }
   if (m.genericVat) {
-    actions.push({
+    specs.push({
       label: "VAT/GST workbook CSV",
       filename: `vat-gst-workbook-${day}.csv`,
-      rows: genericVatCsvRows(data, asOf),
+      build: (d) => genericVatCsvRows(d, asOf),
     });
   }
   if (m.auBas) {
-    actions.push({
+    specs.push({
       label: "Australia BAS / PAYG CSV",
       filename: `au-bas-payg-${year}.csv`,
-      rows: auBasCsvRows(data, year, asOf),
+      build: (d) => auBasCsvRows(d, year, asOf),
     });
   }
   if (m.ukPaye) {
-    actions.push({
+    specs.push({
       label: "UK PAYE + NI estimate CSV",
       filename: `uk-paye-ni-${year}.csv`,
-      rows: ukPayeCsvRows(data, year, asOf),
+      build: (d) => ukPayeCsvRows(d, year, asOf),
     });
   }
   if (m.multiCurrency) {
-    actions.push({ label: "FX rates CSV", filename: `fx-rates-${day}.csv`, rows: fxRateCsvRows(data) });
-    actions.push({
+    specs.push({ label: "FX rates CSV", filename: `fx-rates-${day}.csv`, build: (d) => fxRateCsvRows(d) });
+    specs.push({
       label: "FX converted documents CSV",
       filename: `fx-documents-${day}.csv`,
-      rows: fxDocumentCsvRows(data, asOf),
+      build: (d) => fxDocumentCsvRows(d, asOf),
     });
   }
-  return actions;
+  return specs;
 }
 
-export function ExportMenu({ data }: { data: FinanceData }) {
-  const actions = exportCsvActions(data);
+export function exportCsvActions(data: FinanceData, day = stamp()): ExportCsvAction[] {
+  return exportCsvSpecs(data.settings, day).map((spec) => ({
+    label: spec.label,
+    filename: spec.filename,
+    rows: spec.build(data),
+  }));
+}
+
+function useExportModuleSettings(explicit?: FinanceData) {
+  const fromStore = useFinanceStore(
+    useShallow((s) => {
+      const set = s.companies[s.activeCompanyId]?.settings;
+      return {
+        modulePhBirExports: set?.modulePhBirExports,
+        modulePh13thMonth: set?.modulePh13thMonth,
+        modules: set?.modules,
+      };
+    }),
+  );
+  return explicit ? explicit.settings : fromStore;
+}
+
+export function ExportMenu({ data }: { data?: FinanceData }) {
+  const settings = useExportModuleSettings(data);
+  const actions = exportCsvSpecs(settings);
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="outline"
-          size="icon"
-          className="lg:h-11 lg:w-auto lg:px-4"
-          aria-label="Export"
-          title="Export spreadsheets (CSV)"
-        >
-          <Download />
-          <span className="hidden lg:inline">Export</span>
-        </Button>
-      </DropdownMenuTrigger>
+      <Tip label="Export spreadsheets (CSV)">
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="outline"
+            size="icon"
+            className="lg:h-11 lg:w-auto lg:px-4"
+            aria-label="Export"
+          >
+            <Download />
+            <span className="hidden lg:inline">Export</span>
+          </Button>
+        </DropdownMenuTrigger>
+      </Tip>
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>Spreadsheets</DropdownMenuLabel>
         {actions.map((a) => (
-          <DropdownMenuItem key={a.filename} onClick={() => saveCsv(a.filename, a.rows)}>
+          <DropdownMenuItem key={a.filename} onClick={() => saveCsv(a.filename, () => a.build(data ?? getActiveBooks()))}>
             {a.label}
           </DropdownMenuItem>
         ))}
@@ -160,10 +212,11 @@ export function ExportMorePanel({
   data,
   onDone,
 }: {
-  data: FinanceData;
+  data?: FinanceData;
   onDone?: () => void;
 }) {
-  const actions = exportCsvActions(data);
+  const settings = useExportModuleSettings(data);
+  const actions = exportCsvSpecs(settings);
   return (
     <div className="grid gap-1" role="group" aria-label="Export spreadsheets">
       <p className="px-3 pt-2 text-[0.65rem] font-medium uppercase tracking-wide text-muted-foreground">Export CSV</p>
@@ -173,7 +226,7 @@ export function ExportMorePanel({
           type="button"
           className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
           onClick={() => {
-            saveCsv(a.filename, a.rows);
+            saveCsv(a.filename, () => a.build(data ?? getActiveBooks()));
             onDone?.();
           }}
         >
@@ -196,7 +249,7 @@ export function CsvButton({
   visible?: Record<string, boolean>;
 }) {
   return (
-    <Button variant="outline" onClick={() => saveCsv(filename, visibleCsv(rows, visible))}>
+    <Button variant="outline" onClick={() => saveCsv(filename, () => visibleCsv(rows, visible))}>
       <Download />
       {label}
     </Button>

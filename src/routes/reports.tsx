@@ -1,11 +1,14 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Printer } from "lucide-react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Copy, ExternalLink, Printer } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { DateInput } from "@/components/date-input";
 import { CardGrid, DocCards } from "@/components/doc-cards";
 import { CsvButton } from "@/components/export-menu";
 import { ListToolbar } from "@/components/filter-pills";
+import { ListFilters } from "@/components/list-filters";
+import { SmartDataTable } from "@/components/smart-data-table";
 import { ReportsPrint } from "@/components/period-print";
 import { Money } from "@/components/money";
 import { requestPrint } from "@/components/print-preview";
@@ -25,7 +28,9 @@ import { AGE_LABEL, AGE_ORDER, agingTotals, apAging, arAging, type AgingRow } fr
 import { trialBalanceRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatDate, todayIso } from "@/lib/finance/format";
-import { incomeStatement, trialBalance, vatBalances } from "@/lib/finance/ledger";
+import { useGlobalPeriod } from "@/lib/period-store";
+import { useReportViewCount, useSyncBusyStatus } from "@/components/status-bar";
+import { incomeStatement, safekeepingCash, spendableCash, totalCash, trialBalance, vatBalances } from "@/lib/finance/ledger";
 import {
   BIR_BOOKS_DISCLAIMER,
   thirteenthMonthCsvRows,
@@ -75,15 +80,29 @@ function ReportsPage() {
   const showFx = mods.multiCurrency;
   const showPayrollTab =
     showPhPayroll || show13th || showBir || mods.usPayroll || mods.sgCpf || mods.auBas || mods.ukPaye;
-  const [asOf, setAsOf] = useState(todayIso());
+  const globalPeriod = useGlobalPeriod();
+  const [asOf, setAsOf] = useState(() => globalPeriod.to || todayIso());
+  useEffect(() => {
+    setAsOf(globalPeriod.to || todayIso());
+  }, [globalPeriod.to]);
   const [query, setQuery] = useState("");
+  const deferredQuery = useDeferredValue(query);
+  const [ageSide, setAgeSide] = useState<"all" | "ar" | "ap">("all");
+  const [ageBucket, setAgeBucket] = useState<"all" | (typeof AGE_ORDER)[number]>("all");
+  const [tbType, setTbType] = useState<"all" | Account["type"]>("all");
+  const [plType, setPlType] = useState<"all" | "income" | "expense">("all");
   const [tab, setTab] = useState("aging");
+  const [reportPending, startReportTransition] = useTransition();
+  useSyncBusyStatus(reportPending, "Computing report…");
+  const selectReportTab = (next: string) => {
+    startReportTransition(() => setTab(next));
+  };
   useEffect(() => {
     if ((!showPayrollTab && tab === "payroll") || (!showFx && tab === "fx")) setTab("aging");
   }, [showPayrollTab, showFx, tab]);
-  const ageVis = useColVisible("finance-manager-aging-vis", AGE_VIS_IDS);
-  const tbVis = useColVisible("finance-manager-tb-vis", TB_VIS_IDS);
-  const plVis = useColVisible("finance-manager-pl-vis", PL_VIS_IDS);
+  const ageVis = useColVisible("prowtege-aging-vis", AGE_VIS_IDS);
+  const tbVis = useColVisible("prowtege-tb-vis", TB_VIS_IDS);
+  const plVis = useColVisible("prowtege-pl-vis", PL_VIS_IDS);
   const [ageView, setAgeView] = useListView("reports-aging");
   const [tbView, setTbView] = useListView("reports-tb");
   const [plView, setPlView] = useListView("reports-pl");
@@ -93,27 +112,53 @@ function ReportsPage() {
   const plFit = useRef<(() => void) | null>(null);
   const tb = useMemo(() => trialBalance(data, asOf), [data, asOf]);
   const pl = useMemo(() => incomeStatement(data, asOf), [data, asOf]);
+  const cashSpendable = useMemo(() => spendableCash(data), [data]);
+  const cashSafekeeping = useMemo(() => safekeepingCash(data), [data]);
+  const cashTotal = useMemo(() => totalCash(data), [data]);
   const debit = tb.reduce((s, r) => s + r.debit, 0);
   const credit = tb.reduce((s, r) => s + r.credit, 0);
   const ar = useMemo(() => arAging(data, asOf), [data, asOf]);
   const ap = useMemo(() => apAging(data, asOf), [data, asOf]);
-  const q = query.trim().toLowerCase();
+  const q = deferredQuery.trim().toLowerCase();
   const arVisible = useMemo(
-    () => (q ? ar.filter((r) => [r.party, r.number].join(" ").toLowerCase().includes(q)) : ar),
-    [ar, q],
+    () =>
+      ar.filter((r) => {
+        if (ageSide === "ap") return false;
+        if (ageBucket !== "all" && r.bucket !== ageBucket) return false;
+        if (q && ![r.party, r.number].join(" ").toLowerCase().includes(q)) return false;
+        return true;
+      }),
+    [ar, q, ageSide, ageBucket],
   );
   const apVisible = useMemo(
-    () => (q ? ap.filter((r) => [r.party, r.number].join(" ").toLowerCase().includes(q)) : ap),
-    [ap, q],
+    () =>
+      ap.filter((r) => {
+        if (ageSide === "ar") return false;
+        if (ageBucket !== "all" && r.bucket !== ageBucket) return false;
+        if (q && ![r.party, r.number].join(" ").toLowerCase().includes(q)) return false;
+        return true;
+      }),
+    [ap, q, ageSide, ageBucket],
   );
   const tbVisible = useMemo(
-    () => (q ? tb.filter((r) => `${r.account.code} ${r.account.name}`.toLowerCase().includes(q)) : tb),
-    [tb, q],
+    () =>
+      tb.filter((r) => {
+        if (tbType !== "all" && r.account.type !== tbType) return false;
+        if (q && !`${r.account.code} ${r.account.name}`.toLowerCase().includes(q)) return false;
+        return true;
+      }),
+    [tb, q, tbType],
   );
   const plVisible = useMemo(
-    () => (q ? pl.byAccount.filter((r) => `${r.account.code} ${r.account.name}`.toLowerCase().includes(q)) : pl.byAccount),
-    [pl.byAccount, q],
+    () =>
+      pl.byAccount.filter((r) => {
+        if (plType !== "all" && r.account.type !== plType) return false;
+        if (q && !`${r.account.code} ${r.account.name}`.toLowerCase().includes(q)) return false;
+        return true;
+      }),
+    [pl.byAccount, q, plType],
   );
+  useReportViewCount("report lines", tab === "aging" ? arVisible.length + apVisible.length : tab === "pl" ? plVisible.length : tbVisible.length);
   const packed = packedThrough(data);
 
   return (
@@ -123,7 +168,54 @@ function ReportsPage() {
       wide
       actions={
         <>
-          <CsvButton filename="trial-balance.csv" rows={trialBalanceRows(data)} visible={tbVis.on} />
+          <CsvButton
+            filename={
+              tab === "aging"
+                ? `aging-${asOf}.csv`
+                : tab === "pl"
+                  ? `profit-and-loss-${asOf}.csv`
+                  : tab === "vat"
+                    ? `vat-${asOf}.csv`
+                    : tab === "fx"
+                      ? `fx-rates-${asOf}.csv`
+                      : `trial-balance-${asOf}.csv`
+            }
+            rows={
+              tab === "aging"
+                ? [
+                    ...arVisible.map((r) => ({ side: "Receivable", row: r })),
+                    ...apVisible.map((r) => ({ side: "Payable", row: r })),
+                  ].map(({ side, row: r }) => ({
+                    Side: side,
+                    Party: r.party,
+                    Number: r.number,
+                    Due: formatDate(r.dueDate),
+                    Bucket: AGE_LABEL[r.bucket],
+                    Open: r.amount / 100,
+                  }))
+                : tab === "pl"
+                  ? plVisible.map((r) => ({
+                      Code: r.account.code,
+                      Account: r.account.name,
+                      Type: r.account.type,
+                      Amount: (r.account.type === "expense" ? -r.amount : r.amount) / 100,
+                    }))
+                  : tab === "vat"
+                    ? vatSummaryRows(data, asOf)
+                    : tab === "fx"
+                      ? settings.fxRates.map((fx) => ({
+                          From: fx.from,
+                          To: fx.to,
+                          Rate: fx.rate,
+                          AsOf: fx.asOf || asOf,
+                        }))
+                      : trialBalanceRows(data, asOf)
+            }
+            visible={tab === "tb" ? tbVis.on : tab === "pl" ? plVis.on : undefined}
+          />
+          <Button asChild variant="outline">
+            <Link to="/forecast">Daily bank balances</Link>
+          </Button>
           {!(tab === "payroll" && !showPhPayroll) ? (
             <Button variant="outline" onClick={requestPrint}>
               <Printer />
@@ -142,8 +234,8 @@ function ReportsPage() {
           Detail through {formatDate(packed)} is in a year file. Balances still include that summary.
         </p>
       ) : null}
-      <Tabs value={tab} onValueChange={setTab}>
-        <TabsList className="mb-4 w-full justify-start">
+      <Tabs value={tab} onValueChange={selectReportTab} className="min-w-0 max-w-full">
+        <TabsList className="mb-4">
           <TabsTrigger value="aging">Aging</TabsTrigger>
           <TabsTrigger value="tb">Trial balance</TabsTrigger>
           <TabsTrigger value="pl">Profit and loss</TabsTrigger>
@@ -153,6 +245,34 @@ function ReportsPage() {
         </TabsList>
         <TabsContent value="aging">
           <ListToolbar query={query} onQuery={setQuery} placeholder="Search party or number" label="Search aging">
+            <ListFilters
+              selects={[
+                {
+                  label: "Side",
+                  value: ageSide,
+                  options: [
+                    { value: "all", label: "Both AR & AP" },
+                    { value: "ar", label: "Receivables only" },
+                    { value: "ap", label: "Payables only" },
+                  ],
+                  onChange: (v) => setAgeSide(v as typeof ageSide),
+                },
+                {
+                  label: "Age bucket",
+                  value: ageBucket,
+                  options: [
+                    { value: "all", label: "All buckets" },
+                    ...AGE_ORDER.map((b) => ({ value: b, label: AGE_LABEL[b] })),
+                  ],
+                  onChange: (v) => setAgeBucket(v as typeof ageBucket),
+                },
+              ]}
+              onClear={() => {
+                setAgeSide("all");
+                setAgeBucket("all");
+                setQuery("");
+              }}
+            />
             <ListViewMenu
               layout={ageView}
               onLayout={setAgeView}
@@ -162,12 +282,37 @@ function ReportsPage() {
             />
           </ListToolbar>
           <div className="reports-aging">
-            <AgingTable title="Receivables" kind="invoice" rows={arVisible} currency={settings.currency} vis={ageVis} layout={ageView} registerFit={(fn) => { ageFitAr.current = fn; }} />
-            <AgingTable title="Payables" kind="bill" rows={apVisible} currency={settings.currency} vis={ageVis} layout={ageView} registerFit={(fn) => { ageFitAp.current = fn; }} />
+            {ageSide !== "ap" ? (
+              <AgingTable title="Receivables" kind="invoice" rows={arVisible} currency={settings.currency} vis={ageVis} layout={ageView} registerFit={(fn) => { ageFitAr.current = fn; }} />
+            ) : null}
+            {ageSide !== "ar" ? (
+              <AgingTable title="Payables" kind="bill" rows={apVisible} currency={settings.currency} vis={ageVis} layout={ageView} registerFit={(fn) => { ageFitAp.current = fn; }} />
+            ) : null}
           </div>
         </TabsContent>
         <TabsContent value="tb">
           <ListToolbar query={query} onQuery={setQuery} placeholder="Search account" label="Search trial balance">
+            <ListFilters
+              selects={[
+                {
+                  label: "Account type",
+                  value: tbType,
+                  options: [
+                    { value: "all", label: "All types" },
+                    { value: "asset", label: "Asset" },
+                    { value: "liability", label: "Liability" },
+                    { value: "equity", label: "Equity" },
+                    { value: "income", label: "Income" },
+                    { value: "expense", label: "Expense" },
+                  ],
+                  onChange: (v) => setTbType(v as typeof tbType),
+                },
+              ]}
+              onClear={() => {
+                setTbType("all");
+                setQuery("");
+              }}
+            />
             <ListViewMenu
               layout={tbView}
               onLayout={setTbView}
@@ -176,15 +321,45 @@ function ReportsPage() {
               onFitAll={tbView === "list" ? () => { tbFit.current?.(); } : undefined}
             />
           </ListToolbar>
-          <p className="mb-3 text-sm text-muted-foreground">
-            Debits <Money amount={debit} currency={settings.currency} /> · Credits{" "}
-            <Money amount={credit} currency={settings.currency} />
-            {debit !== credit ? " — out of balance." : ""}
-          </p>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
+            <p>
+              Debits <Money amount={debit} currency={settings.currency} /> · Credits{" "}
+              <Money amount={credit} currency={settings.currency} />
+              {debit !== credit ? " — out of balance." : ""}
+            </p>
+            {cashSafekeeping !== 0 ? (
+              <p className="text-xs">
+                Current Cash Assets: Spendable{" "}
+                <Money amount={cashSpendable} currency={settings.currency} className="font-medium text-foreground" />
+                {" · "}In Safekeeping (-SK){" "}
+                <Money amount={cashSafekeeping} currency={settings.currency} className="font-medium text-foreground" />
+                {" · "}Total{" "}
+                <Money amount={cashTotal} currency={settings.currency} className="font-medium text-foreground" />
+              </p>
+            ) : null}
+          </div>
           <TrialTable rows={tbVisible} currency={settings.currency} vis={tbVis} layout={tbView} registerFit={(fn) => { tbFit.current = fn; }} />
         </TabsContent>
         <TabsContent value="pl">
           <ListToolbar query={query} onQuery={setQuery} placeholder="Search account" label="Search profit and loss">
+            <ListFilters
+              selects={[
+                {
+                  label: "Category",
+                  value: plType,
+                  options: [
+                    { value: "all", label: "All accounts" },
+                    { value: "income", label: "Income" },
+                    { value: "expense", label: "Expense" },
+                  ],
+                  onChange: (v) => setPlType(v as typeof plType),
+                },
+              ]}
+              onClear={() => {
+                setPlType("all");
+                setQuery("");
+              }}
+            />
             <ListViewMenu
               layout={plView}
               onLayout={setPlView}
@@ -228,6 +403,22 @@ function ReportsPage() {
   );
 }
 
+const AGE_COLS = {
+  party: 220,
+  number: 128,
+  due: 118,
+  age: 72,
+  amount: 176,
+} as const;
+
+const AGE_FIT_LABELS: Record<keyof typeof AGE_COLS, string> = {
+  party: "Party",
+  number: "No.",
+  due: "Due",
+  age: "Age",
+  amount: "Open",
+};
+
 function AgingTable({
   title,
   kind,
@@ -245,6 +436,7 @@ function AgingTable({
   layout: "list" | "grid";
   registerFit?: (fitAll: () => void) => void;
 }) {
+  const { openMenu } = useContextMenu();
   const totals = agingTotals(rows);
   const grand = rows.reduce((s, r) => s + r.amount, 0);
   const getters = useMemo(
@@ -258,22 +450,8 @@ function AgingTable({
     [],
   );
   const sort = useEntrySort(rows, "due", getters, "asc");
-  const AGE_COLS = {
-    party: 220,
-    number: 128,
-    due: 118,
-    age: 72,
-    amount: 176,
-  } as const;
-  const AGE_FIT_LABELS: Record<keyof typeof AGE_COLS, string> = {
-    party: "Party",
-    number: "No.",
-    due: "Due",
-    age: "Age",
-    amount: "Open",
-  };
-  const cols = useColWidths(`finance-manager-aging-${kind}-cols`, AGE_COLS);
-  const colAligns = useColAligns(`finance-manager-aging-${kind}-col-aligns`, Object.keys(AGE_COLS) as Array<keyof typeof AGE_COLS>);
+  const cols = useColWidths(`prowtege-aging-${kind}-cols`, AGE_COLS);
+  const colAligns = useColAligns(`prowtege-aging-${kind}-col-aligns`, Object.keys(AGE_COLS) as Array<keyof typeof AGE_COLS>);
   const gridRef = useRef<HTMLDivElement>(null);
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((r) => r.id),
@@ -285,13 +463,16 @@ function AgingTable({
     if (!table) return;
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
   }
-  function fitAll() {
+  const fitAllRef = useRef<() => void>(() => {});
+  fitAllRef.current = () => {
     (Object.keys(AGE_COLS) as Array<keyof typeof AGE_COLS>).forEach((id) => {
       if (vis.on[id] === false) return;
       fit(id, AGE_FIT_LABELS[id]);
     });
-  }
-  registerFit?.(fitAll);
+  };
+  useEffect(() => {
+    registerFit?.(() => fitAllRef.current());
+  }, [registerFit]);
   const heading = (
     <>
       <h2 className="font-display mb-2 text-lg font-medium">{title}</h2>
@@ -383,6 +564,16 @@ function AgingTable({
                       aria-current={pointer.activeId === row.id ? "true" : undefined}
                       {...openProps(kind, row.id)}
                       onClick={() => pointer.setActiveId(row.id)}
+                      onContextMenu={(e) => {
+                        pointer.setActiveId(row.id);
+                        openMenu(e, [
+                          { label: kind === "invoice" ? "Open invoice" : "Open bill", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(kind, row.id) },
+                          "separator",
+                          ...copyMoneyEntries(row.amount, currency, "open balance"),
+                          { label: "Copy party name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.party, "party") },
+                          { label: "Copy number", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.number, "number") },
+                        ]);
+                      }}
                     >
                       <td className={cn("px-3 py-2", alignClass(colAligns.aligns.party ?? "center"))} data-col="party" data-align={colAligns.aligns.party ?? "center"}>{row.party}</td>
                       <td className={cn("px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{row.number}</td>
@@ -434,8 +625,9 @@ function TrialTable({
   layout: "list" | "grid";
   registerFit?: (fitAll: () => void) => void;
 }) {
-  const cols = useColWidths("finance-manager-tb-cols", TB_COLS);
-  const colAligns = useColAligns("finance-manager-tb-col-aligns", Object.keys(TB_COLS) as Array<keyof typeof TB_COLS>);
+  const { openMenu } = useContextMenu();
+  const cols = useColWidths("prowtege-tb-cols", TB_COLS);
+  const colAligns = useColAligns("prowtege-tb-col-aligns", Object.keys(TB_COLS) as Array<keyof typeof TB_COLS>);
   const gridRef = useRef<HTMLDivElement>(null);
   const getters = useMemo(
     () => ({
@@ -455,13 +647,16 @@ function TrialTable({
     if (!table) return;
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
   }
-  function fitAll() {
+  const fitAllRef = useRef<() => void>(() => {});
+  fitAllRef.current = () => {
     (Object.keys(TB_COLS) as Array<keyof typeof TB_COLS>).forEach((id) => {
       if (vis.on[id] === false) return;
       fit(id, id === "account" ? "Account" : id === "debit" ? "Debit" : "Credit");
     });
-  }
-  registerFit?.(fitAll);
+  };
+  useEffect(() => {
+    registerFit?.(() => fitAllRef.current());
+  }, [registerFit]);
   if (layout === "grid") {
     return (
       <CardGrid items={sort.sorted} empty="No accounts on the trial balance." getId={(r) => r.account.id}>
@@ -531,6 +726,13 @@ function TrialTable({
                 data-row-id={row.account.id}
                 aria-current={pointer.activeId === row.account.id ? "true" : undefined}
                 onClick={() => pointer.setActiveId(row.account.id)}
+                onContextMenu={(e) => {
+                  pointer.setActiveId(row.account.id);
+                  openMenu(e, [
+                    { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${row.account.code} ${row.account.name}`, "account") },
+                    ...copyMoneyEntries(row.debit || row.credit, currency, row.debit ? "debit" : "credit"),
+                  ]);
+                }}
               >
                 <td className={cn("px-4 py-2", alignClass(colAligns.aligns.account ?? "center"))} data-col="account" data-align={colAligns.aligns.account ?? "center"}>
                   <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
@@ -571,8 +773,9 @@ function PlTable({
   layout: "list" | "grid";
   registerFit?: (fitAll: () => void) => void;
 }) {
-  const cols = useColWidths("finance-manager-pl-cols", PL_COLS);
-  const colAligns = useColAligns("finance-manager-pl-col-aligns", Object.keys(PL_COLS) as Array<keyof typeof PL_COLS>);
+  const { openMenu } = useContextMenu();
+  const cols = useColWidths("prowtege-pl-cols", PL_COLS);
+  const colAligns = useColAligns("prowtege-pl-col-aligns", Object.keys(PL_COLS) as Array<keyof typeof PL_COLS>);
   const gridRef = useRef<HTMLDivElement>(null);
   const getters = useMemo(
     () => ({
@@ -591,13 +794,16 @@ function PlTable({
     if (!table) return;
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
   }
-  function fitAll() {
+  const fitAllRef = useRef<() => void>(() => {});
+  fitAllRef.current = () => {
     (Object.keys(PL_COLS) as Array<keyof typeof PL_COLS>).forEach((id) => {
       if (vis.on[id] === false) return;
       fit(id, id === "account" ? "Account" : "Amount");
     });
-  }
-  registerFit?.(fitAll);
+  };
+  useEffect(() => {
+    registerFit?.(() => fitAllRef.current());
+  }, [registerFit]);
   if (layout === "grid") {
     return (
       <div className="space-y-3">
@@ -660,6 +866,14 @@ function PlTable({
                 data-row-id={row.account.id}
                 aria-current={pointer.activeId === row.account.id ? "true" : undefined}
                 onClick={() => pointer.setActiveId(row.account.id)}
+                onContextMenu={(e) => {
+                  pointer.setActiveId(row.account.id);
+                  const signed = row.account.type === "expense" ? -row.amount : row.amount;
+                  openMenu(e, [
+                    { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${row.account.code} ${row.account.name}`, "account") },
+                    ...copyMoneyEntries(signed, currency, "amount"),
+                  ]);
+                }}
               >
                 <td className={cn("px-4 py-2", alignClass(colAligns.aligns.account ?? "center"))} data-col="account" data-align={colAligns.aligns.account ?? "center"}>
                   <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
@@ -690,57 +904,75 @@ function PlTable({
 function VatPanel({ asOf, currency, birExports, genericVat }: { asOf: string; currency: string; birExports: boolean; genericVat: boolean }) {
   const data = useFinanceData();
   const vat = vatBalances(data, asOf);
+  const vatRows = useMemo(
+    () => [
+      { id: "output", account: "Output VAT Payable (2200)", kind: "Output", amount: vat.output, signed: false },
+      { id: "input", account: "Input VAT Receivable (1300)", kind: "Input", amount: vat.input, signed: false },
+      { id: "net", account: "Net VAT payable", kind: "Net", amount: vat.netPayable, signed: true },
+    ],
+    [vat.output, vat.input, vat.netPayable],
+  );
   return (
-    <div className="space-y-3">
-      {birExports ? (
-        <div className="flex flex-wrap gap-2">
-          <CsvButton
-            filename={`vat-summary-${asOf}.csv`}
-            rows={vatSummaryRows(data, asOf)}
-            label="Export VAT CSV"
-          />
-        </div>
-      ) : null}
+    <div className="space-y-4">
       {genericVat ? <GenericVatWorkbook asOf={asOf} currency={currency} /> : null}
-      <div className="list-grid list-scroll overflow-auto rounded-2xl table-paper elevation outline-none">
-        <table className="text-sm" style={{ width: "100%" }}>
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              <th className="px-4 py-3 text-center font-medium">Account</th>
-              <th className="px-4 py-3 text-center font-medium">Balance</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr className="border-b border-border/70">
-              <td className="px-4 py-3">Output VAT Payable (2200)</td>
-              <td className="px-4 py-3">
-                <Money amount={vat.output} currency={currency} />
-              </td>
-            </tr>
-            <tr className="border-b border-border/70">
-              <td className="px-4 py-3">Input VAT Receivable (1300)</td>
-              <td className="px-4 py-3">
-                <Money amount={vat.input} currency={currency} />
-              </td>
-            </tr>
-            <tr>
-              <td className="px-4 py-3 font-medium">Net VAT payable</td>
-              <td className="px-4 py-3 font-medium">
-                <Money amount={vat.netPayable} currency={currency} signed />
-              </td>
-            </tr>
-          </tbody>
-        </table>
-        <p className="px-4 py-3 text-xs text-muted-foreground">
-          Output from taxed invoices and cash sales, input from taxed bills. Amount on a bill is VAT-inclusive when Tax % is set.
-          {birExports ? <> {BIR_BOOKS_DISCLAIMER}</> : null}
-          {genericVat && !birExports ? <> {VAT_BOOKS_DISCLAIMER}</> : null}
-        </p>
-      </div>
+      <SmartDataTable
+        storageKey="prowtege-reports-vat"
+        title="VAT summary"
+        actions={
+          birExports ? (
+            <CsvButton filename={`vat-summary-${asOf}.csv`} rows={vatSummaryRows(data, asOf)} label="Export VAT CSV" />
+          ) : undefined
+        }
+        rows={vatRows}
+        rowKey={(r) => r.id}
+        defaultSortKey="account"
+        searchPlaceholder="Search VAT line…"
+        searchText={(r) => `${r.account} ${r.kind}`}
+        columns={[
+          {
+            id: "account",
+            label: "Account",
+            defaultWidth: 280,
+            fill: true,
+            sortValue: (r) => r.account,
+            render: (r) => <span className={r.id === "net" ? "font-medium" : undefined}>{r.account}</span>,
+          },
+          {
+            id: "kind",
+            label: "Type",
+            defaultWidth: 110,
+            sortValue: (r) => r.kind,
+            render: (r) => <span className="text-muted-foreground">{r.kind}</span>,
+          },
+          {
+            id: "balance",
+            label: "Balance",
+            defaultWidth: 180,
+            sortValue: (r) => r.amount,
+            cellClassName: "tabular-nums whitespace-nowrap",
+            render: (r) => (
+              <span className={r.id === "net" ? "font-medium" : undefined}>
+                <Money amount={r.amount} currency={currency} signed={r.signed} />
+              </span>
+            ),
+          },
+        ]}
+        renderCard={(r) => ({
+          title: r.account,
+          subtitle: r.kind,
+          amount: <Money amount={r.amount} currency={currency} signed={r.signed} />,
+        })}
+        footnote={
+          <>
+            Output from taxed invoices and cash sales, input from taxed bills. Amount on a bill is VAT-inclusive when Tax % is set.
+            {birExports ? <> {BIR_BOOKS_DISCLAIMER}</> : null}
+            {genericVat && !birExports ? <> {VAT_BOOKS_DISCLAIMER}</> : null}
+          </>
+        }
+      />
     </div>
   );
 }
-
 
 function PayrollPanel({
   asOf,
@@ -776,16 +1008,27 @@ function PayrollPanel({
     () => (showBir ? withholding1601cMonthlySummary(data, from, asOf) : []),
     [showBir, data, from, asOf],
   );
-  const row = (label: string, amount: number) => (
-    <tr className="border-b border-border/70 last:border-0">
-      <td className="px-4 py-3">{label}</td>
-      <td className="px-4 py-3">
-        <Money amount={amount} currency={currency} />
-      </td>
-    </tr>
+  const [remitFilter, setRemitFilter] = useState<"all" | "nonzero">("all");
+  const remitRows = useMemo(() => {
+    if (!p) return [];
+    const all = [
+      { id: "sss", code: "2211", account: "SSS Payable (2211)", amount: p.sss },
+      { id: "philhealth", code: "2212", account: "PhilHealth Payable (2212)", amount: p.philhealth },
+      { id: "pagibig", code: "2213", account: "Pag-IBIG Payable (2213)", amount: p.pagibig },
+      { id: "wht", code: "2214", account: "Withholding Tax Payable (2214)", amount: p.wht },
+      { id: "other", code: "2210", account: "Other withholdings (2210)", amount: p.other },
+      { id: "employer", code: "5310", account: "Employer contributions (5310)", amount: p.employer },
+    ];
+    return remitFilter === "nonzero" ? all.filter((r) => r.amount !== 0) : all;
+  }, [p, remitFilter]);
+  const [thirteenFilter, setThirteenFilter] = useState<"all" | "taxable">("all");
+  const filteredThirteenth = useMemo(
+    () => (thirteenFilter === "taxable" ? thirteenth.filter((r) => r.taxableExcess > 0) : thirteenth),
+    [thirteenth, thirteenFilter],
   );
+
   return (
-    <div className="space-y-4">
+    <div className="space-y-6">
       {(showBir || show13th || roster) ? (
         <div className="flex flex-wrap gap-2">
           {showBir ? (
@@ -820,156 +1063,181 @@ function PayrollPanel({
       ) : null}
 
       {showPhPayroll && p ? (
-      <div className="list-grid list-scroll overflow-auto rounded-2xl table-paper elevation outline-none">
-        <table className="text-sm" style={{ width: "100%" }}>
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              <th className="px-4 py-3 text-center font-medium">Account</th>
-              <th className="px-4 py-3 text-center font-medium">Balance</th>
-            </tr>
-          </thead>
-          <tbody>
-            {row("SSS Payable (2211)", p.sss)}
-            {row("PhilHealth Payable (2212)", p.philhealth)}
-            {row("Pag-IBIG Payable (2213)", p.pagibig)}
-            {row("Withholding Tax Payable (2214)", p.wht)}
-            {row("Other withholdings (2210)", p.other)}
-            {row("Employer contributions (5310)", p.employer)}
-          </tbody>
-        </table>
-        <p className="px-4 py-3 text-xs text-muted-foreground">
-          2026 PH statutory from posted paychecks. This is a period worksheet, not the annual income tax return or TRAIN year-end annualization. Use Export 1601-C CSV for the accountant’s remittance worksheet (not eBIRForms XML). {BIR_BOOKS_DISCLAIMER}
-          {p.sss === 0 && p.philhealth === 0 && p.pagibig === 0 && p.wht === 0 && data.checks.some((c) => c.payee === "Staff payroll" && !c.employeeId && c.status !== "voided")
-            ? " These books pay a Staff payroll vendor lump, so these accounts stay at zero until you post employee paychecks."
-            : ""}
-        </p>
-      </div>
+        <SmartDataTable
+          storageKey="prowtege-reports-ph-remit"
+          title="PH statutory remittance balances"
+          rows={remitRows}
+          rowKey={(r) => r.id}
+          defaultSortKey="code"
+          searchPlaceholder="Search statutory account…"
+          searchText={(r) => `${r.code} ${r.account}`}
+          selects={[
+            {
+              label: "Balances",
+              value: remitFilter,
+              options: [
+                { value: "all", label: "All accounts" },
+                { value: "nonzero", label: "Non-zero only" },
+              ],
+              onChange: (v) => setRemitFilter(v as typeof remitFilter),
+            },
+          ]}
+          onClearFilters={() => setRemitFilter("all")}
+          columns={[
+            { id: "code", label: "Code", defaultWidth: 84, sortValue: (r) => r.code, render: (r) => r.code },
+            { id: "account", label: "Account", defaultWidth: 280, fill: true, sortValue: (r) => r.account, render: (r) => r.account },
+            {
+              id: "balance",
+              label: "Balance",
+              defaultWidth: 170,
+              sortValue: (r) => r.amount,
+              cellClassName: "tabular-nums whitespace-nowrap",
+              render: (r) => <Money amount={r.amount} currency={currency} />,
+            },
+          ]}
+          renderCard={(r) => ({
+            title: r.account,
+            subtitle: `GL ${r.code}`,
+            amount: <Money amount={r.amount} currency={currency} />,
+          })}
+          footnote={
+            <>
+              2026 PH statutory from posted paychecks. Period worksheet — not the annual income tax return or TRAIN year-end annualization. {BIR_BOOKS_DISCLAIMER}
+              {p.sss === 0 && p.philhealth === 0 && p.pagibig === 0 && p.wht === 0 && data.checks.some((c) => c.payee === "Staff payroll" && !c.employeeId && c.status !== "voided")
+                ? " These books pay a Staff payroll vendor lump, so these accounts stay at zero until you post employee paychecks."
+                : ""}
+            </>
+          }
+        />
       ) : null}
 
       {roster && roster.rows.length > 0 ? (
-      <div className="list-grid list-scroll overflow-auto rounded-2xl table-paper elevation outline-none">
-        <div className="border-b border-border px-4 py-3">
-          <p className="text-sm font-medium">Roster statutory estimate · each person’s pay period</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Posted remittance accounts are zero, so this worksheet uses each active salaried rate and pay period (semi-monthly is half) with the 2026 PH tables. Period worksheet only — not the annual income tax return. It does not post journals or file. Hourly staff stay out until a paycheck is in their name
-            {roster.skippedHourly ? ` (${roster.skippedHourly} hourly skipped)` : ""}.
-          </p>
-        </div>
-        <table className="text-sm" style={{ width: "100%" }}>
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              <th className="px-4 py-3 text-center font-medium">Employee</th>
-              <th className="px-4 py-3 text-center font-medium">Gross</th>
-              <th className="px-4 py-3 text-center font-medium">SSS EE</th>
-              <th className="px-4 py-3 text-center font-medium">PH EE</th>
-              <th className="px-4 py-3 text-center font-medium">HDMF EE</th>
-              <th className="px-4 py-3 text-center font-medium">WHT</th>
-              <th className="px-4 py-3 text-center font-medium">Net</th>
-              <th className="px-4 py-3 text-center font-medium">ER cost</th>
-            </tr>
-          </thead>
-          <tbody>
-            {roster.rows.map((r) => (
-              <tr key={r.employeeId} className="border-b border-border/70 last:border-0">
-                <td className="px-4 py-3">{r.name}</td>
-                <td className="px-4 py-3"><Money amount={r.periodGross} currency={currency} /></td>
-                <td className="px-4 py-3"><Money amount={r.parts.sssEe} currency={currency} /></td>
-                <td className="px-4 py-3"><Money amount={r.parts.philEe} currency={currency} /></td>
-                <td className="px-4 py-3"><Money amount={r.parts.pagEe} currency={currency} /></td>
-                <td className="px-4 py-3"><Money amount={r.parts.bir} currency={currency} /></td>
-                <td className="px-4 py-3"><Money amount={r.parts.net} currency={currency} /></td>
-                <td className="px-4 py-3"><Money amount={r.parts.employerCost} currency={currency} /></td>
-              </tr>
-            ))}
+        <SmartDataTable
+          storageKey="prowtege-reports-ph-roster"
+          title="Roster statutory estimate · each person’s pay period"
+          note={`Posted remittance accounts are zero, so this worksheet uses each active salaried rate and pay period (semi-monthly is half) with 2026 PH tables.${roster.skippedHourly ? ` (${roster.skippedHourly} hourly skipped)` : ""}`}
+          rows={roster.rows}
+          rowKey={(r) => r.employeeId}
+          defaultSortKey="name"
+          searchPlaceholder="Search employee…"
+          searchText={(r) => r.name}
+          columns={[
+            { id: "name", label: "Employee", defaultWidth: 200, fill: true, sortValue: (r) => r.name, render: (r) => r.name },
+            { id: "gross", label: "Gross", defaultWidth: 120, sortValue: (r) => r.periodGross, cellClassName: "tabular-nums whitespace-nowrap", render: (r) => <Money amount={r.periodGross} currency={currency} /> },
+            { id: "sss", label: "SSS EE", defaultWidth: 100, sortValue: (r) => r.parts.sssEe, cellClassName: "tabular-nums whitespace-nowrap", render: (r) => <Money amount={r.parts.sssEe} currency={currency} /> },
+            { id: "ph", label: "PH EE", defaultWidth: 100, sortValue: (r) => r.parts.philEe, cellClassName: "tabular-nums whitespace-nowrap", render: (r) => <Money amount={r.parts.philEe} currency={currency} /> },
+            { id: "hdmf", label: "HDMF EE", defaultWidth: 100, sortValue: (r) => r.parts.pagEe, cellClassName: "tabular-nums whitespace-nowrap", render: (r) => <Money amount={r.parts.pagEe} currency={currency} /> },
+            { id: "wht", label: "WHT", defaultWidth: 100, sortValue: (r) => r.parts.bir, cellClassName: "tabular-nums whitespace-nowrap", render: (r) => <Money amount={r.parts.bir} currency={currency} /> },
+            { id: "net", label: "Net", defaultWidth: 120, sortValue: (r) => r.parts.net, cellClassName: "tabular-nums whitespace-nowrap font-medium", render: (r) => <Money amount={r.parts.net} currency={currency} /> },
+            { id: "er", label: "ER cost", defaultWidth: 120, sortValue: (r) => r.parts.employerCost, cellClassName: "tabular-nums whitespace-nowrap", render: (r) => <Money amount={r.parts.employerCost} currency={currency} /> },
+          ]}
+          renderCard={(r) => ({
+            title: r.name,
+            details: [
+              { label: "Gross", value: <Money amount={r.periodGross} currency={currency} /> },
+              { label: "WHT", value: <Money amount={r.parts.bir} currency={currency} /> },
+              { label: "SSS / PH / HDMF", value: <Money amount={r.parts.sssEe + r.parts.philEe + r.parts.pagEe} currency={currency} /> },
+              { label: "ER cost", value: <Money amount={r.parts.employerCost} currency={currency} /> },
+            ],
+            amount: <Money amount={r.parts.net} currency={currency} />,
+          })}
+          footer={
             <tr className="border-t border-border font-medium">
-              <td className="px-4 py-3">Roster total</td>
-              <td className="px-4 py-3"><Money amount={roster.monthly.monthlyGross} currency={currency} /></td>
-              <td className="px-4 py-3"><Money amount={roster.monthly.sssEe} currency={currency} /></td>
-              <td className="px-4 py-3"><Money amount={roster.monthly.philEe} currency={currency} /></td>
-              <td className="px-4 py-3"><Money amount={roster.monthly.pagEe} currency={currency} /></td>
-              <td className="px-4 py-3"><Money amount={roster.monthly.bir} currency={currency} /></td>
-              <td className="px-4 py-3"><Money amount={roster.monthly.net} currency={currency} /></td>
-              <td className="px-4 py-3"><Money amount={roster.monthly.employerCost} currency={currency} /></td>
+              <td className="px-4 py-3 text-left">Roster total</td>
+              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.monthlyGross} currency={currency} /></td>
+              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.sssEe} currency={currency} /></td>
+              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.philEe} currency={currency} /></td>
+              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.pagEe} currency={currency} /></td>
+              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.bir} currency={currency} /></td>
+              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.net} currency={currency} /></td>
+              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.employerCost} currency={currency} /></td>
             </tr>
-          </tbody>
-        </table>
-      </div>
+          }
+        />
       ) : null}
 
       {show13th ? (
-      <div className="list-grid list-scroll overflow-auto rounded-2xl table-paper elevation outline-none">
-        <div className="border-b border-border px-4 py-3">
-          <p className="text-sm font-medium">13th month estimate · {year}</p>
-          <p className="mt-1 text-xs text-muted-foreground">
-            Prefer posted paycheck gross ÷ 12. Else salaried pro-rata: monthly rate × months worked ÷ 12 (hire month counts if any day worked). Basic pay only — not OT or allowances. Period worksheet — not the annual income tax return, and it does not apply the ₱90,000 fringe exclusion or TRAIN year-end annualization. Hourly people stay at zero until a paycheck is posted in their name. A December Staff payroll lump is not this table. {BIR_BOOKS_DISCLAIMER}
-          </p>
-        </div>
-        <table className="text-sm" style={{ width: "100%" }}>
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              <th className="px-4 py-3 text-center font-medium">Employee</th>
-              <th className="px-4 py-3 text-center font-medium">Months</th>
-              <th className="px-4 py-3 text-center font-medium">Basis</th>
-              <th className="px-4 py-3 text-center font-medium">Estimate</th>
-            </tr>
-          </thead>
-          <tbody>
-            {thirteenth.length === 0 ? (
-              <tr>
-                <td className="px-4 py-3 text-muted-foreground" colSpan={4}>
-                  No active employees.
-                </td>
-              </tr>
-            ) : (
-              thirteenth.map((r) => (
-                <tr key={r.employeeId} className="border-b border-border/70 last:border-0">
-                  <td className="px-4 py-3">{r.name}</td>
-                  <td className="px-4 py-3">{r.monthsCounted}</td>
-                  <td className="px-4 py-3 text-muted-foreground">{r.note}</td>
-                  <td className="px-4 py-3">
-                    <Money amount={r.estimate} currency={currency} />
-                  </td>
-                </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
+        <SmartDataTable
+          storageKey="prowtege-reports-ph-13th"
+          title={`13th month estimate · ${year}`}
+          note={`Posted paycheck gross ÷ 12 (or salaried pro-rata). Splits the TRAIN ₱90,000 tax-exempt ceiling into Exempt vs Taxable excess. ${BIR_BOOKS_DISCLAIMER}`}
+          rows={filteredThirteenth}
+          rowKey={(r) => r.employeeId}
+          defaultSortKey="name"
+          searchPlaceholder="Search employee or basis…"
+          searchText={(r) => `${r.name} ${r.note}`}
+          selects={[
+            {
+              label: "Taxability",
+              value: thirteenFilter,
+              options: [
+                { value: "all", label: "All employees" },
+                { value: "taxable", label: "Above ₱90k cap only" },
+              ],
+              onChange: (v) => setThirteenFilter(v as typeof thirteenFilter),
+            },
+          ]}
+          onClearFilters={() => setThirteenFilter("all")}
+          empty="No active employees."
+          columns={[
+            { id: "name", label: "Employee", defaultWidth: 190, fill: true, sortValue: (r) => r.name, render: (r) => r.name },
+            { id: "months", label: "Months", defaultWidth: 80, sortValue: (r) => r.monthsCounted, cellClassName: "tabular-nums", render: (r) => r.monthsCounted },
+            { id: "basis", label: "Basis", defaultWidth: 180, sortValue: (r) => r.note, cellClassName: "text-muted-foreground", render: (r) => r.note },
+            { id: "exempt", label: "Tax-exempt", defaultWidth: 130, sortValue: (r) => r.taxExempt, cellClassName: "tabular-nums whitespace-nowrap", render: (r) => <Money amount={r.taxExempt} currency={currency} /> },
+            { id: "taxable", label: "Taxable excess", defaultWidth: 130, sortValue: (r) => r.taxableExcess, cellClassName: "tabular-nums whitespace-nowrap", render: (r) => <Money amount={r.taxableExcess} currency={currency} /> },
+            { id: "estimate", label: "Estimate", defaultWidth: 140, sortValue: (r) => r.estimate, cellClassName: "tabular-nums whitespace-nowrap font-medium", render: (r) => <Money amount={r.estimate} currency={currency} /> },
+          ]}
+          renderCard={(r) => ({
+            title: r.name,
+            subtitle: `${r.monthsCounted} mo · ${r.note}`,
+            details: [
+              { label: "Tax-exempt", value: <Money amount={r.taxExempt} currency={currency} /> },
+              { label: "Taxable excess", value: <Money amount={r.taxableExcess} currency={currency} /> },
+            ],
+            amount: <Money amount={r.estimate} currency={currency} />,
+          })}
+        />
       ) : null}
 
       {showBir && monthly1601.length > 0 ? (
-        <div className="list-grid list-scroll overflow-auto rounded-2xl table-paper elevation outline-none">
-          <div className="border-b border-border px-4 py-3">
-            <p className="text-sm font-medium">1601-C style monthly WHT · {year}</p>
-            <p className="mt-1 text-xs text-muted-foreground">
-              From posted employee paychecks through the as-of date. Detail CSV has one row per slip.
-            </p>
-          </div>
-          <table className="text-sm" style={{ width: "100%" }}>
-            <thead>
-              <tr className="border-b border-border text-muted-foreground">
-                <th className="px-4 py-3 text-center font-medium">Period</th>
-                <th className="px-4 py-3 text-center font-medium">Slips</th>
-                <th className="px-4 py-3 text-center font-medium">Gross</th>
-                <th className="px-4 py-3 text-center font-medium">WHT</th>
-              </tr>
-            </thead>
-            <tbody>
-              {monthly1601.map((r) => (
-                <tr key={String(r.Period)} className="border-b border-border/70 last:border-0">
-                  <td className="px-4 py-3">{r.Period}</td>
-                  <td className="px-4 py-3">{r.Paychecks}</td>
-                  <td className="px-4 py-3">
-                    <Money amount={Math.round(Number(r["Gross pay"]) * 100)} currency={currency} />
-                  </td>
-                  <td className="px-4 py-3">
-                    <Money amount={Math.round(Number(r["WHT (2214)"]) * 100)} currency={currency} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <SmartDataTable
+          storageKey="prowtege-reports-ph-1601c"
+          title={`1601-C style monthly WHT · ${year}`}
+          note="From posted employee paychecks through the as-of date. Detail CSV has one row per slip."
+          rows={monthly1601}
+          rowKey={(r) => String(r.Period)}
+          defaultSortKey="period"
+          defaultSortDir="desc"
+          searchPlaceholder="Search month (YYYY-MM)…"
+          searchText={(r) => String(r.Period)}
+          columns={[
+            { id: "period", label: "Period", defaultWidth: 120, sortValue: (r) => String(r.Period), cellClassName: "tabular-nums", render: (r) => String(r.Period) },
+            { id: "slips", label: "Slips", defaultWidth: 90, sortValue: (r) => Number(r.Paychecks), cellClassName: "tabular-nums", render: (r) => Number(r.Paychecks) },
+            {
+              id: "gross",
+              label: "Gross",
+              defaultWidth: 160,
+              fill: true,
+              sortValue: (r) => Number(r["Gross pay"]),
+              cellClassName: "tabular-nums whitespace-nowrap",
+              render: (r) => <Money amount={Math.round(Number(r["Gross pay"]) * 100)} currency={currency} />,
+            },
+            {
+              id: "wht",
+              label: "WHT",
+              defaultWidth: 150,
+              sortValue: (r) => Number(r["WHT (2214)"]),
+              cellClassName: "tabular-nums whitespace-nowrap font-medium",
+              render: (r) => <Money amount={Math.round(Number(r["WHT (2214)"]) * 100)} currency={currency} />,
+            },
+          ]}
+          renderCard={(r) => ({
+            title: String(r.Period),
+            subtitle: `${r.Paychecks} paychecks`,
+            details: [{ label: "Gross pay", value: <Money amount={Math.round(Number(r["Gross pay"]) * 100)} currency={currency} /> }],
+            amount: <Money amount={Math.round(Number(r["WHT (2214)"]) * 100)} currency={currency} />,
+          })}
+        />
       ) : null}
       <RegionalPayrollSections asOf={asOf} year={year} currency={currency} mods={mods} />
     </div>

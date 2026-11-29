@@ -1,6 +1,6 @@
-# Finance Manager — standing product constraints
+# Prowtege — standing product constraints
 
-This conversation belongs to a Grok project. Project files at `/workspace/artifacts` persist across conversations.
+Project files and standing architectural constraints for **Prowtege** (`prowtege`).
 
 ## Always in force
 
@@ -24,6 +24,6 @@ This conversation belongs to a Grok project. Project files at `/workspace/artifa
 - **Plain table paper:** `--color-table` / `--color-table-header` / `--color-table-divider`. No emoji. Hide Book cash from header. Reports aging stacked. Grid cards use the same paper (no raised elevation).
 - **Stacking:** unlayered CSS (Tailwind `z-[80]` / `z-[200]` lose to `.dialog-sheet { z-index: 60 }`). Confirm overlay 70 / sheet 80. `[data-party-list] { z-index: 90; pointer-events: auto }`. Radix popper wrapper z-index 120. Portaled combos/calendars use `placeFixedPopover` (visualViewport). Phone sheets top-align so the keyboard does not cover the form.
 - **Confirm:** dimmer-click does not dismiss when a phrase is required (Cancel / X still close). One Settings confirm for blank / reload / restore / remove.
-- **Desktop = Tauri 2.** Windows one-click must work when the unzip folder has parentheses. Taskbar and shortcut are the navy opaque tile. One Desktop shortcut named Finance Manager; second launch focuses the existing window (desktop single-instance). No auth. Preview `0.0.0.0:8080`.
+- **Desktop = Tauri 2.** Windows one-click must work when the unzip folder has parentheses. Taskbar and shortcut are the navy opaque tile. Start Menu and Desktop both get **Prowtege** shortcuts (`prowtege.lnk` removed cleanly); second launch focuses the existing window (desktop single-instance). No auth. Preview `0.0.0.0:8080`. All release packages write to `builds/{windows,android,web}/`.
 - **Backup verbs:** Save = export JSON. Open = replace this company. Merge = add missing by id (never “Bring in from another device” — that reads as the Save story). Restore last local copy = this-browser snapshot.
 - **Git:** Eric Emerson Tan `<eric@local>`. Push `origin main`. Do not stage `.grok/`, `attachments/`, `screenshots/`.

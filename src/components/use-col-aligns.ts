@@ -1,14 +1,77 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useListAlignMode } from "@/lib/list-prefs";
+import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
 
 export type ColAlign = "left" | "center" | "right";
 
-/** One-shot invalidate so money-right defaults become center (v3.62.82). */
-const ALIGN_MARK = "finance-manager-colalign";
-const ALIGN_VERSION = "center-1";
+/** Bump version so Gestalt alignment defaults (left text, right money, center badges/dates/actions) apply cleanly. */
+const ALIGN_MARK = "prowtege-colalign";
+const ALIGN_VERSION = "gestalt-4";
 
-/** Default cell align: center. Right-click / long-press still overrides and persists. */
-export function defaultColAlign(_id: string): ColAlign {
-  return "center";
+const RIGHT_COLS = new Set([
+  "amount",
+  "balance",
+  "open",
+  "debit",
+  "credit",
+  "payment",
+  "deposit",
+  "total",
+  "subtotal",
+  "tax",
+  "opening",
+  "rate",
+  "gross",
+  "net",
+  "ytd",
+  "inflow",
+  "outflow",
+  "cash",
+  "dueamount",
+  "applied",
+  "book",
+  "pending",
+]);
+
+const CENTER_COLS = new Set([
+  "actions",
+  "bank",
+  "status",
+  "recon",
+  "cleared",
+  "type",
+  "kind",
+  "age",
+  "days",
+  "source",
+  "date",
+  "due",
+  "duedate",
+  "issuedate",
+  "issued",
+  "post",
+  "postdate",
+  "hiredate",
+  "start",
+  "statement",
+  "next",
+  "number",
+  "checknumber",
+  "code",
+  "method",
+  "paytype",
+  "active",
+  "order",
+  "ok",
+  "when",
+]);
+
+/** Gestalt default align: text left, currency right, dates/codes/badges/actions center. Right-click overrides still persist. */
+export function defaultColAlign(id: string): ColAlign {
+  const key = id.trim().toLowerCase();
+  if (RIGHT_COLS.has(key)) return "right";
+  if (CENTER_COLS.has(key)) return "center";
+  return "left";
 }
 
 export function alignClass(align: ColAlign) {
@@ -19,7 +82,7 @@ export function alignClass(align: ColAlign) {
 
 /** Body cell class + data-align so CSS/right-click align prefs actually stick. */
 export function cellAlign(align?: ColAlign) {
-  const a: ColAlign = align ?? "center";
+  const a: ColAlign = align ?? "left";
   return { className: alignClass(a), "data-align": a } as const;
 }
 
@@ -34,16 +97,19 @@ export function useColAligns<K extends string>(
   columnIds: readonly K[],
   defaults?: Partial<Record<K, ColAlign>>,
 ) {
+  const [alignMode] = useListAlignMode();
   const idKey = columnIds.join(",");
   const ids = useMemo(() => idKey.split(",") as K[], [idKey]);
   const defaultsKey = JSON.stringify(defaults ?? {});
 
   const buildDefaults = useCallback(() => {
     const next = {} as Record<K, ColAlign>;
-    const preset = (defaults ?? {}) as Partial<Record<K, ColAlign>>;
-    for (const id of ids) next[id] = preset[id] ?? defaultColAlign(id);
+    const preset = JSON.parse(defaultsKey) as Partial<Record<K, ColAlign>>;
+    for (const id of ids) {
+      next[id] = alignMode === "center" ? "center" : (preset[id] ?? defaultColAlign(id));
+    }
     return next;
-  }, [ids, defaultsKey]);
+  }, [ids, defaultsKey, alignMode]);
 
   const [aligns, setAligns] = useState<Record<K, ColAlign>>(buildDefaults);
   const [hydrated, setHydrated] = useState(false);
@@ -51,15 +117,15 @@ export function useColAligns<K extends string>(
   useEffect(() => {
     let useSaved = true;
     try {
-      if (localStorage.getItem(ALIGN_MARK) !== ALIGN_VERSION) {
-        localStorage.setItem(ALIGN_MARK, ALIGN_VERSION);
+      if (readStoragePref(ALIGN_MARK) !== ALIGN_VERSION) {
+        writeStoragePref(ALIGN_MARK, ALIGN_VERSION);
         useSaved = false;
       }
     } catch {
       useSaved = false;
     }
     try {
-      const raw = useSaved ? localStorage.getItem(storageKey) : null;
+      const raw = useSaved && alignMode === "smart" ? readStoragePref(storageKey) : null;
       if (raw) {
         const saved = JSON.parse(raw) as Record<string, unknown>;
         const next = buildDefaults();
@@ -75,19 +141,15 @@ export function useColAligns<K extends string>(
       setAligns(buildDefaults());
     }
     setHydrated(true);
-  }, [storageKey, ids, buildDefaults]);
+  }, [storageKey, ids, buildDefaults, alignMode]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || alignMode !== "smart") return;
     const timer = window.setTimeout(() => {
-      try {
-        localStorage.setItem(storageKey, JSON.stringify(aligns));
-      } catch {
-        /* quota */
-      }
+      writeStoragePref(storageKey, JSON.stringify(aligns));
     }, 160);
     return () => window.clearTimeout(timer);
-  }, [storageKey, aligns, hydrated]);
+  }, [storageKey, aligns, hydrated, alignMode]);
 
   const setAlign = useCallback((id: K, align: ColAlign) => {
     setAligns((prev) => ({ ...prev, [id]: align }));
