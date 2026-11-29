@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { mkdtempSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { buildsDir, publishBuildFile } from "./build-output.mjs";
 
-test("default folder is Prowtege/builds/<platform> and respects PROWTEGE_OUT_DIR", () => {
-  assert.match(buildsDir("windows", {}), /[\\/]Prowtege[\\/]builds[\\/]windows$/);
+const REPO_ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
+
+test("default folder is <repo>/builds/<platform> and respects PROWTEGE_OUT_DIR", () => {
+  assert.equal(buildsDir("windows", {}), join(REPO_ROOT, "builds", "windows"));
   assert.equal(buildsDir("android", { PROWTEGE_OUT_DIR: "/tmp/out" }), join("/tmp/out", "android"));
 });
 
