@@ -28,7 +28,9 @@ export function AccountCombo({
   const data = useFinanceData();
   const addAccount = useFinanceStore((s) => s.addAccount);
   const allowed = type === "all" ? null : Array.isArray(type) ? type : [type];
-  const accounts = data.accounts.filter((a) => !a.bankId && (!allowed || allowed.includes(a.type)));
+  const accounts = data.accounts.filter(
+    (a) => !a.bankId && a.code !== "1200" && a.code !== "2000" && (!allowed || allowed.includes(a.type)),
+  );
   const createType: AccountType = type === "all" ? "expense" : Array.isArray(type) ? (type[0] ?? "expense") : type;
   const current = data.accounts.find((a) => a.id === valueId);
   return (

@@ -18,8 +18,11 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { addDaysIso, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
+import { addDaysIso, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import { receiptTotal } from "@/lib/finance/ledger";
 import { methodNeedsReference, methodRefLabel } from "@/lib/finance/methods";
+import { cashLineTypeLabel, detectPreSaveDuplicate, nextUnusedCheckNumber, type DuplicateMatch } from "@/lib/finance/register";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import type { ReceiptMethod } from "@/lib/finance/types";
 
@@ -171,6 +174,7 @@ function PartyCashSaleDialog({
   const createCashSale = useFinanceStore((s) => s.createCashSale);
   const customer = data.customers.find((c) => c.id === customerId);
   const defaultBank = data.banks.find((b) => !b.archived)?.id ?? "";
+  const [pendingDup, setPendingDup] = useState<DuplicateMatch | null>(null);
   const [form, setForm] = useState({
     date: todayIso(),
     bankId: defaultBank,
@@ -182,7 +186,11 @@ function PartyCashSaleDialog({
   });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setPendingDup(null);
+      return;
+    }
+    setPendingDup(null);
     setForm({
       date: todayIso(),
       bankId: defaultBank,
@@ -194,93 +202,140 @@ function PartyCashSaleDialog({
     });
   }, [open, defaultBank, data.settings.defaultTaxRate]);
 
+  function commitSale(bypassDuplicate = false) {
+    try {
+      const parsedLines = form.lines.map((l) => {
+        const p = parseStrictAmountCents(l.unitPrice);
+        return {
+          description: l.description,
+          quantity: Number(l.quantity) || 0,
+          unitPrice: p.ok ? p.cents : 0,
+          valid: p.ok,
+          err: p.ok ? "" : p.error,
+        };
+      });
+      const bad = parsedLines.find((l) => !l.valid || l.quantity <= 0);
+      if (bad) {
+        toast.error(bad.err || "Enter valid quantities and amounts.");
+        return;
+      }
+      const taxRate = data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0;
+      const totalCents = receiptTotal(parsedLines, taxRate, taxRate > 0);
+      if (!bypassDuplicate) {
+        const dup = detectPreSaveDuplicate(data, {
+          bankId: form.bankId,
+          date: form.date,
+          amount: totalCents,
+          direction: "in",
+          party: customer?.name || undefined,
+          kind: "receipt",
+          refKind: form.checkNumber.trim() ? "receipt" : undefined,
+          refNumber: form.checkNumber.trim() || undefined,
+        });
+        if (dup) {
+          setPendingDup(dup);
+          return;
+        }
+      }
+      createCashSale({
+        date: form.date,
+        bankId: form.bankId,
+        customerId,
+        receivedFrom: customer?.name ?? "",
+        notes: form.notes,
+        taxRate,
+        method: form.method,
+        checkNumber: form.checkNumber,
+        lines: parsedLines.map(({ description, quantity, unitPrice }) => ({
+          description,
+          quantity,
+          unitPrice,
+        })),
+      });
+      const bankName = data.banks.find((b) => b.id === form.bankId)?.nickname ?? "bank";
+      const label = cashLineTypeLabel({ kind: "receipt", method: form.method });
+      const refBit = form.checkNumber.trim() ? ` (#${form.checkNumber.trim()})` : "";
+      onClose();
+      toast.success(`${label}${refBit} — ${formatMoney(totalCents, data.settings.currency)} deposited to ${bankName}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not post sale.");
+    }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>Cash sale — {customer?.name ?? "customer"}</DialogTitle>
-          <DialogDescription>Debits the bank and credits income. Does not change the open balance.</DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Date">
-              <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
-            </Field>
-            <Field label="Deposit to">
-              <BankCombo
-                valueId={form.bankId}
-                onChoose={(id) => setForm({ ...form, bankId: id })}
-                label="Deposit to"
-                placeholder="Type a bank"
-              />
-            </Field>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Tender">
-              <Select value={form.method} onValueChange={(v) => setForm({ ...form, method: v as ReceiptMethod })}>
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="check">Check</SelectItem>
-                  <SelectItem value="card">Credit / Debit</SelectItem>
-                  <SelectItem value="echeck">e-Check</SelectItem>
-                  <SelectItem value="other">Other</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            {methodNeedsReference(form.method) ? (
-              <Field label={methodRefLabel(form.method)}>
-                <Input value={form.checkNumber} onChange={(e) => setForm({ ...form, checkNumber: e.target.value })} />
+    <>
+      <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+        <DialogContent className="max-w-2xl">
+          <DialogHeader>
+            <DialogTitle>{cashLineTypeLabel({ kind: "receipt", method: form.method })} — {customer?.name ?? "customer"}</DialogTitle>
+            <DialogDescription>Debits the bank and credits income. Does not change the open balance.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Date">
+                <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
+              </Field>
+              <Field label="Deposit to">
+                <BankCombo
+                  valueId={form.bankId}
+                  onChoose={(id) => setForm({ ...form, bankId: id })}
+                  label="Deposit to"
+                  placeholder="Type a bank"
+                />
+              </Field>
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Tender">
+                <Select value={form.method} onValueChange={(v) => setForm({ ...form, method: v as ReceiptMethod })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="cash">Cash</SelectItem>
+                    <SelectItem value="check">Check</SelectItem>
+                    <SelectItem value="card">Credit / Debit</SelectItem>
+                    <SelectItem value="echeck">e-Check</SelectItem>
+                    <SelectItem value="other">Other</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              {methodNeedsReference(form.method) ? (
+                <Field label={methodRefLabel(form.method)}>
+                  <Input value={form.checkNumber} onChange={(e) => setForm({ ...form, checkNumber: e.target.value })} />
+                </Field>
+              ) : null}
+            </div>
+            {data.settings.taxEnabled ? (
+              <Field label="Tax %">
+                <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
               </Field>
             ) : null}
-          </div>
-          {data.settings.taxEnabled ? (
-            <Field label="Tax %">
-              <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
+            <EntryLines
+              lines={form.lines}
+              onChange={(lines) => setForm({ ...form, lines })}
+              dragEnabled={data.settings.dragDropEnabled}
+            />
+            <Field label="Memo">
+              <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>
-          ) : null}
-          <EntryLines
-            lines={form.lines}
-            onChange={(lines) => setForm({ ...form, lines })}
-            dragEnabled={data.settings.dragDropEnabled}
-          />
-          <Field label="Memo">
-            <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
-          </Field>
-        </div>
-        <DialogFooter>
-          <Button
-            onClick={() => {
-              try {
-                createCashSale({
-                  date: form.date,
-                  bankId: form.bankId,
-                  customerId,
-                  receivedFrom: customer?.name ?? "",
-                  notes: form.notes,
-                  taxRate: data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0,
-                  method: form.method,
-                  checkNumber: form.checkNumber,
-                  lines: form.lines.map((l) => ({
-                    description: l.description,
-                    quantity: Number(l.quantity) || 0,
-                    unitPrice: parseAmountToCents(l.unitPrice),
-                  })),
-                });
-                onClose();
-                toast.success("Cash sale posted.");
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not post sale.");
-              }
-            }}
-          >
-            Save sale
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          </div>
+          <DialogFooter>
+            <Button onClick={() => commitSale(false)}>
+              Save sale
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <DuplicateWarningDialog
+        match={pendingDup}
+        currency={data.settings.currency}
+        onCancel={() => setPendingDup(null)}
+        onConfirm={() => {
+          setPendingDup(null);
+          commitSale(true);
+        }}
+      />
+    </>
   );
 }
 
@@ -404,6 +459,7 @@ function PartyCheckDialog({
   const expenseAccounts = data.accounts.filter((a) => a.type === "expense");
   const defaultBank = data.banks.find((b) => !b.archived)?.id ?? "";
   const defaultExpense = expenseAccounts[0]?.id ?? "";
+  const [pendingDup, setPendingDup] = useState<DuplicateMatch | null>(null);
   const [form, setForm] = useState({
     bankId: defaultBank,
     checkNumber: "",
@@ -415,7 +471,11 @@ function PartyCheckDialog({
   });
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      setPendingDup(null);
+      return;
+    }
+    setPendingDup(null);
     setForm({
       bankId: defaultBank,
       checkNumber: "",
@@ -427,74 +487,115 @@ function PartyCheckDialog({
     });
   }, [open, defaultBank, defaultExpense]);
 
+  function commitCheck(bypassDuplicate = false) {
+    try {
+      const parsed = parseStrictAmountCents(form.amount);
+      if (!parsed.ok) {
+        toast.error(parsed.error);
+        return;
+      }
+      const payee = vendor?.name ?? "";
+      const effectiveCheckNum = form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
+      if (!bypassDuplicate) {
+        const dup = detectPreSaveDuplicate(data, {
+          bankId: form.bankId,
+          date: form.issueDate,
+          amount: parsed.cents,
+          direction: "out",
+          party: payee || undefined,
+          kind: "check",
+          refKind: "check",
+          refNumber: effectiveCheckNum,
+        });
+        if (dup) {
+          setPendingDup(dup);
+          return;
+        }
+      }
+      const bankName = data.banks.find((b) => b.id === form.bankId)?.nickname ?? "bank";
+      issueCheck({
+        bankId: form.bankId,
+        checkNumber: effectiveCheckNum,
+        payee,
+        issueDate: form.issueDate,
+        postDate: form.issueDate,
+        amount: parsed.cents,
+        memo: form.memo,
+        accountId: form.accountId,
+        vendorId,
+      });
+      onClose();
+      toast.success(
+        `Check #${effectiveCheckNum} — ${formatMoney(parsed.cents, data.settings.currency)} drawn from ${bankName}${payee ? ` to ${payee}` : ""}.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not issue check.");
+    }
+  }
+
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
-        <DialogHeader>
-          <DialogTitle>Check to {vendor?.name ?? "vendor"}</DialogTitle>
-          <DialogDescription>Posts the expense immediately. Status stays pending until you clear it.</DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-4">
-          <Field label="Bank">
-            <BankCombo
-              valueId={form.bankId}
-              onChoose={(id) => setForm({ ...form, bankId: id })}
-              placeholder="Type a bank"
-            />
-          </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label="Check number">
-              <Input
-                value={form.checkNumber}
-                onChange={(e) => setForm({ ...form, checkNumber: e.target.value })}
-                placeholder="Auto if blank"
+    <>
+      <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Check to {vendor?.name ?? "vendor"}</DialogTitle>
+            <DialogDescription>Posts the expense immediately. Status stays pending until you clear it.</DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-4">
+            <Field label="Bank">
+              <BankCombo
+                valueId={form.bankId}
+                onChoose={(id) => setForm({ ...form, bankId: id })}
+                placeholder="Type a bank"
               />
             </Field>
-            <Field label="Amount">
-              <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label="Check number">
+                <Input
+                  value={form.checkNumber}
+                  onChange={(e) => setForm({ ...form, checkNumber: e.target.value })}
+                  placeholder={`Auto (#${nextUnusedCheckNumber(data, form.bankId)})`}
+                />
+              </Field>
+              <Field label="Amount">
+                <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
+              </Field>
+            </div>
+            <Field label="Date">
+              <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })} />
+            </Field>
+            <Field label="Charge to">
+              <AccountCombo
+                valueId={form.accountId}
+                onChoose={(id) => setForm({ ...form, accountId: id })}
+                type="expense"
+                label="Charge to"
+              />
+            </Field>
+            <Field label="Memo">
+              <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
             </Field>
           </div>
-          <Field label="Date">
-            <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })} />
-          </Field>
-          <Field label="Charge to">
-            <AccountCombo
-              valueId={form.accountId}
-              onChoose={(id) => setForm({ ...form, accountId: id })}
-              type="expense"
-              label="Charge to"
-            />
-          </Field>
-          <Field label="Memo">
-            <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
-          </Field>
-        </div>
-        <DialogFooter>
-          <Button
-            onClick={() => {
-              try {
-                issueCheck({
-                  bankId: form.bankId,
-                  checkNumber: form.checkNumber,
-                  payee: vendor?.name ?? "",
-                  issueDate: form.issueDate,
-                  postDate: form.issueDate,
-                  amount: parseAmountToCents(form.amount),
-                  memo: form.memo,
-                  accountId: form.accountId,
-                  vendorId,
-                });
-                onClose();
-                toast.success("Check issued.");
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not issue check.");
-              }
-            }}
-          >
-            Issue check
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+          <DialogFooter>
+            <Button onClick={() => commitCheck(false)}>
+              Issue check
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <DuplicateWarningDialog
+        match={pendingDup}
+        currency={data.settings.currency}
+        onCancel={() => setPendingDup(null)}
+        onUseNextNumber={(nextNum) => {
+          setForm((prev) => ({ ...prev, checkNumber: nextNum }));
+          setPendingDup(null);
+        }}
+        onConfirm={() => {
+          setPendingDup(null);
+          commitCheck(true);
+        }}
+      />
+    </>
   );
 }

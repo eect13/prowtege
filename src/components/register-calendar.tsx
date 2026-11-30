@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { CardMoreButton } from "@/components/card-actions";
+import { ConfirmDelete } from "@/components/confirm-delete";
 import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { DateInput } from "@/components/date-input";
 import { Money } from "@/components/money";
@@ -26,8 +27,8 @@ import {
   calendarGridRange,
   cashBook,
   cashCalendar,
+  cashLineTypeLabel,
   filterCashLines,
-  KIND_LABEL,
   monthLabel,
   rescheduleKind,
   shiftMonth,
@@ -85,6 +86,7 @@ export function CashCalendar() {
   const [bankId, setBankId] = useState("all");
   const [movingLine, setMovingLine] = useState<CashLine | null>(null);
   const [moveTargetDate, setMoveTargetDate] = useState(todayIso());
+  const [deletingLine, setDeletingLine] = useState<CashLine | null>(null);
 
   useEffect(() => {
     writeStoragePref(CAL_VIEW_KEY, viewMode);
@@ -153,7 +155,13 @@ export function CashCalendar() {
   const selected = days.find((d) => d.date === picked) ?? null;
 
   function canReschedule(line: CashLine): boolean {
-    if (line.kind === "opening" || line.status === "void" || line.status === "voided" || line.status === "bounced") {
+    if (
+      line.kind === "opening" ||
+      line.recon === "reconciled" ||
+      line.status === "void" ||
+      line.status === "voided" ||
+      line.status === "bounced"
+    ) {
       return false;
     }
     return Boolean(rescheduleKind(line.kind));
@@ -180,24 +188,28 @@ export function CashCalendar() {
     return monthLabel(month);
   }
 
-  function moveLine(line: CashLine, date: string) {
+  function moveLine(line: CashLine, date: string): boolean {
     const kind = rescheduleKind(line.kind);
-    if (!kind || !canReschedule(line)) return;
-    if (line.date === date) return;
-    const wasRecon = line.recon === "reconciled";
+    if (!kind) return false;
+    if (line.recon === "reconciled") {
+      toast.error("Reconciled entries cannot be moved — undo that statement in Reconcile first.");
+      return false;
+    }
+    if (!canReschedule(line)) return false;
+    if (line.date === date) return true;
     try {
-      rescheduleCashLine({ kind, sourceId: line.sourceId, bankId: line.bankId, date, allowReconciled: true });
+      rescheduleCashLine({ kind, sourceId: line.sourceId, bankId: line.bankId, date });
       setPicked(date);
       if (date.slice(0, 7) !== month) setMonth(date.slice(0, 7));
-      if (wasRecon) {
-        toast.warning(`${line.party} moved to ${formatDate(date)} — reconciled status reset to Pending.`);
-      } else if (line.kind === "transfer") {
+      if (line.kind === "transfer") {
         toast.success(`Transfer moved to ${formatDate(date)} — both banks.`);
       } else {
         toast.success(`${line.party} moved to ${formatDate(date)}.`);
       }
+      return true;
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not move.");
+      return false;
     }
   }
 
@@ -261,14 +273,7 @@ export function CashCalendar() {
               label: "Delete entry",
               icon: <Trash2 className="size-3.5" />,
               destructive: true,
-              onSelect: () => {
-                try {
-                  removeCashLines([{ kind: line.kind, sourceId: line.sourceId }]);
-                  toast.success("Entry deleted.");
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not delete.");
-                }
-              },
+              onSelect: () => setDeletingLine(line),
             },
           ]
         : []),
@@ -311,7 +316,7 @@ export function CashCalendar() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <div className="inline-flex rounded-xl bg-muted p-0.5" role="group" aria-label="Calendar view mode">
+            <div className="inline-flex h-11 items-center rounded-xl bg-muted p-1" role="group" aria-label="Calendar view mode">
               {(["month", "week", "agenda"] as const).map((m) => (
                 <button
                   key={m}
@@ -319,8 +324,8 @@ export function CashCalendar() {
                   aria-pressed={viewMode === m}
                   onClick={() => setViewMode(m)}
                   className={cn(
-                    "min-h-8 rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition-colors",
-                    viewMode === m ? "bg-card text-foreground elevation" : "text-muted-foreground hover:text-foreground",
+                    "min-h-9 rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    viewMode === m ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {m}
@@ -330,7 +335,6 @@ export function CashCalendar() {
             {viewMode !== "agenda" ? (
               <Button
                 type="button"
-                size="sm"
                 variant={hideWeekends ? "secondary" : "outline"}
                 aria-pressed={hideWeekends}
                 onClick={() => setHideWeekends((v) => !v)}
@@ -340,7 +344,6 @@ export function CashCalendar() {
             ) : (
               <Button
                 type="button"
-                size="sm"
                 variant={showEmptyAgendaDays ? "secondary" : "outline"}
                 aria-pressed={showEmptyAgendaDays}
                 onClick={() => setShowEmptyAgendaDays((v) => !v)}
@@ -433,8 +436,16 @@ export function CashCalendar() {
                       return (
                         <li
                           key={line.id}
+                          role="button"
+                          tabIndex={0}
                           className="flex min-h-12 cursor-pointer items-center gap-2.5 px-4 py-2.5 hover:bg-accent/50"
                           onClick={() => openCashLine(line, data)}
+                          onKeyDown={(e) => {
+                            if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                              e.preventDefault();
+                              openCashLine(line, data);
+                            }
+                          }}
                           onContextMenu={(e) => lineMenu(e, line)}
                         >
                           <span
@@ -446,7 +457,7 @@ export function CashCalendar() {
                           <div className="min-w-0 flex-1">
                             <p className="truncate font-medium">{line.party}</p>
                             <p className="truncate text-xs text-muted-foreground">
-                              {KIND_LABEL[line.kind]}
+                              {cashLineTypeLabel(line)}
                               {line.number ? ` · ${line.number}` : ""}
                               {bank ? ` · ${bank.nickname}` : ""}
                             </p>
@@ -519,13 +530,21 @@ export function CashCalendar() {
                     day.lines.map((line) => (
                       <div
                         key={line.id}
+                        role="button"
+                        tabIndex={0}
                         className="group flex items-start justify-between gap-1 rounded-xl border border-border/50 bg-muted/35 p-2 text-xs hover:bg-accent/60"
                         onClick={() => openCashLine(line, data)}
+                        onKeyDown={(e) => {
+                          if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                            e.preventDefault();
+                            openCashLine(line, data);
+                          }
+                        }}
                         onContextMenu={(e) => lineMenu(e, line)}
                       >
                         <div className="min-w-0 flex-1 cursor-pointer">
                           <p className="truncate font-medium">{line.party}</p>
-                          <p className="truncate text-[11px] text-muted-foreground">{KIND_LABEL[line.kind]}</p>
+                          <p className="truncate text-[11px] text-muted-foreground">{cashLineTypeLabel(line)}</p>
                           {line.payment ? (
                             <Money amount={line.payment} currency={data.settings.currency} className="mt-0.5 block text-debit tabular-nums" />
                           ) : (
@@ -559,8 +578,6 @@ export function CashCalendar() {
                 return (
                   <div
                     key={day.date}
-                    role="button"
-                    tabIndex={0}
                     data-outside={day.inMonth ? undefined : "true"}
                     data-today={day.today ? "true" : undefined}
                     data-active={picked === day.date ? "true" : undefined}
@@ -579,15 +596,20 @@ export function CashCalendar() {
                         },
                       ]);
                     }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter" || e.key === " ") {
-                        e.preventDefault();
-                        setPicked(day.date);
-                      }
-                    }}
                   >
                     <div className="mb-1 flex items-center justify-between gap-1">
-                      <span className="notion-cal-num">{Number(day.date.slice(8))}</span>
+                      <button
+                        type="button"
+                        aria-label={`Select ${formatDate(day.date)} (${day.count} items)`}
+                        aria-pressed={picked === day.date}
+                        className="notion-cal-num rounded px-1 hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPicked(day.date);
+                        }}
+                      >
+                        {Number(day.date.slice(8))}
+                      </button>
                       {day.count > 0 ? <span className="notion-cal-count sm:hidden">{day.count}</span> : null}
                     </div>
                     <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden">
@@ -642,8 +664,9 @@ export function CashCalendar() {
             </Button>
             <Button
               onClick={() => {
-                if (movingLine) moveLine(movingLine, moveTargetDate);
-                setMovingLine(null);
+                if (!movingLine || moveLine(movingLine, moveTargetDate)) {
+                  setMovingLine(null);
+                }
               }}
             >
               Move entry
@@ -651,6 +674,28 @@ export function CashCalendar() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDelete
+        open={Boolean(deletingLine)}
+        onClose={() => setDeletingLine(null)}
+        title={`Delete ${deletingLine ? cashLineTypeLabel(deletingLine).toLowerCase() : "entry"}?`}
+        body={
+          deletingLine
+            ? `Permanently delete ${deletingLine.party || "this entry"} (${formatDate(deletingLine.date)}) from the books?`
+            : ""
+        }
+        onConfirm={() => {
+          if (!deletingLine) return;
+          try {
+            removeCashLines([{ kind: deletingLine.kind, sourceId: deletingLine.sourceId }]);
+            toast.success("Entry deleted.");
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not delete.");
+          } finally {
+            setDeletingLine(null);
+          }
+        }}
+      />
     </div>
   );
 }
@@ -668,16 +713,21 @@ function EventPill({
   onOpen: () => void;
   onContextMenu: (e: MouseEvent) => void;
 }) {
+  const typeText = cashLineTypeLabel(line);
   const tipLabel = canReschedule
-    ? `${line.party} · ${KIND_LABEL[line.kind]} · Click to edit or right-click to Move to date`
-    : `${line.party} · ${KIND_LABEL[line.kind]} (voided — restore before rescheduling)`;
+    ? `${line.party} · ${typeText} · Click to edit or right-click to Move to date`
+    : line.recon === "reconciled"
+      ? `${line.party} · ${typeText} (reconciled — undo in Reconcile before moving)`
+      : line.kind === "opening"
+        ? `${line.party} · ${typeText} (opening balance cannot be moved)`
+        : `${line.party} · ${typeText} (voided — restore before rescheduling)`;
   return (
     <Tip label={tipLabel}>
       <button
         type="button"
         data-dir={line.deposit > 0 ? "in" : "out"}
         className="notion-cal-pill w-full border-0 text-left focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-ring"
-        aria-label={`${line.party} ${KIND_LABEL[line.kind]} ${currency}`}
+        aria-label={`${line.party} ${typeText} ${currency}`}
         onClick={(e) => {
           e.stopPropagation();
           onOpen();
@@ -763,7 +813,7 @@ function DayPanel({
                   <span className="min-w-0 flex-1">
                     <span className="block truncate font-medium">{line.party}</span>
                     <span className="block truncate text-xs text-muted-foreground">
-                      {KIND_LABEL[line.kind]}
+                      {cashLineTypeLabel(line)}
                       {line.number ? ` ${line.number}` : ""}
                       {bank ? ` · ${bank.nickname}` : ""}
                     </span>

@@ -19,9 +19,10 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrig
 import { Money } from "@/components/money";
 import { CheckBadge, ReceiptBadge, ReconBadge, StatusLabel } from "@/components/status-badge";
 import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
+import { isTypingTarget } from "@/lib/hotkey";
 import { usePersistStatus } from "@/lib/finance/persist-status";
 import { formatDate, todayIso } from "@/lib/finance/format";
-import { KIND_LABEL, type BalancedCashLine, type CashLine } from "@/lib/finance/register";
+import { cashLineTypeLabel, type BalancedCashLine, type CashLine } from "@/lib/finance/register";
 import { REGISTER_COL_CLASS, REGISTER_COLS, type RegisterColId, type RegisterCols } from "@/lib/finance/types";
 
 export type PrintOrient = "portrait" | "landscape";
@@ -1264,6 +1265,7 @@ export function PrintStage() {
         closePrintPreview();
         return;
       }
+      if (isTypingTarget(e.target)) return;
       if (readLayout().viewMode === "single") {
         if (e.key === "ArrowLeft" || e.key === "PageUp") {
           e.preventDefault();
@@ -1582,7 +1584,7 @@ function PrintPage({
 
 function renderCell(id: RegisterColId, line: BalancedCashLine, bank: string, currency: string) {
   if (id === "date") return line.kind === "opening" && !line.date ? "Opening" : formatDate(line.date);
-  if (id === "type") return KIND_LABEL[line.kind];
+  if (id === "type") return cashLineTypeLabel(line);
   if (id === "number") return line.number || "—";
   if (id === "payee") return <span className="font-medium">{line.party}</span>;
   if (id === "memo") return line.memo || "—";

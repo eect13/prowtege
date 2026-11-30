@@ -1,13 +1,21 @@
-import { useEffect, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AGE_LABEL, AGE_ORDER, agingTotals, apAging, arAging } from "@/lib/finance/aging";
 import { monthStartIso } from "@/lib/finance/close";
 import { formatDate, formatMoney } from "@/lib/finance/format";
-import { fiscalStartOn, incomeStatement, trialBalance, vatBalances } from "@/lib/finance/ledger";
+import {
+  balanceSheet,
+  cashFlowStatement,
+  fiscalStartOn,
+  incomeStatement,
+  trialBalance,
+  vatBalances,
+  type BalanceSheetReport,
+  type CashFlowReport,
+} from "@/lib/finance/ledger";
 import { payrollRemittance } from "@/lib/finance/ph-payroll";
 import { customerStatement, type CustomerStatement } from "@/lib/finance/statement";
-import type { CashLine } from "@/lib/finance/register";
-import { KIND_LABEL } from "@/lib/finance/register";
+import { cashLineTypeLabel, type CashLine } from "@/lib/finance/register";
 import type { CloseSnapshot, FinanceData, ReconNamedLine, ReconStatement } from "@/lib/finance/types";
 import { PrintFrame, PrintLetterhead, usePrintPreviewOpen } from "@/components/print-preview";
 import { useFinanceData } from "@/lib/finance/store";
@@ -183,7 +191,7 @@ function LineTable({ lines, currency, empty }: { lines: CashLine[]; currency: st
         {lines.map((l) => (
           <tr key={l.id}>
             <td>{formatDate(l.date)}</td>
-            <td>{KIND_LABEL[l.kind]}</td>
+            <td>{cashLineTypeLabel(l)}</td>
             <td>{l.party}</td>
             <td className="col-money">{l.payment ? formatMoney(l.payment, currency) : ""}</td>
             <td className="col-money">{l.deposit ? formatMoney(l.deposit, currency) : ""}</td>
@@ -265,10 +273,12 @@ export function PeriodPackPrint({
   const currency = data.settings.currency;
   const money = (n: number) => formatMoney(n, currency);
   const tb = trialBalance(data, through);
+  const bs = balanceSheet(data, through);
   const ytdFrom = fiscalStartOn(data, through);
   const monthFrom = monthStartIso(through);
   const plMonth = incomeStatement(data, through, monthFrom);
   const plYtd = incomeStatement(data, through, ytdFrom);
+  const cfYtd = cashFlowStatement(data, ytdFrom, through);
   const ar = arAging(data, through);
   const ap = apAging(data, through);
   const arT = agingTotals(ar);
@@ -309,6 +319,14 @@ export function PeriodPackPrint({
           Income {money(plYtd.income)} · Expense {money(plYtd.expense)} · Net {money(plYtd.net)}
         </p>
         <PlAccountTable rows={plYtd.byAccount} money={money} />
+      </article>
+      <article className="print-sheet">
+        <SheetHead title="Balance sheet" subtitle={`Period pack · as of ${formatDate(through)}`} />
+        <BalanceSheetPrintTable bs={bs} money={money} />
+      </article>
+      <article className="print-sheet">
+        <SheetHead title="Statement of cash flows" subtitle={`Year to date · ${formatDate(ytdFrom)} – ${formatDate(through)}`} />
+        <CashFlowPrintTable cf={cfYtd} money={money} />
       </article>
       <article className="print-sheet">
         <SheetHead title="AR aging" subtitle={`As of ${formatDate(through)}`} />
@@ -410,7 +428,15 @@ export function PeriodPackPrint({
   );
 }
 
-export function ReportsPrint({ asOf, tab }: { asOf: string; tab: "aging" | "tb" | "pl" | "vat" | "payroll" | "fx" }) {
+export function ReportsPrint({
+  asOf,
+  from,
+  tab,
+}: {
+  asOf: string;
+  from?: string;
+  tab: "aging" | "tb" | "pl" | "bs" | "cf" | "vat" | "payroll" | "fx";
+}) {
   const data = useFinanceData();
   const mounted = usePrintPortal();
   if (!mounted) return null;
@@ -527,12 +553,42 @@ export function ReportsPrint({ asOf, tab }: { asOf: string; tab: "aging" | "tb" 
       document.body,
     );
   }
-  if (tab === "pl") {
-    const pl = incomeStatement(data, asOf);
+  if (tab === "bs") {
+    const bs = balanceSheet(data, asOf);
     return createPortal(
       <PrintFrame>
         <article className="print-sheet">
-          <SheetHead title="Profit and loss" subtitle={`As of ${formatDate(asOf)}`} />
+          <SheetHead title="Balance sheet" subtitle={`As of ${formatDate(asOf)}`} />
+          <BalanceSheetPrintTable bs={bs} money={money} />
+        </article>
+      </PrintFrame>,
+      document.body,
+    );
+  }
+  if (tab === "cf") {
+    const cf = cashFlowStatement(data, from, asOf);
+    return createPortal(
+      <PrintFrame>
+        <article className="print-sheet">
+          <SheetHead
+            title="Statement of cash flows"
+            subtitle={from ? `${formatDate(from)} – ${formatDate(asOf)}` : `Through ${formatDate(asOf)}`}
+          />
+          <CashFlowPrintTable cf={cf} money={money} />
+        </article>
+      </PrintFrame>,
+      document.body,
+    );
+  }
+  if (tab === "pl") {
+    const pl = incomeStatement(data, asOf, from);
+    return createPortal(
+      <PrintFrame>
+        <article className="print-sheet">
+          <SheetHead
+            title="Profit and loss"
+            subtitle={from ? `${formatDate(from)} – ${formatDate(asOf)}` : `As of ${formatDate(asOf)}`}
+          />
           <p className="mb-2 text-sm">
             Income {money(pl.income)} · Expense {money(pl.expense)} · Net {money(pl.net)}
           </p>
@@ -626,6 +682,127 @@ function PlAccountTable({
             <td className="col-money">{money(r.account.type === "expense" ? -r.amount : r.amount)}</td>
           </tr>
         ))}
+      </tbody>
+    </table>
+  );
+}
+
+function BalanceSheetPrintTable({ bs, money }: { bs: BalanceSheetReport; money: (n: number) => string }) {
+  return (
+    <table className="register-print-table">
+      <thead>
+        <tr>
+          <th>Section / Account</th>
+          <th className="col-money">Balance</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr><td><strong>Assets</strong></td><td /></tr>
+        {bs.assets.map((r) => (
+          <tr key={r.account.id}>
+            <td>{r.account.code} {r.account.name}</td>
+            <td className="col-money">{money(r.balance)}</td>
+          </tr>
+        ))}
+        <tr>
+          <td><strong>Total Assets</strong></td>
+          <td className="col-money"><strong>{money(bs.totalAssets)}</strong></td>
+        </tr>
+        <tr><td><strong>Liabilities</strong></td><td /></tr>
+        {bs.liabilities.map((r) => (
+          <tr key={r.account.id}>
+            <td>{r.account.code} {r.account.name}</td>
+            <td className="col-money">{money(r.balance)}</td>
+          </tr>
+        ))}
+        <tr>
+          <td><strong>Total Liabilities</strong></td>
+          <td className="col-money"><strong>{money(bs.totalLiabilities)}</strong></td>
+        </tr>
+        <tr><td><strong>Equity</strong></td><td /></tr>
+        {bs.equity.map((r) => (
+          <tr key={r.account.id}>
+            <td>{r.account.code} {r.account.name}</td>
+            <td className="col-money">{money(r.balance)}</td>
+          </tr>
+        ))}
+        <tr>
+          <td>Current-period net income</td>
+          <td className="col-money">{money(bs.currentEarnings)}</td>
+        </tr>
+        <tr>
+          <td><strong>Total Equity</strong></td>
+          <td className="col-money"><strong>{money(bs.totalEquity)}</strong></td>
+        </tr>
+        <tr>
+          <td><strong>Total Liabilities &amp; Equity</strong></td>
+          <td className="col-money"><strong>{money(bs.totalLiabilitiesAndEquity)}</strong></td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+function CashFlowPrintTable({ cf, money }: { cf: CashFlowReport; money: (n: number) => string }) {
+  const sections: Array<{ label: string; rows: CashFlowReport["operating"]; net: number }> = [
+    { label: "Operating activities", rows: cf.operating, net: cf.netOperating },
+    { label: "Investing activities", rows: cf.investing, net: cf.netInvesting },
+    { label: "Financing activities", rows: cf.financing, net: cf.netFinancing },
+  ];
+  return (
+    <table className="register-print-table">
+      <thead>
+        <tr>
+          <th>Date</th>
+          <th>Activity / Description</th>
+          <th className="col-money">Amount</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td />
+          <td><strong>Beginning cash</strong></td>
+          <td className="col-money"><strong>{money(cf.beginningCash)}</strong></td>
+        </tr>
+        {sections.map((sec) => (
+          <Fragment key={sec.label}>
+            <tr>
+              <td />
+              <td><strong>{sec.label}</strong></td>
+              <td />
+            </tr>
+            {sec.rows.length === 0 ? (
+              <tr>
+                <td />
+                <td>No cash entries</td>
+                <td className="col-money">{money(0)}</td>
+              </tr>
+            ) : (
+              sec.rows.map((r) => (
+                <tr key={r.id}>
+                  <td>{formatDate(r.date)}</td>
+                  <td>{r.description}</td>
+                  <td className="col-money">{money(r.amount)}</td>
+                </tr>
+              ))
+            )}
+            <tr>
+              <td />
+              <td><strong>Net {sec.label.toLowerCase()}</strong></td>
+              <td className="col-money"><strong>{money(sec.net)}</strong></td>
+            </tr>
+          </Fragment>
+        ))}
+        <tr>
+          <td />
+          <td><strong>Net change in cash</strong></td>
+          <td className="col-money"><strong>{money(cf.netChange)}</strong></td>
+        </tr>
+        <tr>
+          <td />
+          <td><strong>Ending cash</strong></td>
+          <td className="col-money"><strong>{money(cf.endingCash)}</strong></td>
+        </tr>
       </tbody>
     </table>
   );

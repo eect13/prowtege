@@ -1,8 +1,10 @@
 import { formatDate, titleCase } from "./format";
 import { getFinanceIndex } from "./index-cache";
 import {
+  balanceSheet,
   billBalance,
   bookByBankId,
+  cashFlowStatement,
   customerOpenBalance,
   invoiceBalance,
   invoiceSubtotal,
@@ -12,9 +14,11 @@ import {
   vendorOpenBalance,
 } from "./ledger";
 import { normalizeBooks } from "./normalize";
-import { cashRegisterLines, KIND_LABEL, openingForBanks, withOpening, withRunningBalance } from "./register";
+import { customerTotalSales, vendorTotalSpend } from "./party-history";
+import { cashBook, cashLineTypeLabel, KIND_LABEL, withOpening, withRunningBalance } from "./register";
 import { validateBackupJson } from "./schemas";
-import type { FinanceData } from "./types";
+import type { FinanceData, ReceiptMethod } from "./types";
+import { isEmployeeShadowVendor } from "./types";
 
 const PLAIN_NEGATIVE_DECIMAL = /^-?\d[\d,]*(\.\d+)?$/;
 
@@ -44,7 +48,11 @@ export function toCsv(rows: Array<Record<string, string | number>>): string {
   return `\uFEFF${lines.join("\n")}`;
 }
 
-export async function downloadText(filename: string, content: string, mime: string): Promise<boolean> {
+export async function downloadTextWithOutcome(
+  filename: string,
+  content: string,
+  mime: string,
+): Promise<"saved" | "downloaded" | false> {
   if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
     try {
       const [{ save }, { writeTextFile }] = await Promise.all([
@@ -54,7 +62,7 @@ export async function downloadText(filename: string, content: string, mime: stri
       const picked = await save({ defaultPath: filename });
       if (!picked) return false;
       await writeTextFile(picked, content);
-      return true;
+      return "saved";
     } catch {
       // Fall back to standard blob download if native dialog/fs fails.
     }
@@ -68,7 +76,11 @@ export async function downloadText(filename: string, content: string, mime: stri
   a.click();
   a.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
-  return true;
+  return "downloaded";
+}
+
+export async function downloadText(filename: string, content: string, mime: string): Promise<boolean> {
+  return Boolean(await downloadTextWithOutcome(filename, content, mime));
 }
 
 export function isMobileOrAndroid(): boolean {
@@ -98,20 +110,27 @@ async function tryWebShareFile(
   }
 }
 
-export async function exportCsv(filename: string, rows: Array<Record<string, string | number>>): Promise<boolean> {
+export async function exportCsvWithOutcome(
+  filename: string,
+  rows: Array<Record<string, string | number>>,
+): Promise<"saved" | "shared" | "downloaded" | false> {
   // toCsv() already includes a single UTF-8 BOM (\uFEFF) for Excel; do not prepend a second BOM.
   const csv = toCsv(rows);
   if (isMobileOrAndroid()) {
     try {
       const res = await tryWebShareFile(filename, csv, "text/csv;charset=utf-8");
-      if (res === "shared") return true;
-      return await downloadText(filename, csv, "text/csv;charset=utf-8");
+      if (res === "shared") return "shared";
+      return await downloadTextWithOutcome(filename, csv, "text/csv;charset=utf-8");
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return false;
-      return await downloadText(filename, csv, "text/csv;charset=utf-8");
+      return await downloadTextWithOutcome(filename, csv, "text/csv;charset=utf-8");
     }
   }
-  return downloadText(filename, csv, "text/csv;charset=utf-8");
+  return downloadTextWithOutcome(filename, csv, "text/csv;charset=utf-8");
+}
+
+export async function exportCsv(filename: string, rows: Array<Record<string, string | number>>): Promise<boolean> {
+  return Boolean(await exportCsvWithOutcome(filename, rows));
 }
 
 function csvKeyToken(value: string) {
@@ -140,10 +159,15 @@ export function visibleCsv(
   });
 }
 
-export function ledgerRows(data: FinanceData): Array<Record<string, string | number>> {
+export function ledgerRows(
+  data: FinanceData,
+  entries?: FinanceData["journals"],
+): Array<Record<string, string | number>> {
   const idx = getFinanceIndex(data);
   const rows: Array<Record<string, string | number>> = [];
-  const sorted = [...data.journals].sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  const sorted = [...(entries ?? data.journals)].sort(
+    (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id),
+  );
   for (const entry of sorted) {
     for (const line of entry.lines) {
       const account = idx.accountsById.get(line.accountId);
@@ -212,12 +236,14 @@ export function customerRows(data: FinanceData): Array<Record<string, string | n
       Address: c.address,
       Terms: c.terms,
       "Open balance": customerOpenBalance(data, c.id) / 100,
+      "Total sales": customerTotalSales(data, c.id) / 100,
       Notes: c.notes,
     }));
 }
 
 export function vendorRows(data: FinanceData): Array<Record<string, string | number>> {
-  return [...data.vendors]
+  return data.vendors
+    .filter((v) => !isEmployeeShadowVendor(v))
     .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
     .map((v) => ({
       Name: v.name,
@@ -228,6 +254,7 @@ export function vendorRows(data: FinanceData): Array<Record<string, string | num
       Terms: v.terms,
       "Account #": v.accountNumber,
       "Open balance": vendorOpenBalance(data, v.id) / 100,
+      "Total spend": vendorTotalSpend(data, v.id) / 100,
       Notes: v.notes,
     }));
 }
@@ -238,7 +265,13 @@ export function receiptRows(data: FinanceData): Array<Record<string, string | nu
     .sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))
     .map((r) => {
       const bank = idx.banksById.get(r.bankId);
-      const kindLabel = r.kind === "cash-sale" ? "Cash Sale" : r.kind === "safekeep" ? "Safekeep" : "On Account";
+      const kindLabel =
+        r.kind === "safekeep"
+          ? "Safekeep"
+          : cashLineTypeLabel({
+              kind: r.kind === "payment" ? "payment" : "receipt",
+              method: r.method,
+            });
       return {
         Number: r.number,
         Date: formatDate(r.date),
@@ -296,7 +329,14 @@ export function employeeRows(data: FinanceData): Array<Record<string, string | n
         Name: e.name,
         Title: e.title,
         "Pay type": titleCase(e.payType),
-        "Pay period": e.payPeriod === "semimonthly" ? "Semi-monthly" : "Monthly",
+        "Pay period":
+          e.payPeriod === "weekly"
+            ? "Weekly"
+            : e.payPeriod === "biweekly"
+              ? "Biweekly"
+              : e.payPeriod === "semimonthly"
+                ? "Twice a month"
+                : "Monthly",
         Rate: e.rate / 100,
         Bank: bank?.nickname ?? "",
         "Hire date": formatDate(e.hireDate),
@@ -319,15 +359,73 @@ export function trialBalanceRows(data: FinanceData, asOf?: string): Array<Record
   }));
 }
 
-export function cashRegisterRows(data: FinanceData, bankId?: string): Array<Record<string, string | number>> {
+export function balanceSheetRows(data: FinanceData, asOf?: string): Array<Record<string, string | number>> {
+  const bs = balanceSheet(data, asOf);
+  const rows: Array<Record<string, string | number>> = [];
+  for (const r of bs.assets) {
+    rows.push({ Section: "Assets", Code: r.account.code, Account: r.account.name, Amount: r.balance / 100 });
+  }
+  rows.push({ Section: "Assets", Code: "", Account: "Total Assets", Amount: bs.totalAssets / 100 });
+  for (const r of bs.liabilities) {
+    rows.push({ Section: "Liabilities", Code: r.account.code, Account: r.account.name, Amount: r.balance / 100 });
+  }
+  rows.push({ Section: "Liabilities", Code: "", Account: "Total Liabilities", Amount: bs.totalLiabilities / 100 });
+  for (const r of bs.equity) {
+    rows.push({ Section: "Equity", Code: r.account.code, Account: r.account.name, Amount: r.balance / 100 });
+  }
+  if (bs.currentEarnings !== 0) {
+    rows.push({ Section: "Equity", Code: "", Account: "Current period earnings (unclosed P&L)", Amount: bs.currentEarnings / 100 });
+  }
+  rows.push({ Section: "Equity", Code: "", Account: "Total Equity", Amount: bs.totalEquity / 100 });
+  rows.push({ Section: "Total", Code: "", Account: "Total Liabilities & Equity", Amount: bs.totalLiabilitiesAndEquity / 100 });
+  return rows;
+}
+
+export function cashFlowRows(data: FinanceData, from?: string, to?: string): Array<Record<string, string | number>> {
+  const cf = cashFlowStatement(data, from, to);
+  const rows: Array<Record<string, string | number>> = [
+    { Section: "Summary", Date: from ? formatDate(from) : "", Description: "Beginning cash", Source: "", Amount: cf.beginningCash / 100 },
+  ];
+  for (const r of cf.operating) {
+    rows.push({ Section: "Operating", Date: formatDate(r.date), Description: r.description, Source: titleCase(r.sourceType), Amount: r.amount / 100 });
+  }
+  for (const r of cf.investing) {
+    rows.push({ Section: "Investing", Date: formatDate(r.date), Description: r.description, Source: titleCase(r.sourceType), Amount: r.amount / 100 });
+  }
+  for (const r of cf.financing) {
+    rows.push({ Section: "Financing", Date: formatDate(r.date), Description: r.description, Source: titleCase(r.sourceType), Amount: r.amount / 100 });
+  }
+  rows.push(
+    { Section: "Summary", Date: "", Description: "Net operating cash", Source: "", Amount: cf.netOperating / 100 },
+    { Section: "Summary", Date: "", Description: "Net investing cash", Source: "", Amount: cf.netInvesting / 100 },
+    { Section: "Summary", Date: "", Description: "Net financing cash", Source: "", Amount: cf.netFinancing / 100 },
+    { Section: "Summary", Date: to ? formatDate(to) : "", Description: "Ending cash", Source: "", Amount: cf.endingCash / 100 },
+  );
+  return rows;
+}
+
+export function cashRegisterRowsFromLines(
+  data: FinanceData,
+  lines: Array<{
+    date: string;
+    kind: keyof typeof KIND_LABEL;
+    method?: ReceiptMethod;
+    number: string;
+    party: string;
+    memo: string;
+    bankId: string;
+    payment: number;
+    deposit: number;
+    balance: number;
+    status: string;
+  }>,
+): Array<Record<string, string | number>> {
   const idx = getFinanceIndex(data);
-  const opening = openingForBanks(data, bankId);
-  const lines = withRunningBalance(withOpening(cashRegisterLines(data, bankId), opening));
   return lines.map((line) => {
     const bank = idx.banksById.get(line.bankId);
     return {
       Date: line.kind === "opening" ? "Opening" : formatDate(line.date),
-      Type: KIND_LABEL[line.kind],
+      Type: cashLineTypeLabel(line),
       Number: line.number,
       Payee: line.party,
       Memo: line.memo,
@@ -338,6 +436,12 @@ export function cashRegisterRows(data: FinanceData, bankId?: string): Array<Reco
       Status: titleCase(line.status),
     };
   });
+}
+
+export function cashRegisterRows(data: FinanceData, bankId?: string): Array<Record<string, string | number>> {
+  const book = cashBook(data, bankId);
+  const lines = withRunningBalance(withOpening(book.lines, book.opening));
+  return cashRegisterRowsFromLines(data, lines);
 }
 
 export const WORKSPACE_BACKUP_KIND = "prowtege-backup";
@@ -491,10 +595,16 @@ export function mergeBooks(local: FinanceData, incoming: FinanceData): { data: F
   let skipped = 0;
   const next: FinanceData = { ...local };
 
-  // Deduplicate accounts by id and code, remapping any matched code to local id.
+  // Deduplicate accounts by id. Non-bank accounts deduplicate by code; distinct bank GL accounts
+  // get a fresh unused GL code instead of merging two different banks onto the same cash account.
   const localAccounts = local.accounts ?? [];
+  const localBankById = new Map((local.banks ?? []).map((b) => [b.id, b]));
   const accountIds = new Set(localAccounts.map((a) => a.id));
+  const usedCodes = new Set(localAccounts.map((a) => a.code));
   const accountByCode = new Map(localAccounts.map((a) => [a.code, a.id]));
+  const localBankAcctByBankId = new Map(
+    localAccounts.filter((a) => a.bankId).map((a) => [a.bankId!, a.id]),
+  );
   const accountRemap = new Map<string, string>();
   const extraAccounts = [...localAccounts];
   for (const acct of incoming.accounts ?? []) {
@@ -502,32 +612,90 @@ export function mergeBooks(local: FinanceData, incoming: FinanceData): { data: F
       skipped += 1;
       continue;
     }
+    if (acct.bankId && localBankById.has(acct.bankId)) {
+      const localBankAcct = localBankAcctByBankId.get(acct.bankId);
+      if (localBankAcct) accountRemap.set(acct.id, localBankAcct);
+      skipped += 1;
+      continue;
+    }
     const existingByCode = acct.code ? accountByCode.get(acct.code) : undefined;
-    if (existingByCode) {
+    if (existingByCode && !acct.bankId) {
       accountRemap.set(acct.id, existingByCode);
       skipped += 1;
       continue;
     }
+    let finalCode = acct.code;
+    if (acct.bankId && usedCodes.has(acct.code)) {
+      let n = 1000;
+      while (usedCodes.has(String(n))) n += 10;
+      finalCode = String(n);
+    }
     accountIds.add(acct.id);
-    if (acct.code) accountByCode.set(acct.code, acct.id);
-    extraAccounts.push(acct);
+    if (finalCode) {
+      usedCodes.add(finalCode);
+      if (!acct.bankId) accountByCode.set(finalCode, acct.id);
+    }
+    extraAccounts.push(finalCode === acct.code ? acct : { ...acct, code: finalCode });
     added += 1;
   }
   next.accounts = extraAccounts;
 
+  const closedThrough = (local.settings?.closedThrough ?? "").trim();
+  const isClosedDoc = (date?: string) => Boolean(closedThrough && date && date <= closedThrough);
   const remapAcct = (id: string) => accountRemap.get(id) ?? id;
   const skippedInvoiceIds = new Set<string>();
   const localInvoiceIds = new Set((local.invoices ?? []).map((i) => i.id));
-  for (const inv of incoming.invoices ?? []) {
-    if (localInvoiceIds.has(inv.id)) skippedInvoiceIds.add(inv.id);
-  }
-  const orphanReceiptIds = new Set<string>();
   const orphanJournalIds = new Set<string>();
+  const skippedPrimaryJournals = new Set<string>();
+  const markSkippedJournal = (jid?: string) => {
+    if (!jid) return;
+    orphanJournalIds.add(jid);
+    skippedPrimaryJournals.add(jid);
+  };
+  for (const inv of incoming.invoices ?? []) {
+    if (localInvoiceIds.has(inv.id) || isClosedDoc(inv.date) || (inv.payments ?? []).some((p) => isClosedDoc(p.date))) {
+      skippedInvoiceIds.add(inv.id);
+      markSkippedJournal(inv.journalId);
+      for (const p of inv.payments ?? []) markSkippedJournal(p.journalId);
+    }
+  }
+  const localBillIds = new Set((local.bills ?? []).map((b) => b.id));
+  const skippedBillIds = new Set<string>();
+  for (const bill of incoming.bills ?? []) {
+    if (localBillIds.has(bill.id) || isClosedDoc(bill.date) || (bill.payments ?? []).some((p) => isClosedDoc(p.date))) {
+      skippedBillIds.add(bill.id);
+      markSkippedJournal(bill.journalId);
+      for (const p of bill.payments ?? []) markSkippedJournal(p.journalId);
+    }
+  }
+  const localCheckIds = new Set((local.checks ?? []).map((c) => c.id));
+  const skippedCheckIds = new Set<string>();
+  for (const chk of incoming.checks ?? []) {
+    if (localCheckIds.has(chk.id) || isClosedDoc(chk.issueDate)) {
+      skippedCheckIds.add(chk.id);
+      markSkippedJournal(chk.journalId);
+      markSkippedJournal(chk.reversalJournalId);
+    }
+  }
+  const localReceiptIds = new Set((local.receipts ?? []).map((r) => r.id));
+  const orphanReceiptIds = new Set<string>();
   for (const r of incoming.receipts ?? []) {
-    if (r.invoiceId && skippedInvoiceIds.has(r.invoiceId)) {
+    if ((r.invoiceId && skippedInvoiceIds.has(r.invoiceId)) || localReceiptIds.has(r.id) || isClosedDoc(r.date)) {
       orphanReceiptIds.add(r.id);
-      if (r.journalId) orphanJournalIds.add(r.journalId);
-      if (r.reversalJournalId) orphanJournalIds.add(r.reversalJournalId);
+      markSkippedJournal(r.journalId);
+      markSkippedJournal(r.reversalJournalId);
+    }
+  }
+  for (const j of incoming.journals ?? []) {
+    const isExistingBankOpening = j.sourceType === "opening" && j.sourceId && localBankById.has(j.sourceId);
+    const isUnclosedYearEndClose = j.sourceType === "close" && (!closedThrough || j.date > closedThrough);
+    if (
+      isClosedDoc(j.date) ||
+      isExistingBankOpening ||
+      isUnclosedYearEndClose ||
+      (j.sourceType === "reversal" && j.sourceId && skippedPrimaryJournals.has(j.sourceId))
+    ) {
+      orphanJournalIds.add(j.id);
     }
   }
 
@@ -540,11 +708,13 @@ export function mergeBooks(local: FinanceData, incoming: FinanceData): { data: F
         skipped += 1;
         continue;
       }
-      if (table === "receipts" && orphanReceiptIds.has(rawRow.id)) {
-        skipped += 1;
-        continue;
-      }
-      if (table === "journals" && orphanJournalIds.has(rawRow.id)) {
+      if (
+        (table === "invoices" && skippedInvoiceIds.has(rawRow.id)) ||
+        (table === "bills" && skippedBillIds.has(rawRow.id)) ||
+        (table === "checks" && skippedCheckIds.has(rawRow.id)) ||
+        (table === "receipts" && orphanReceiptIds.has(rawRow.id)) ||
+        (table === "journals" && orphanJournalIds.has(rawRow.id))
+      ) {
         skipped += 1;
         continue;
       }
@@ -553,12 +723,9 @@ export function mergeBooks(local: FinanceData, incoming: FinanceData): { data: F
         if (table === "journals") {
           const j = rawRow as unknown as FinanceData["journals"][number];
           row = { ...j, lines: (j.lines ?? []).map((l) => ({ ...l, accountId: remapAcct(l.accountId) })) } as unknown as { id: string };
-        } else if (table === "checks" || table === "bills" || table === "recurrences") {
+        } else if (table === "banks" || table === "checks" || table === "bills" || table === "receipts" || table === "recurrences" || table === "budgetItems") {
           const doc = rawRow as unknown as { accountId?: string };
           if (doc.accountId) row = { ...doc, accountId: remapAcct(doc.accountId) } as unknown as { id: string };
-        } else if (table === "budgetItems") {
-          const bud = rawRow as unknown as { accountId?: string };
-          if (bud.accountId) row = { ...bud, accountId: remapAcct(bud.accountId) } as unknown as { id: string };
         }
       }
       ids.add(row.id);
@@ -568,11 +735,12 @@ export function mergeBooks(local: FinanceData, incoming: FinanceData): { data: F
     (next as unknown as Record<string, unknown>)[table] = extra.length ? [...loc, ...extra] : loc;
   }
 
+  // Keep local closeHistory snapshots intact (incoming close snapshots are only valid for periods without local closed-through conflicts).
   const localClose = local.closeHistory ?? [];
   const closeThroughs = new Set(localClose.map((s) => s.through));
   const extraClose = [...localClose];
   for (const snap of incoming.closeHistory ?? []) {
-    if (closeThroughs.has(snap.through)) {
+    if (closeThroughs.has(snap.through) || isClosedDoc(snap.through)) {
       skipped += 1;
       continue;
     }

@@ -49,13 +49,179 @@ export const KIND_LABEL: Record<CashLineKind, string> = {
   transfer: "Transfer",
 };
 
-/** Same date + bank + amount (+ payee when given). Duplicates stay legal — caller should warn, not block. */
+/** Exact tender-aware type label so Check / Card / e-Check receipts never display as "Cash Sale". */
+export function cashLineTypeLabel(line: Pick<CashLine, "kind" | "method">): string {
+  if (line.kind === "receipt") {
+    switch (line.method) {
+      case "check":
+        return "Check Sale";
+      case "card":
+        return "Card Sale";
+      case "echeck":
+        return "e-Check Sale";
+      case "other":
+        return "Other Sale";
+      default:
+        return "Cash Sale";
+    }
+  }
+  if (line.kind === "payment") {
+    switch (line.method) {
+      case "check":
+        return "Check Receipt";
+      case "card":
+        return "Card Receipt";
+      case "echeck":
+        return "e-Check Receipt";
+      case "other":
+        return "Other Receipt";
+      default:
+        return "Receipt";
+    }
+  }
+  return KIND_LABEL[line.kind];
+}
+
+/** Tender-accurate reference display (only checks get the "Chk " prefix). */
+export function receiptRefDisplay(
+  method: ReceiptMethod | undefined,
+  refNumber: string | undefined,
+  fallbackNumber: string,
+): string {
+  const ref = (refNumber ?? "").trim();
+  if (!ref) return fallbackNumber;
+  switch (method) {
+    case "check":
+      return `Chk ${ref}`;
+    case "card":
+      return `Card ${ref}`;
+    case "echeck":
+      return `e-Chk ${ref}`;
+    case "other":
+      return `Ref ${ref}`;
+    default:
+      return ref || fallbackNumber;
+  }
+}
+
+export interface DuplicateMatch {
+  reason: "check-number" | "reference-number" | "transaction";
+  existing: CashLine;
+  bankName: string;
+  nextCheckNumber?: string;
+}
+
+function normalizeRefToken(raw: string | undefined): string {
+  return (raw ?? "").trim().replace(/^#+/, "").toLowerCase();
+}
+
+/** Next check number on `bankId` that is not already used by an active check. */
+export function nextUnusedCheckNumber(data: FinanceData, bankId: string): string {
+  const used = new Set(
+    data.checks
+      .filter((c) => c.bankId === bankId && c.status !== "voided" && c.status !== "bounced")
+      .map((c) => normalizeRefToken(c.checkNumber))
+      .filter(Boolean),
+  );
+  let seq = Math.max(1, Math.trunc(data.nextNumbers.check[bankId] ?? 1));
+  for (let i = 0; i < 10_000; i++) {
+    const candidate = String(seq).padStart(4, "0");
+    if (!used.has(normalizeRefToken(candidate))) return candidate;
+    seq += 1;
+  }
+  return String(seq).padStart(4, "0");
+}
+
+/** Find an existing non-void check # or incoming reference # on the same bank (any date or amount). */
+export function findDuplicateCheckOrRef(
+  data: FinanceData,
+  input: {
+    bankId: string;
+    refNumber: string;
+    kind: "check" | "receipt";
+    excludeSourceId?: string;
+  },
+): DuplicateMatch | undefined {
+  const needle = normalizeRefToken(input.refNumber);
+  if (!input.bankId || !needle) return undefined;
+  const bankName = data.banks.find((b) => b.id === input.bankId)?.nickname ?? "this bank";
+
+  if (input.kind === "check") {
+    const dupCheck = data.checks.find(
+      (c) =>
+        c.bankId === input.bankId &&
+        c.status !== "voided" &&
+        c.status !== "bounced" &&
+        c.id !== input.excludeSourceId &&
+        normalizeRefToken(c.checkNumber) === needle,
+    );
+    if (!dupCheck) return undefined;
+    return {
+      reason: "check-number",
+      bankName,
+      nextCheckNumber: nextUnusedCheckNumber(data, input.bankId),
+      existing: {
+        id: `check:${dupCheck.id}`,
+        kind: "check",
+        sourceId: dupCheck.id,
+        date: dupCheck.issueDate,
+        number: `#${dupCheck.checkNumber}`,
+        party: dupCheck.payee,
+        bankId: dupCheck.bankId,
+        payment: dupCheck.amount,
+        deposit: 0,
+        status: dupCheck.status,
+        memo: dupCheck.memo,
+        recon: dupCheck.recon ?? "pending",
+        counts: true,
+        reschedulable: dupCheck.recon !== "reconciled",
+        reassignable: dupCheck.recon !== "reconciled",
+        createdAt: dupCheck.createdAt,
+      },
+    };
+  }
+
+  const dupReceipt = data.receipts.find(
+    (r) =>
+      r.bankId === input.bankId &&
+      r.status !== "void" &&
+      r.id !== input.excludeSourceId &&
+      normalizeRefToken(r.checkNumber) === needle,
+  );
+  if (!dupReceipt) return undefined;
+  return {
+    reason: "reference-number",
+    bankName,
+    existing: {
+      id: `receipt:${dupReceipt.id}`,
+      kind: dupReceipt.kind === "payment" ? "payment" : "receipt",
+      sourceId: dupReceipt.id,
+      date: dupReceipt.date,
+      number: receiptRefDisplay(dupReceipt.method, dupReceipt.checkNumber, dupReceipt.number),
+      party: dupReceipt.receivedFrom,
+      bankId: dupReceipt.bankId,
+      payment: 0,
+      deposit: dupReceipt.amount,
+      status: dupReceipt.status,
+      memo: dupReceipt.memo,
+      recon: dupReceipt.recon ?? "pending",
+      counts: true,
+      reschedulable: dupReceipt.status === "posted" && dupReceipt.recon !== "reconciled",
+      reassignable: dupReceipt.recon !== "reconciled",
+      method: dupReceipt.method,
+      createdAt: dupReceipt.createdAt,
+    },
+  };
+}
+
+/** Same date + bank + amount (+ direction + payee when given). */
 export function findDuplicateCashLine(
   data: FinanceData,
   input: {
     date: string;
     bankId: string;
     amount: number;
+    direction?: "in" | "out";
     party?: string;
     kind?: CashLineKind;
     excludeSourceId?: string;
@@ -65,14 +231,60 @@ export function findDuplicateCashLine(
   const { lines } = cashBook(data, input.bankId, { dateFrom: input.date, dateTo: input.date });
   const party = input.party?.trim().toLowerCase() ?? "";
   return lines.find((line) => {
-    if (line.kind === "opening") return false;
+    if (line.kind === "opening" || !line.counts) return false;
     if (input.excludeSourceId && line.sourceId === input.excludeSourceId) return false;
     if (input.kind && line.kind !== input.kind) return false;
-    const amt = line.payment || line.deposit;
-    if (amt !== input.amount) return false;
+    if (input.direction === "in" && line.deposit !== input.amount) return false;
+    if (input.direction === "out" && line.payment !== input.amount) return false;
+    if (!input.direction) {
+      const amt = line.payment || line.deposit;
+      if (amt !== input.amount) return false;
+    }
     if (party && line.party.trim().toLowerCase() !== party) return false;
     return true;
   });
+}
+
+/** Pre-save duplicate detector: checks Check # / Ref # first, then same-day bank/amount/direction/payee. */
+export function detectPreSaveDuplicate(
+  data: FinanceData,
+  input: {
+    bankId: string;
+    date: string;
+    amount: number;
+    direction: "in" | "out";
+    party?: string;
+    kind?: CashLineKind;
+    refKind?: "check" | "receipt";
+    refNumber?: string;
+    excludeSourceId?: string;
+  },
+): DuplicateMatch | undefined {
+  if (input.refKind && input.refNumber?.trim()) {
+    const refMatch = findDuplicateCheckOrRef(data, {
+      bankId: input.bankId,
+      refNumber: input.refNumber,
+      kind: input.refKind,
+      excludeSourceId: input.excludeSourceId,
+    });
+    if (refMatch) return refMatch;
+  }
+  const txnMatch = findDuplicateCashLine(data, {
+    date: input.date,
+    bankId: input.bankId,
+    amount: input.amount,
+    direction: input.direction,
+    party: input.party,
+    kind: input.kind,
+    excludeSourceId: input.excludeSourceId,
+  });
+  if (!txnMatch) return undefined;
+  const bankName = data.banks.find((b) => b.id === input.bankId)?.nickname ?? "this bank";
+  return {
+    reason: "transaction",
+    existing: txnMatch,
+    bankName,
+  };
 }
 
 export function shiftIso(iso: string, days: number): string {
@@ -206,8 +418,14 @@ export function cashDailyDeltasByBank(
       reversalDateBySource.get(check.journalId) ||
       "";
     const activeAtEnd = !voided || (Boolean(revDate) && Boolean(dateTo) && revDate > dateTo);
-    if (voided && !activeAtEnd && revDate && dateFrom && check.issueDate < dateFrom && revDate >= dateFrom) {
-      const freezeThrough = freezeByBank.get(check.bankId) ?? "";
+    const freezeThrough = freezeByBank.get(check.bankId) ?? "";
+    const crossedBoundary =
+      voided &&
+      !activeAtEnd &&
+      Boolean(revDate) &&
+      ((Boolean(dateFrom) && check.issueDate < dateFrom && revDate >= dateFrom) ||
+        (Boolean(freezeThrough) && check.issueDate <= freezeThrough && revDate > freezeThrough));
+    if (crossedBoundary) {
       if (!freezeThrough || check.issueDate > freezeThrough) {
         openingByBank.set(check.bankId, (openingByBank.get(check.bankId) ?? 0) - check.amount);
       }
@@ -227,8 +445,14 @@ export function cashDailyDeltasByBank(
       reversalDateBySource.get(receipt.journalId) ||
       "";
     const activeAtEnd = !voided || (Boolean(revDate) && Boolean(dateTo) && revDate > dateTo);
-    if (voided && !activeAtEnd && revDate && dateFrom && receipt.date < dateFrom && revDate >= dateFrom) {
-      const freezeThrough = freezeByBank.get(receipt.bankId) ?? "";
+    const freezeThrough = freezeByBank.get(receipt.bankId) ?? "";
+    const crossedBoundary =
+      voided &&
+      !activeAtEnd &&
+      Boolean(revDate) &&
+      ((Boolean(dateFrom) && receipt.date < dateFrom && revDate >= dateFrom) ||
+        (Boolean(freezeThrough) && receipt.date <= freezeThrough && revDate > freezeThrough));
+    if (crossedBoundary) {
       if (!freezeThrough || receipt.date > freezeThrough) {
         openingByBank.set(receipt.bankId, (openingByBank.get(receipt.bankId) ?? 0) + receipt.amount);
       }
@@ -247,10 +471,15 @@ export function cashDailyDeltasByBank(
       const revDate = reversalDateBySource.get(pay.journalId) || "";
       if (voided) {
         const activeAtEnd = Boolean(revDate) && Boolean(dateTo) && revDate > dateTo;
+        const freezeThrough = freezeByBank.get(pay.bankId) ?? "";
+        const crossedBoundary =
+          !activeAtEnd &&
+          Boolean(revDate) &&
+          ((Boolean(dateFrom) && pay.date < dateFrom && revDate >= dateFrom) ||
+            (Boolean(freezeThrough) && pay.date <= freezeThrough && revDate > freezeThrough));
         if (activeAtEnd) {
           applyDelta(pay.bankId, pay.date, true, -pay.amount);
-        } else if (revDate && dateFrom && pay.date < dateFrom && revDate >= dateFrom) {
-          const freezeThrough = freezeByBank.get(pay.bankId) ?? "";
+        } else if (crossedBoundary) {
           if (!freezeThrough || pay.date > freezeThrough) {
             openingByBank.set(pay.bankId, (openingByBank.get(pay.bankId) ?? 0) - pay.amount);
           }
@@ -313,30 +542,32 @@ function computeCashBook(
   const lines: CashLine[] = [];
   const activeBankIds = new Set(data.banks.filter((b) => !b.archived).map((b) => b.id));
   const includeBank = (lineBankId: string) => (bankId ? lineBankId === bankId : activeBankIds.has(lineBankId));
-  let opening = openingForBanks(data, bankId);
+  const freezeByBank = new Map<string, string>();
+  let opening = 0;
   let freezeThrough = "";
   let closeJournalId = "";
-  if (dateFrom) {
-    const snaps = (data.closeHistory ?? [])
-      .filter((s) => !s.reopenedAt && s.through && s.through < dateFrom)
-      .sort((a, b) => a.through.localeCompare(b.through));
-    const snap = snaps.at(-1);
-    if (snap) {
-      if (bankId) {
-        const row = snap.banks.find((b) => b.bankId === bankId);
-        if (row) {
-          opening = row.balance;
-          freezeThrough = snap.through;
-          closeJournalId = snap.journalId;
-        }
-      } else {
-        opening = snap.banks
-          .filter((b) => activeBankIds.has(b.bankId))
-          .reduce((sum, b) => sum + b.balance, 0);
-        freezeThrough = snap.through;
-        closeJournalId = snap.journalId;
-      }
+
+  const snap = dateFrom
+    ? (data.closeHistory ?? [])
+        .filter((s) => !s.reopenedAt && s.through && s.through < dateFrom)
+        .sort((a, b) => a.through.localeCompare(b.through))
+        .at(-1)
+    : undefined;
+  const snapByBank = new Map((snap?.banks ?? []).map((b) => [b.bankId, b]));
+
+  for (const b of data.banks) {
+    if (bankId ? b.id !== bankId : !activeBankIds.has(b.id)) continue;
+    const snapRow = snapByBank.get(b.id);
+    if (snap && snapRow) {
+      opening += snapRow.balance;
+      freezeByBank.set(b.id, snap.through);
+      continue;
     }
+    opening += b.openingBalance;
+  }
+  if (snap && (bankId ? freezeByBank.has(bankId) : freezeByBank.size > 0)) {
+    freezeThrough = snap.through;
+    closeJournalId = snap.journalId;
   }
 
   const accountBank = new Map<string, string>();
@@ -355,37 +586,47 @@ function computeCashBook(
 
   for (const journal of data.journals) {
     if (journal.sourceType !== "condensed") continue;
-    if (freezeThrough && journal.date && journal.date <= freezeThrough) continue;
     if (dateTo && journal.date && journal.date > dateTo) continue;
     for (const line of journal.lines) {
       const lineBankId = accountBank.get(line.accountId);
       if (!lineBankId) continue;
       if (!includeBank(lineBankId)) continue;
+      const fb = freezeByBank.get(lineBankId) ?? "";
+      if (fb && journal.date && journal.date <= fb) continue;
       opening += line.debit - line.credit;
     }
   }
 
   function accept(date: string, counts: boolean, signed: number, make: () => CashLine) {
-    if (freezeThrough && date && date <= freezeThrough) return;
+    const item = make();
+    const fb = freezeByBank.get(item.bankId) ?? "";
+    if (fb && date && date <= fb) return;
     if (dateFrom && date && date < dateFrom) {
       if (counts) opening += signed;
       return;
     }
     if (dateTo && date && date > dateTo) return;
-    lines.push(make());
+    lines.push(item);
   }
 
   for (const check of data.checks) {
     if (!includeBank(check.bankId)) continue;
+    const fb = freezeByBank.get(check.bankId) ?? "";
     const voided = check.status === "voided" || check.status === "bounced";
     const revDate =
       (check.reversalJournalId && journalDate.get(check.reversalJournalId)) ||
       reversalDateBySource.get(check.journalId) ||
       "";
     const activeAtEnd = !voided || (Boolean(revDate) && Boolean(dateTo) && revDate > dateTo);
-    if (voided && !activeAtEnd && revDate && dateFrom && check.issueDate < dateFrom && revDate >= dateFrom) {
-      // Issued before window, voided inside window: original affects opening, reversal lands on revDate.
-      if (!freezeThrough || check.issueDate > freezeThrough) opening -= check.amount;
+    const crossedBoundary =
+      voided &&
+      !activeAtEnd &&
+      Boolean(revDate) &&
+      ((Boolean(dateFrom) && check.issueDate < dateFrom && revDate >= dateFrom) ||
+        (Boolean(fb) && check.issueDate <= fb && revDate > fb));
+    if (crossedBoundary) {
+      // Issued before window/close, voided after: fold unclosed issue into opening, reversal lands on revDate.
+      if (!fb || check.issueDate > fb) opening -= check.amount;
       accept(revDate, true, check.amount, () => ({
         id: `check-rev:${check.id}`,
         kind: "check",
@@ -430,20 +671,27 @@ function computeCashBook(
   for (const receipt of data.receipts) {
     if (receipt.status === "held") continue;
     if (!includeBank(receipt.bankId)) continue;
+    const fb = freezeByBank.get(receipt.bankId) ?? "";
     const voided = receipt.status === "void";
     const revDate =
       (receipt.reversalJournalId && journalDate.get(receipt.reversalJournalId)) ||
       reversalDateBySource.get(receipt.journalId) ||
       "";
     const activeAtEnd = !voided || (Boolean(revDate) && Boolean(dateTo) && revDate > dateTo);
-    if (voided && !activeAtEnd && revDate && dateFrom && receipt.date < dateFrom && revDate >= dateFrom) {
-      if (!freezeThrough || receipt.date > freezeThrough) opening += receipt.amount;
+    const crossedBoundary =
+      voided &&
+      !activeAtEnd &&
+      Boolean(revDate) &&
+      ((Boolean(dateFrom) && receipt.date < dateFrom && revDate >= dateFrom) ||
+        (Boolean(fb) && receipt.date <= fb && revDate > fb));
+    if (crossedBoundary) {
+      if (!fb || receipt.date > fb) opening += receipt.amount;
       accept(revDate, true, -receipt.amount, () => ({
         id: `receipt-rev:${receipt.id}`,
         kind: receipt.kind === "payment" ? "payment" : "receipt",
         sourceId: receipt.id,
         date: revDate,
-        number: receipt.checkNumber ? `Chk ${receipt.checkNumber}` : receipt.number,
+        number: receiptRefDisplay(receipt.method, receipt.checkNumber, receipt.number),
         party: receipt.receivedFrom,
         bankId: receipt.bankId,
         payment: receipt.amount,
@@ -465,7 +713,7 @@ function computeCashBook(
       kind: receipt.kind === "payment" ? "payment" : "receipt",
       sourceId: receipt.id,
       date: receipt.date,
-      number: receipt.checkNumber ? `Chk ${receipt.checkNumber}` : receipt.number,
+      number: receiptRefDisplay(receipt.method, receipt.checkNumber, receipt.number),
       party: receipt.receivedFrom,
       bankId: receipt.bankId,
       payment: 0,
@@ -486,9 +734,15 @@ function computeCashBook(
     const party = vendorName.get(bill.vendorId) ?? bill.number;
     for (const pay of bill.payments) {
       if (!includeBank(pay.bankId)) continue;
+      const fb = freezeByBank.get(pay.bankId) ?? "";
       const revDate = reversalDateBySource.get(pay.journalId) || "";
       if (voided) {
         const activeAtEnd = Boolean(revDate) && Boolean(dateTo) && revDate > dateTo;
+        const crossedBoundary =
+          !activeAtEnd &&
+          Boolean(revDate) &&
+          ((Boolean(dateFrom) && pay.date < dateFrom && revDate >= dateFrom) ||
+            (Boolean(fb) && pay.date <= fb && revDate > fb));
         if (activeAtEnd) {
           accept(pay.date, true, -pay.amount, () => ({
             id: `billpay:${pay.id}`,
@@ -508,8 +762,8 @@ function computeCashBook(
             reassignable: false,
             createdAt: journalCreated.get(pay.journalId) ?? 0,
           }));
-        } else if (revDate && dateFrom && pay.date < dateFrom && revDate >= dateFrom) {
-          if (!freezeThrough || pay.date > freezeThrough) opening -= pay.amount;
+        } else if (crossedBoundary) {
+          if (!fb || pay.date > fb) opening -= pay.amount;
           accept(revDate, true, pay.amount, () => ({
             id: `billpay-rev:${pay.id}`,
             kind: "bill-payment",
@@ -571,10 +825,11 @@ function computeCashBook(
       // Edit/move locks if any transfer leg is reconciled (shared journal date/amount).
       const locked =
         journal.sourceType === "transfer" ? journalAnyLegReconciled(journal) : legRecon === "reconciled";
+      const isManual = journal.sourceType === "manual";
       const kind: CashLineKind =
-        journal.sourceType === "manual" ? (inbound ? "deposit" : "expense") : (journal.sourceType as CashLineKind);
+        isManual ? (inbound ? "deposit" : "expense") : (journal.sourceType as CashLineKind);
       accept(journal.date, true, inbound ? amount : -amount, () => ({
-        id: `journal:${journal.id}:${lineBankId}`,
+        id: isManual ? `journal:${journal.id}:${lineBankId}:${line.id}` : `journal:${journal.id}:${lineBankId}`,
         kind,
         sourceId: journal.id,
         date: journal.date,
@@ -587,8 +842,8 @@ function computeCashBook(
         memo: line.memo,
         recon: legRecon,
         counts: true,
-        reschedulable: !locked,
-        reassignable: !locked,
+        reschedulable: !locked && !isManual,
+        reassignable: !locked && !isManual,
         createdAt: journal.createdAt ?? 0,
       }));
     }
@@ -617,15 +872,11 @@ export function compareCashLines(
   return a.id.localeCompare(b.id);
 }
 
-/** Drop registerOrder keys that no longer map to a cash line. */
-export function pruneRegisterOrder(data: FinanceData): Record<string, number> {
-  const prev = data.registerOrder ?? {};
-  const probe: FinanceData = { ...data, registerOrder: {} };
-  const live = new Set(
-    cashBook(probe)
-      .lines.filter((l) => l.kind !== "opening")
-      .map((l) => l.id),
-  );
+function pruneOrderMap(
+  prev: Record<string, number>,
+  lines: ReadonlyArray<{ id: string; kind: string }>,
+): Record<string, number> {
+  const live = new Set(lines.filter((l) => l.kind !== "opening").map((l) => l.id));
   const next: Record<string, number> = {};
   for (const [k, v] of Object.entries(prev)) {
     if (live.has(k) && typeof v === "number" && Number.isFinite(v)) next[k] = v;
@@ -633,11 +884,17 @@ export function pruneRegisterOrder(data: FinanceData): Record<string, number> {
   return next;
 }
 
+/** Drop registerOrder keys that no longer map to a cash line. */
+export function pruneRegisterOrder(data: FinanceData): Record<string, number> {
+  const probe: FinanceData = { ...data, registerOrder: {} };
+  return pruneOrderMap(data.registerOrder ?? {}, cashBook(probe).lines);
+}
+
 /** Fill missing CashLine ids with stable defaults (date → createdAt → id). Prunes orphans; does not reshuffle existing keys. */
 export function ensureRegisterOrder(data: FinanceData): Record<string, number> {
-  const prev = pruneRegisterOrder(data);
   const probe: FinanceData = { ...data, registerOrder: {} };
   const { lines } = cashBook(probe);
+  const prev = pruneOrderMap(data.registerOrder ?? {}, lines);
   let max = -1;
   for (const v of Object.values(prev)) {
     if (typeof v === "number" && Number.isFinite(v) && v > max) max = v;
@@ -791,7 +1048,7 @@ export function isTransferMate(line: CashLine, sourceId: string | null | undefin
 }
 
 export function transferDragCaption(line: CashLine): string {
-  return line.kind === "transfer" ? "Transfer · both banks" : line.party || KIND_LABEL[line.kind];
+  return line.kind === "transfer" ? "Transfer · both banks" : line.party || cashLineTypeLabel(line);
 }
 
 export function totals(lines: CashLine[]): { inflow: number; outflow: number; net: number } {
@@ -806,7 +1063,7 @@ export const TYPE_FILTERS: Array<{ value: CashTypeFilter; label: string }> = [
   { value: "all", label: "All types" },
   { value: "check", label: "Check" },
   { value: "payment", label: "Receipt" },
-  { value: "receipt", label: "Cash Sale" },
+  { value: "receipt", label: "Direct Sale" },
   { value: "bill-payment", label: "Vendor Pay" },
   { value: "deposit", label: "Deposit" },
   { value: "expense", label: "Expense" },
@@ -837,7 +1094,7 @@ export function filterCashLines(
     if (line.kind === "opening") return !name && !number && !type && !amountQ;
     if (type && line.kind !== type) return false;
     if (name) {
-      const hay = `${line.party} ${line.memo} ${line.number}`.toLowerCase();
+      const hay = `${line.party} ${line.memo} ${line.number} ${cashLineTypeLabel(line)}`.toLowerCase();
       const numHay = line.number.toLowerCase().replace(/^#/, "").replace(/\s+/g, "");
       const numNeedle = name.replace(/^#/, "").replace(/\s+/g, "");
       if (!hay.includes(name) && !numHay.includes(numNeedle)) return false;

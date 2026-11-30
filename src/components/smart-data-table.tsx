@@ -67,7 +67,7 @@ export function SmartDataTable<T>({
   selects?: FilterSelect[];
   onClearFilters?: () => void;
   empty?: string;
-  footer?: ReactNode;
+  footer?: ReactNode | ((visibleIds: Set<string>) => ReactNode);
   footnote?: ReactNode;
   renderCard: (row: T) => SmartGridCard;
   onRowClick?: (row: T) => void;
@@ -85,6 +85,8 @@ export function SmartDataTable<T>({
   }, [columns]);
 
   const vis = useColVisible(`${storageKey}-vis`, colIds);
+  const visibleColumns = useMemo(() => columns.filter((c) => vis.on[c.id] !== false), [columns, vis.on]);
+  const visibleIdSet = useMemo(() => new Set(visibleColumns.map((c) => c.id)), [visibleColumns]);
   const cols = useColWidths(`${storageKey}-cols`, defaultWidths);
   const colAligns = useColAligns(`${storageKey}-aligns`, colIds);
   const gridRef = useRef<HTMLDivElement>(null);
@@ -124,7 +126,7 @@ export function SmartDataTable<T>({
   }
 
   function fitAll() {
-    for (const c of columns) fitOne(c.id, c.label);
+    for (const c of visibleColumns) fitOne(c.id, c.label);
   }
 
   return (
@@ -156,6 +158,7 @@ export function SmartDataTable<T>({
           hiddenCount={layout === "list" ? vis.hiddenCount : undefined}
           extra={layout === "list" ? viewColumnExtra(chips, vis) : undefined}
           onFitAll={layout === "list" ? fitAll : undefined}
+          onResetWidths={layout === "list" ? cols.resetWidths : undefined}
         />
       </ListToolbar>
 
@@ -170,10 +173,22 @@ export function SmartDataTable<T>({
               const card = renderCard(row);
               return (
                 <div
+                  role={onRowClick ? "button" : undefined}
+                  tabIndex={onRowClick ? 0 : undefined}
+                  onKeyDown={
+                    onRowClick
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onRowClick(row);
+                          }
+                        }
+                      : undefined
+                  }
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   className={cn(
                     "item-card flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-border/80 bg-card p-3.5 elevation",
-                    onRowClick && "cursor-pointer hover:border-foreground/30",
+                    onRowClick && "cursor-pointer hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
@@ -217,7 +232,6 @@ export function SmartDataTable<T>({
             if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
             (e.currentTarget as HTMLElement).focus({ preventScroll: true });
           }}
-          {...vis.hideAttrs}
         >
           <table
             ref={cols.tableRef}
@@ -229,18 +243,18 @@ export function SmartDataTable<T>({
             }}
           >
             <colgroup>
-              {columns.map((c) => (
+              {visibleColumns.map((c) => (
                 <col
                   key={c.id}
                   className={listColClass(c.id)}
-                  style={listColWidthStyle(c.id, cols.widths[c.id] ?? c.defaultWidth, vis.on[c.id] !== false)}
+                  style={listColWidthStyle(c.id, cols.widths[c.id] ?? c.defaultWidth, true)}
                   data-col={c.id}
                 />
               ))}
             </colgroup>
             <thead>
               <tr className="border-b border-border text-muted-foreground">
-                {columns.map((c) => (
+                {visibleColumns.map((c) => (
                   <SortHeader
                     key={c.id}
                     label={c.label}
@@ -261,7 +275,7 @@ export function SmartDataTable<T>({
             <tbody>
               {sort.sorted.length === 0 ? (
                 <tr>
-                  <td className="px-4 py-6 text-center text-muted-foreground" colSpan={columns.length}>
+                  <td className="px-4 py-6 text-center text-muted-foreground" colSpan={Math.max(1, visibleColumns.length)}>
                     {empty}
                   </td>
                 </tr>
@@ -280,7 +294,7 @@ export function SmartDataTable<T>({
                         onRowClick?.(row);
                       }}
                     >
-                      {columns.map((c) => {
+                      {visibleColumns.map((c) => {
                         const a = colAligns.aligns[c.id] ?? "center";
                         return (
                           <td
@@ -297,7 +311,7 @@ export function SmartDataTable<T>({
                   );
                 })
               )}
-              {footer}
+              {typeof footer === "function" ? footer(visibleIdSet) : footer}
             </tbody>
           </table>
           {footnote ? <div className="border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">{footnote}</div> : null}

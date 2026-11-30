@@ -1,7 +1,7 @@
 import { CalendarDays } from "lucide-react";
 import { useState } from "react";
+import { DateInput } from "@/components/date-input";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import { Tip } from "@/components/ui/tooltip";
@@ -43,27 +43,27 @@ function PeriodPickerBody({ onPicked }: { onPicked?: () => void }) {
           </Button>
         ))}
       </div>
-      <div className="grid grid-cols-2 gap-2">
-        <label className="grid gap-1">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid gap-1">
           <span className="text-[0.65rem] font-medium text-muted-foreground">Start</span>
-          <Input
-            type="date"
+          <DateInput
+            allowEmpty
             value={from}
-            onChange={(e) => setDateFrom(e.target.value)}
+            onChange={setDateFrom}
             aria-label="Period start date"
             className="h-10 min-h-10"
           />
-        </label>
-        <label className="grid gap-1">
+        </div>
+        <div className="grid gap-1">
           <span className="text-[0.65rem] font-medium text-muted-foreground">End</span>
-          <Input
-            type="date"
+          <DateInput
+            allowEmpty
             value={to}
-            onChange={(e) => setDateTo(e.target.value)}
+            onChange={setDateTo}
             aria-label="Period end date"
             className="h-10 min-h-10"
           />
-        </label>
+        </div>
       </div>
     </div>
   );
@@ -83,6 +83,7 @@ export function GlobalPeriodBar({ variant = "header" }: { variant?: "header" | "
             type="button"
             onClick={() => setOpen(true)}
             data-coach="period-bar"
+            data-period-mobile-trigger
             aria-label="Change global date period"
             className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-2xs active:scale-[0.99]"
           >
@@ -118,7 +119,7 @@ export function GlobalPeriodBar({ variant = "header" }: { variant?: "header" | "
             data-coach="period-bar"
             aria-label="Global date period"
             className={cn(
-              "h-10 min-h-10 max-w-60 shrink-0 gap-1.5 rounded-xl px-3 text-xs font-medium",
+              "h-10 min-h-10 max-w-44 lg:max-w-60 shrink-0 gap-1.5 rounded-xl px-3 text-xs font-medium",
               preset !== "all" ? "border-primary/40 bg-primary/5 text-foreground" : "text-muted-foreground",
             )}
           >
@@ -127,7 +128,7 @@ export function GlobalPeriodBar({ variant = "header" }: { variant?: "header" | "
           </Button>
         </PopoverTrigger>
       </Tip>
-      <PopoverContent className="w-80" align="end">
+      <PopoverContent className="w-[min(22rem,calc(100vw-16px))]" align="end">
         <PeriodPickerBody onPicked={() => setOpen(false)} />
       </PopoverContent>
     </Popover>

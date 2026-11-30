@@ -7,15 +7,18 @@ import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/
 import { useListView } from "@/components/view-toggle";
 import { CardGrid } from "@/components/doc-cards";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Building2, Calculator, Copy, HardDrive, HelpCircle, Play, Repeat, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Building2, Calculator, Copy, HardDrive, HelpCircle, Pencil, Play, Plus, Repeat, SlidersHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { AccountCombo } from "@/components/account-combo";
+import { BankCombo } from "@/components/bank-combo";
+import { PartyCombo } from "@/components/party-combo";
 import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { CompanySwitcher, NewCompanyDialog } from "@/components/company-switcher";
 import { Field } from "@/components/field";
 import { Money } from "@/components/money";
-import { listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
+import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { ActionsHeader, SortHeader } from "@/components/sort-header";
 import { useColWidths } from "@/components/use-col-widths";
 import { useColAligns, alignClass } from "@/components/use-col-aligns";
@@ -23,6 +26,14 @@ import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
 import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { OptionsDescMore } from "@/components/options-desc-more";
 import { Input } from "@/components/ui/input";
@@ -34,16 +45,16 @@ import { backupPayload, parseBackupFile, saveCompanyFile } from "@/lib/finance/e
 import { listLocalBackups, readLocalBackup } from "@/lib/finance/local-backup";
 import { isOutdatedPacificHarborSample, SAMPLE_COMPANY_ID } from "@/lib/finance/seed";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatDate, todayIso } from "@/lib/finance/format";
+import { formatDate, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { useEntrySort } from "@/lib/finance/sort";
-import { UNDO_MAX, useFinanceData, useFinanceStore } from "@/lib/finance/store";
+import { UNDO_MAX, getActiveBooks, useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { browserStorage, countEntries, formatBytes, jsonSize } from "@/lib/finance/storage-usage";
 import { archiveClosedYear, packAfterConfirmedSave, parseYearArchive, yearArchiveFilename, yearArchivePayload } from "@/lib/finance/year-archive";
 import { newId } from "@/lib/finance/ids";
-import { COUNTRY_TAX_PACKS, CURRENCIES, countryTaxPackForCurrency, settingsPatchForCountryPack, withModule, type RecurringItem } from "@/lib/finance/types";
+import { COUNTRY_TAX_PACKS, CURRENCIES, EMPTY_VENDOR, countryTaxPackForCurrency, settingsPatchForCountryPack, withModule, type RecurringItem } from "@/lib/finance/types";
 import { useShallow } from "zustand/react/shallow";
 import { AppearancePicker } from "@/components/theme-toggle";
-import { openTutorial } from "@/components/app-tutorial";
+import { FULL_STEP_COUNT, QUICK_STEP_COUNT, openTutorial } from "@/components/app-tutorial";
 import { DisplayZoomSettings, ListTypeSettings, DateFormatSettings } from "@/components/ui-zoom-controls";
 import { useListAlignMode, useStickyHeader } from "@/lib/list-prefs";
 import { nativeCheckpointDb, nativeDbInfo, type NativeDbInfo } from "@/lib/finance/native-db";
@@ -66,7 +77,7 @@ function ListDisplayPrefsRows() {
             Smart Gestalt (left text, right money, center badges/dates) or center all columns.
           </p>
         </div>
-        <div className="inline-flex shrink-0 rounded-xl bg-muted p-0.5" role="group" aria-label="Default table alignment">
+        <div className="inline-flex shrink-0 rounded-full border border-border/70 bg-muted p-0.5" role="group" aria-label="Default table alignment">
           {(["smart", "center"] as const).map((mode) => (
             <button
               key={mode}
@@ -74,8 +85,10 @@ function ListDisplayPrefsRows() {
               aria-pressed={alignMode === mode}
               onClick={() => setAlignMode(mode)}
               className={cn(
-                "min-h-9 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors",
-                alignMode === mode ? "bg-card text-foreground elevation" : "text-muted-foreground hover:text-foreground",
+                "min-h-9 rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                alignMode === mode
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-foreground/85 hover:bg-background/80 hover:text-foreground",
               )}
             >
               {mode === "smart" ? "Smart Gestalt" : "Center all"}
@@ -104,7 +117,7 @@ const OPTIONS_CATEGORIES: Array<{
   desc: string;
   icon: typeof Building2;
 }> = [
-  { id: "general", label: "Company & sample", desc: "Profile, multi-company & 24m demo", icon: Building2 },
+  { id: "general", label: "Company & sample", desc: "Profile, multi-company & 5-year sample", icon: Building2 },
   { id: "display", label: "Display & lists", desc: "Theme, zoom, date format, tables", icon: SlidersHorizontal },
   { id: "tax", label: "Tax & modules", desc: "Currency, packs, FX & payroll stubs", icon: Calculator },
   { id: "backup", label: "Backup, close & DB", desc: "JSON, period lock & SQLite WAL", icon: HardDrive },
@@ -171,8 +184,8 @@ function KeyboardOrTipsCard() {
         </CardHeader>
         <CardContent>
           <ul className="options-tips-list">
-            <li>Tap a row or card to open and edit — every field is unlocked (reconciled edits reset to Pending &amp; log to Audit).</li>
-            <li>In <strong>Register</strong>, tap <strong>+ Post</strong> for fast 3-tab cash entry (<strong>Out</strong>, <strong>In</strong>, <strong>Transfer</strong>); leave Check # blank for an expense or enter Check # for a check.</li>
+            <li>Tap a row or card to open and edit — reconciled entries lock financial fields (only Memo stays editable until undone in Reconcile).</li>
+            <li>In <strong>Register</strong>, tap <strong>+ Post</strong> for fast 3-tab cash entry (<strong>Out</strong>, <strong>In</strong>, <strong>Transfer</strong>), with explicit <strong>Check</strong>, <strong>Expense</strong>, and <strong>Pay Bill</strong> modes.</li>
             <li>Change the active <strong>Period</strong> anytime from the bar below the header (synced across lists and reports).</li>
             <li>Find, display zoom, export, theme, and tutorial are under <strong>More</strong> in the header.</li>
             <li>Long-press a column header to align left / center / right (Smart Gestalt defaults apply).</li>
@@ -194,7 +207,7 @@ function KeyboardOrTipsCard() {
       </CardHeader>
       <CardContent className="grid gap-4">
         <div>
-          <h3 className="options-shortcut-heading">General</h3>
+          <h2 className="options-shortcut-heading">General</h2>
           <div className="grid gap-1.5">
             <ShortcutRow keys={findChord} label="Find transaction (SQLite FTS5 on Desktop & Android)" />
             <ShortcutRow keys={undoChord} label="Undo last change" />
@@ -202,7 +215,7 @@ function KeyboardOrTipsCard() {
           </div>
         </div>
         <div>
-          <h3 className="options-shortcut-heading">Register + Post (No-mouse entry)</h3>
+          <h2 className="options-shortcut-heading">Register + Post (No-mouse entry)</h2>
           <div className="grid gap-1.5">
             <ShortcutRow keys="Alt+P" label="Open + Post entry dialog (inside Register)" />
             <ShortcutRow keys="Alt+1 / 2 / 3" label="Switch Post tab (Out / In / Transfer)" />
@@ -213,7 +226,7 @@ function KeyboardOrTipsCard() {
           </div>
         </div>
         <div>
-          <h3 className="options-shortcut-heading">Lists & Tables</h3>
+          <h2 className="options-shortcut-heading">Lists & Tables</h2>
           <div className="grid gap-1.5">
             <ShortcutRow keys="Click table" label="Focus the list for keyboard navigation" />
             <ShortcutRow keys="↑ / ↓" label="Move focused row" />
@@ -223,7 +236,7 @@ function KeyboardOrTipsCard() {
           </div>
         </div>
         <div>
-          <h3 className="options-shortcut-heading">Date fields</h3>
+          <h2 className="options-shortcut-heading">Date fields</h2>
           <div className="grid gap-1.5">
             <ShortcutRow keys="T" label="Today" />
             <ShortcutRow keys="+ / −" label="Next / previous day" />
@@ -235,7 +248,7 @@ function KeyboardOrTipsCard() {
           </div>
         </div>
         <div>
-          <h3 className="options-shortcut-heading">Print preview</h3>
+          <h2 className="options-shortcut-heading">Print preview</h2>
           <div className="grid gap-1.5">
             <ShortcutRow keys="Esc" label="Close preview" />
             <ShortcutRow keys="+ / −" label="Zoom in / out" />
@@ -272,10 +285,12 @@ function DecimalNumberInput({
   value,
   onCommit,
   placeholder,
+  min = 0,
 }: {
   value: number;
   onCommit: (next: number) => void;
   placeholder?: string;
+  min?: number;
 }) {
   const [text, setText] = useState(String(value));
   const [focused, setFocused] = useState(false);
@@ -293,16 +308,67 @@ function DecimalNumberInput({
       onBlur={() => {
         setFocused(false);
         const parsed = Number(text);
-        const final = text.trim() === "" || !Number.isFinite(parsed) ? 0 : parsed;
-        onCommit(final);
-        setText(String(final));
+        const clamped = text.trim() === "" || !Number.isFinite(parsed) ? 0 : Math.max(min, parsed);
+        onCommit(clamped);
+        setText(String(clamped));
       }}
       onChange={(e) => {
         const next = e.target.value;
         setText(next);
         if (next === "" || next.endsWith(".") || next === "-") return;
         const parsed = Number(next);
-        if (Number.isFinite(parsed)) onCommit(parsed);
+        if (Number.isFinite(parsed) && parsed >= min) onCommit(parsed);
+      }}
+    />
+  );
+}
+
+/** Local-buffered text input that syncs on blur so fast typing isn't overwritten or thrashing Zustand on every keystroke. */
+function BlurCommitInput({
+  value,
+  onCommit,
+  type,
+}: {
+  value: string;
+  onCommit: (next: string) => void;
+  type?: string;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+  return (
+    <Input
+      type={type}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== value) onCommit(draft);
+      }}
+    />
+  );
+}
+
+function BlurCommitTextarea({
+  value,
+  onCommit,
+  rows = 2,
+}: {
+  value: string;
+  onCommit: (next: string) => void;
+  rows?: number;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => {
+    setDraft(value);
+  }, [value]);
+  return (
+    <Textarea
+      rows={rows}
+      value={draft}
+      onChange={(e) => setDraft(e.target.value)}
+      onBlur={() => {
+        if (draft !== value) onCommit(draft);
       }}
     />
   );
@@ -344,57 +410,6 @@ function SettingsPage() {
   const [localStamp, setLocalStamp] = useState<string | null>(null);
   const [backupStampTick, setBackupStampTick] = useState(0);
   const [savingFile, setSavingFile] = useState(false);
-
-  /** Local-buffered text input that syncs on blur so fast typing isn't overwritten or thrashing Zustand on every keystroke. */
-  function BlurCommitInput({
-    value,
-    onCommit,
-    type,
-  }: {
-    value: string;
-    onCommit: (next: string) => void;
-    type?: string;
-  }) {
-    const [draft, setDraft] = useState(value);
-    useEffect(() => {
-      setDraft(value);
-    }, [value]);
-    return (
-      <Input
-        type={type}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          if (draft !== value) onCommit(draft);
-        }}
-      />
-    );
-  }
-
-  function BlurCommitTextarea({
-    value,
-    onCommit,
-    rows = 2,
-  }: {
-    value: string;
-    onCommit: (next: string) => void;
-    rows?: number;
-  }) {
-    const [draft, setDraft] = useState(value);
-    useEffect(() => {
-      setDraft(value);
-    }, [value]);
-    return (
-      <Textarea
-        rows={rows}
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onBlur={() => {
-          if (draft !== value) onCommit(draft);
-        }}
-      />
-    );
-  }
   const sampleBooks = companies[SAMPLE_COMPANY_ID];
   const sampleMissing = !sampleBooks;
   const sampleOutdated = !!sampleBooks && isOutdatedPacificHarborSample(sampleBooks);
@@ -442,10 +457,7 @@ function SettingsPage() {
                 type="button"
                 aria-current={active ? "page" : undefined}
                 onClick={() => setActiveCategory(cat.id)}
-                className={cn(
-                  "options-jump-chip gap-1.5",
-                  active && "border-primary/40 bg-primary/10 text-primary font-semibold",
-                )}
+                className="options-jump-chip"
               >
                 <Icon className="size-3.5 shrink-0" />
                 <span>{cat.label}</span>
@@ -469,7 +481,7 @@ function SettingsPage() {
                 <Icon className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{cat.label}</span>
-                  <span className="block truncate text-[11px] font-normal text-muted-foreground">{cat.desc}</span>
+                  <span className={cn("block truncate text-[11px] font-normal", active ? "text-primary-foreground/85" : "text-muted-foreground")}>{cat.desc}</span>
                 </span>
               </button>
             );
@@ -530,7 +542,7 @@ function SettingsPage() {
                       <a href="#opt-sample" className="font-medium text-foreground underline-offset-2 hover:underline">
                         Reload sample
                       </a>{" "}
-                      for the 24-month demo (~40 customers, BDO-SK, ~2,000+ documents).
+                      for the 5-year sample (2022–2026: 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK).
                     </p>
                   ) : null}
                 </CardContent>
@@ -563,15 +575,15 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Sample data</CardTitle>
                   <OptionsDescMore>
-                    Pacific Harbor Trading is the default sample (24 months: 2025–2026 with closed 2025 history, BDO + BDO-SK per-bank safekeeping, and live pending items). Reload sample replaces that file with the latest demo. Remove sample deletes that file locally — a blank company takes its place if it was the only one. Restore last local copy brings the last automatic snapshot back without Reload sample. Start blank clears the company you are in, not the others.
+                    Pacific Harbor Trading is the default sample (5 years: 2022–2026 with closed history, 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK safekeeping accounts, and live pending items). Reload sample replaces that file with the latest demo. Remove sample deletes that file locally — a blank company takes its place if it was the only one. Restore last local copy brings the last automatic snapshot back without Reload sample. Start blank clears the company you are in, not the others.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-3">
                   {sampleNeedsReload ? (
                     <div className="rounded-xl border border-border bg-muted/60 px-3 py-2 text-sm">
                       {sampleMissing
-                        ? `Pacific Harbor is not loaded in ${runtimeDevicePhrase()}. Reload sample adds the 24-month demo.`
-                        : "This Pacific Harbor file is an older sample. Reload sample replaces it with the 24-month demo — other companies stay."}
+                        ? `Pacific Harbor is not loaded in ${runtimeDevicePhrase()}. Reload sample adds the 5-year demo.`
+                        : "This Pacific Harbor file is an older sample. Reload sample replaces it with the 5-year demo — other companies stay."}
                     </div>
                   ) : null}
                   <div className="flex flex-wrap gap-2">
@@ -616,6 +628,7 @@ function SettingsPage() {
                     hint="Show amounts like 9,825,076.00 instead of 9825076.00 — including when currency is blank."
                   >
                     <Switch
+                      aria-label="Use thousand separators"
                       checked={settings.useThousandSeparators !== false}
                       onCheckedChange={(v) => updateSettings({ useThousandSeparators: v })}
                     />
@@ -653,6 +666,7 @@ function SettingsPage() {
                     hint="Grab the handle on customers, vendors, bills, receipts, and invoice lines. Bank register keeps its own Move dates toggle."
                   >
                     <Switch
+                      aria-label="Allow drag-and-drop reordering"
                       checked={settings.dragDropEnabled}
                       onCheckedChange={(v) => updateSettings({ dragDropEnabled: v })}
                     />
@@ -668,15 +682,15 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Interactive Coach Dock</CardTitle>
                   <OptionsDescMore>
-                    Non-blocking Floating Coach Dock (under 1 minute Quick Tour or 9-step Full Guide covering per-bank -SK safekeeping, configurable Cash Calendar, QuickBooks DateInput + Tab autofill, Daily Bank Balances matrix, and Reconcile). Stays visible while you click through routes. Replay anytime.
+                    Non-blocking Floating Coach Dock ({QUICK_STEP_COUNT}-step Quick Tour or {FULL_STEP_COUNT}-step Full Guide covering per-bank -SK safekeeping, configurable Cash Calendar, QuickBooks DateInput + Tab autofill, Daily Bank Balances matrix, and Reconcile). Stays visible while you click through routes. Replay anytime.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="flex flex-wrap gap-2">
                   <Button type="button" onClick={() => openTutorial("quick")}>
-                    Start Quick Tour (5 steps)
+                    Start Quick Tour ({QUICK_STEP_COUNT} steps)
                   </Button>
                   <Button type="button" variant="outline" onClick={() => openTutorial("full")}>
-                    Full Guide (9 steps)
+                    Full Guide ({FULL_STEP_COUNT} steps)
                   </Button>
                 </CardContent>
               </Card>
@@ -954,6 +968,7 @@ function SettingsPage() {
                             />
                             <DecimalNumberInput
                               value={row.rate}
+                              min={0.000001}
                               placeholder="Rate"
                               onCommit={(rate) =>
                                 updateSettings({
@@ -961,14 +976,14 @@ function SettingsPage() {
                                 })
                               }
                             />
-                            <Input
+                            <DateInput
                               value={row.asOf}
-                              placeholder="As of YYYY-MM-DD"
-                              onChange={(e) =>
+                              onChange={(asOf) =>
                                 updateSettings({
-                                  fxRates: settings.fxRates.map((r) => (r.id === row.id ? { ...r, asOf: e.target.value } : r)),
+                                  fxRates: settings.fxRates.map((r) => (r.id === row.id ? { ...r, asOf } : r)),
                                 })
                               }
+                              aria-label="FX rate as of date"
                             />
                             <Button
                               type="button"
@@ -983,20 +998,28 @@ function SettingsPage() {
                           type="button"
                           variant="secondary"
                           className="w-fit"
-                          onClick={() =>
+                          onClick={() => {
+                            const fromCode = settings.currency || "PHP";
+                            const secCode = settings.secondaryCurrency || "";
+                            const toCode =
+                              secCode && secCode !== fromCode
+                                ? secCode
+                                : fromCode === "USD"
+                                  ? "PHP"
+                                  : "USD";
                             updateSettings({
                               fxRates: [
                                 ...settings.fxRates,
                                 {
                                   id: newId(),
-                                  from: settings.currency || "USD",
-                                  to: settings.secondaryCurrency || "USD",
+                                  from: fromCode,
+                                  to: toCode,
                                   rate: 1,
                                   asOf: todayIso(),
                                 },
                               ],
-                            })
-                          }
+                            });
+                          }}
                         >
                           Add FX rate
                         </Button>
@@ -1110,11 +1133,15 @@ function SettingsPage() {
                       try {
                         const { added, skipped } = mergeCompanyFile(await file.text());
                         setBackupStampTick((n) => n + 1);
-                        toast.success(
-                          added === 0 && skipped === 0
-                            ? "Nothing new in that file."
-                            : `Merged ${added} new record${added === 1 ? "" : "s"}${skipped ? ` · ${skipped} already here` : ""}.`,
-                        );
+                        if (added === 0 && skipped === 0) {
+                          toast.info("Nothing new in that file.");
+                        } else if (added === 0) {
+                          toast.info(`No new records merged — all ${skipped} ${skipped === 1 ? "record is" : "records are"} already here.`);
+                        } else {
+                          toast.success(
+                            `Merged ${added} new record${added === 1 ? "" : "s"}${skipped ? ` · ${skipped} skipped` : ""}.`,
+                          );
+                        }
                       } catch (err) {
                         toast.error(err instanceof Error ? err.message : "Could not merge.");
                       }
@@ -1171,7 +1198,7 @@ function SettingsPage() {
           booksConfirm?.kind === "blank"
             ? "Clears the open company. Banks and entries in this file go away. Other companies stay. Restore last local copy can bring it back."
             : booksConfirm?.kind === "reload"
-              ? "Replaces Pacific Harbor with the 24-month demo (2025–2026, ~40 customers, 30 vendors, BDO-SK safekeeping). Other companies stay. Unsaved edits in the sample file are lost."
+              ? "Replaces Pacific Harbor with the 5-year sample (2022–2026: 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK safekeeping). Other companies stay. Unsaved edits in the sample file are lost."
               : booksConfirm?.kind === "restore"
                 ? localStamp
                   ? `Replaces the open company with the snapshot from ${new Date(localStamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. If you removed this company, it comes back. A downloaded JSON is not required.`
@@ -1221,7 +1248,7 @@ function SettingsPage() {
               toast.success("Blank books. Add a bank to begin.");
             } else if (booksConfirm.kind === "reload") {
               resetDemo();
-              toast.success("Pacific Harbor 24-month sample reloaded.");
+              toast.success("Pacific Harbor 5-year sample reloaded.");
             } else if (booksConfirm.kind === "restore") {
               const result = await restoreLocalCopy();
               toast.success(
@@ -1312,7 +1339,12 @@ function CloseBooksCard() {
         onConfirm={() => {
           try {
             reopenBooks("Reopened from Settings.");
-            toast.success("Books are open. Reopen is on the audit.");
+            const nextClosed = (getActiveBooks().settings.closedThrough ?? "").trim();
+            toast.success(
+              nextClosed
+                ? `Reopened latest close — books remain closed through ${formatDate(nextClosed)}.`
+                : "All periods are now open. Reopen is on the audit.",
+            );
           } catch (err) {
             toast.error(err instanceof Error ? err.message : "Could not reopen.");
           }
@@ -1344,12 +1376,111 @@ function RecurringCard() {
   const data = useFinanceData();
   const { openMenu } = useContextMenu();
   const postRecurring = useFinanceStore((s) => s.postRecurring);
+  const upsertRecurring = useFinanceStore((s) => s.upsertRecurring);
   const removeRecurring = useFinanceStore((s) => s.removeRecurring);
-  const items = (data.recurrences ?? []).filter((r) => r.active);
-  const due = items.filter((r) => r.nextDate <= todayIso());
+  const addVendor = useFinanceStore((s) => s.addVendor);
+  const items = data.recurrences ?? [];
+  const activeItems = items.filter((r) => r.active);
+  const due = activeItems.filter((r) => r.nextDate <= todayIso());
   const [filter, setFilter] = useState<"all" | "due">("all");
   const [kindFilter, setKindFilter] = useState<"all" | "check" | "bill">("all");
   const [recQuery, setRecQuery] = useState("");
+  const [deletingRec, setDeletingRec] = useState<RecurringItem | null>(null);
+  const [editingRec, setEditingRec] = useState<RecurringItem | "new" | null>(null);
+  const [recKind, setRecKind] = useState<"check" | "bill">("check");
+  const [recName, setRecName] = useState("");
+  const [recVendorId, setRecVendorId] = useState("");
+  const [recAmount, setRecAmount] = useState("");
+  const [recBankId, setRecBankId] = useState("");
+  const [recAccountId, setRecAccountId] = useState("");
+  const [recDay, setRecDay] = useState("1");
+  const [recNextDate, setRecNextDate] = useState(todayIso());
+  const [recMemo, setRecMemo] = useState("");
+  const [recActive, setRecActive] = useState(true);
+
+  const activeBanks = useMemo(() => data.banks.filter((b) => !b.archived && !b.isSafekeeping), [data.banks]);
+  const realVendors = useMemo(
+    () => data.vendors.filter((v) => !(v.notes || "").includes("Employee payee (")),
+    [data.vendors],
+  );
+  const expenseAccounts = useMemo(
+    () => data.accounts.filter((a) => !a.bankId && a.type === "expense"),
+    [data.accounts],
+  );
+
+  function openRecDialog(target: RecurringItem | "new") {
+    if (target === "new") {
+      const today = todayIso();
+      setEditingRec("new");
+      setRecKind("check");
+      setRecName("");
+      setRecVendorId(realVendors[0]?.id ?? "");
+      setRecAmount("");
+      setRecBankId(activeBanks[0]?.id ?? data.banks.find((b) => !b.archived)?.id ?? "");
+      setRecAccountId(expenseAccounts[0]?.id ?? "");
+      setRecDay(String(Math.min(28, Number(today.slice(8, 10)) || 1)));
+      setRecNextDate(today);
+      setRecMemo("");
+      setRecActive(true);
+      return;
+    }
+    setEditingRec(target);
+    setRecKind(target.kind);
+    setRecName(target.name);
+    setRecVendorId(target.vendorId ?? "");
+    setRecAmount((target.amount / 100).toFixed(2));
+    setRecBankId(target.bankId ?? activeBanks[0]?.id ?? "");
+    setRecAccountId(target.accountId ?? expenseAccounts[0]?.id ?? "");
+    setRecDay(String(target.dayOfMonth || 1));
+    setRecNextDate(target.nextDate || todayIso());
+    setRecMemo(target.memo ?? "");
+    setRecActive(target.active !== false);
+  }
+
+  function saveRecDialog() {
+    const cleanName = recName.trim();
+    if (!cleanName) {
+      toast.error("Enter a recurring item name.");
+      return;
+    }
+    const parsedAmt = parseStrictAmountCents(recAmount);
+    if (!parsedAmt.ok) {
+      toast.error(parsedAmt.error);
+      return;
+    }
+    if (recKind === "check" && !recBankId) {
+      toast.error("Choose a bank account for recurring checks.");
+      return;
+    }
+    if (!recAccountId) {
+      toast.error("Choose an expense account.");
+      return;
+    }
+    if (!recNextDate) {
+      toast.error("Choose the next scheduled date.");
+      return;
+    }
+    const dayNum = Math.min(28, Math.max(1, Math.round(Number(recDay)) || 1));
+    try {
+      upsertRecurring({
+        ...(editingRec && editingRec !== "new" ? { id: editingRec.id } : {}),
+        kind: recKind,
+        name: cleanName,
+        vendorId: recVendorId || "",
+        amount: parsedAmt.cents,
+        bankId: recKind === "check" ? recBankId : "",
+        accountId: recAccountId,
+        memo: recMemo.trim(),
+        dayOfMonth: dayNum,
+        nextDate: recNextDate,
+        active: recActive,
+      });
+      toast.success(editingRec === "new" ? `Added ${cleanName}.` : `Saved ${cleanName}.`);
+      setEditingRec(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not save recurring item.");
+    }
+  }
   const [recView, setRecView] = useListView("options-recurring");
   const recVis = useColVisible("prowtege-recurring-vis", ["name", "next", "amount", "actions"]);
   const recChips = [
@@ -1397,12 +1528,18 @@ function RecurringCard() {
 
   return (
     <Card id="opt-recurring" className="xl:col-span-2 scroll-mt-16">
-      <CardHeader>
-        <CardTitle>Recurring</CardTitle>
-        <OptionsDescMore>
-          Rent and payroll as documents you post, not seed rows. Post due writes a check (or bill) and rolls the next
-          date forward one month.
-        </OptionsDescMore>
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0 flex-1 space-y-1.5">
+          <CardTitle>Recurring</CardTitle>
+          <OptionsDescMore>
+            Rent and payroll as documents you post, not seed rows. Post due writes a check (or bill) and rolls the next
+            date forward one month.
+          </OptionsDescMore>
+        </div>
+        <Button size="sm" onClick={() => openRecDialog("new")}>
+          <Plus className="size-3.5" />
+          Add recurring
+        </Button>
       </CardHeader>
       <CardContent>
         {items.length === 0 ? (
@@ -1452,6 +1589,7 @@ function RecurringCard() {
                 hiddenCount={recView === "list" ? recVis.hiddenCount : undefined}
                 extra={recView === "list" ? viewColumnExtra(recChips, recVis) : undefined}
                 onFitAll={recView === "list" ? fitAll : undefined}
+                onResetWidths={recView === "list" ? cols.resetWidths : undefined}
               />
             </ListToolbar>
             {sort.sorted.length === 0 ? (
@@ -1461,7 +1599,7 @@ function RecurringCard() {
             ) : recView === "grid" ? (
               <CardGrid items={sort.sorted} empty="Nothing matches these filters." getId={(item) => item.id}>
                 {(item) => {
-                  const dueNow = item.nextDate <= todayIso();
+                  const dueNow = item.active && item.nextDate <= todayIso();
                   return (
                     <div className="item-card flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-border/80 bg-card p-3.5 elevation">
                       <div className="flex items-start justify-between gap-2">
@@ -1469,12 +1607,13 @@ function RecurringCard() {
                           <p className="truncate text-sm font-medium">{item.name}</p>
                           <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                             {item.kind === "bill" ? "Bill" : "Check"} · Next {formatDate(item.nextDate)}
-                            {dueNow ? " · due" : ""}
+                            {!item.active ? " · paused" : dueNow ? " · due" : ""}
                           </p>
                         </div>
                         <Button
                           size="sm"
                           className="shrink-0"
+                          disabled={!item.active}
                           variant={dueNow ? "default" : "outline"}
                           onClick={() => {
                             try {
@@ -1488,19 +1627,26 @@ function RecurringCard() {
                           Post
                         </Button>
                       </div>
-                      <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm font-medium tabular-nums">
+                      <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-sm font-medium tabular-nums">
                         <Money amount={item.amount} currency={data.settings.currency} />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
-                          onClick={() => {
-                            removeRecurring(item.id);
-                            toast.success(`Removed ${item.name}.`);
-                          }}
-                        >
-                          Remove
-                        </Button>
+                        <div className="flex items-center gap-1">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs text-muted-foreground"
+                            onClick={() => openRecDialog(item)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
+                            onClick={() => setDeletingRec(item)}
+                          >
+                            Remove
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1510,24 +1656,33 @@ function RecurringCard() {
               <>
                 <ul className="options-recurring-phone flex flex-col gap-2">
                   {sort.sorted.map((item) => {
-                    const dueNow = item.nextDate <= todayIso();
+                    const dueNow = item.active && item.nextDate <= todayIso();
                     return (
                       <li key={item.id}>
                         <div
                           className="options-recurring-card flex items-start justify-between gap-3 rounded-2xl border border-border bg-card px-3 py-2.5"
                           onContextMenu={(e) => {
                             openMenu(e, [
+                              ...(item.active
+                                ? [
+                                    {
+                                      label: `Post ${item.name} now`,
+                                      icon: <Play className="size-3.5" />,
+                                      onSelect: () => {
+                                        try {
+                                          postRecurring(item.id);
+                                          toast.success(`Posted ${item.name}.`);
+                                        } catch (err) {
+                                          toast.error(err instanceof Error ? err.message : "Could not post.");
+                                        }
+                                      },
+                                    } as const,
+                                  ]
+                                : []),
                               {
-                                label: `Post ${item.name} now`,
-                                icon: <Play className="size-3.5" />,
-                                onSelect: () => {
-                                  try {
-                                    postRecurring(item.id);
-                                    toast.success(`Posted ${item.name}.`);
-                                  } catch (err) {
-                                    toast.error(err instanceof Error ? err.message : "Could not post.");
-                                  }
-                                },
+                                label: `Edit ${item.name}`,
+                                icon: <Pencil className="size-3.5" />,
+                                onSelect: () => openRecDialog(item),
                               },
                               "separator",
                               ...copyMoneyEntries(item.amount, data.settings.currency, "amount"),
@@ -1537,10 +1692,7 @@ function RecurringCard() {
                                 label: "Remove recurring item",
                                 icon: <Trash2 className="size-3.5" />,
                                 destructive: true,
-                                onSelect: () => {
-                                  removeRecurring(item.id);
-                                  toast.success(`Removed ${item.name}.`);
-                                },
+                                onSelect: () => setDeletingRec(item),
                               },
                             ]);
                           }}
@@ -1549,111 +1701,20 @@ function RecurringCard() {
                             <p className="truncate text-sm font-medium">{item.name}</p>
                             <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                               Next {formatDate(item.nextDate)}
-                              {dueNow ? " · due" : ""}
+                              {!item.active ? " · paused" : dueNow ? " · due" : ""}
                             </p>
                             <p className="mt-1 text-sm tabular-nums">
                               <Money amount={item.amount} currency={data.settings.currency} />
                             </p>
                           </div>
-                          <Button
-                            size="sm"
-                            className="shrink-0"
-                            variant={dueNow ? "default" : "outline"}
-                            onClick={() => {
-                              try {
-                                postRecurring(item.id);
-                                toast.success(`Posted ${item.name}.`);
-                              } catch (err) {
-                                toast.error(err instanceof Error ? err.message : "Could not post.");
-                              }
-                            }}
-                          >
-                            Post
-                          </Button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <div
-                  ref={pointer.bindContainer(gridRef)}
-                  tabIndex={0}
-                  className="options-recurring-desk list-grid overflow-x-auto rounded-2xl table-paper elevation outline-none"
-                  {...recVis.hideAttrs}
-                  onMouseDown={(e) => {
-                    const t = e.target as HTMLElement | null;
-                    if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
-                    (e.currentTarget as HTMLElement).focus({ preventScroll: true });
-                  }}
-                >
-                  <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, recVis.on))}>
-                    <colgroup>
-                      {(Object.keys(REC_COLS) as Array<keyof typeof REC_COLS>).map((id) => (
-                        <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], recVis.on[id] !== false)} data-col={id} />
-                      ))}
-                    </colgroup>
-                    <thead>
-                      <tr className="border-b border-border text-muted-foreground">
-                        <SortHeader label="Name" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Name")} align={colAligns.aligns.name ?? "center"} onAlign={(a) => colAligns.setAlign("name", a)} fill />
-                        <SortHeader label="Next" column="next" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.next} onWidth={(n) => cols.setWidth("next", n)} onFit={() => fit("next", "Next")} align={colAligns.aligns.next ?? "center"} onAlign={(a) => colAligns.setAlign("next", a)} />
-                        <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
-                        <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      <>
-                      <VirtPad height={listVirt.padTop} colSpan={4} />
-                      {listVirt.items.map((v) => {
-                        const item = sort.sorted[v.index];
-                        if (!item) return null;
-                        return (
-                        <tr
-                          key={item.id}
-                          className="border-b border-border/70 last:border-0"
-                          data-focused={pointer.activeId === item.id ? "true" : undefined}
-                          data-row-id={item.id}
-                          aria-current={pointer.activeId === item.id ? "true" : undefined}
-                          onClick={() => pointer.setActiveId(item.id)}
-                          onContextMenu={(e) => {
-                            pointer.setActiveId(item.id);
-                            openMenu(e, [
-                              {
-                                label: `Post ${item.name} now`,
-                                icon: <Play className="size-3.5" />,
-                                onSelect: () => {
-                                  try {
-                                    postRecurring(item.id);
-                                    toast.success(`Posted ${item.name}.`);
-                                  } catch (err) {
-                                    toast.error(err instanceof Error ? err.message : "Could not post.");
-                                  }
-                                },
-                              },
-                              "separator",
-                              ...copyMoneyEntries(item.amount, data.settings.currency, "amount"),
-                              { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
-                              "separator",
-                              {
-                                label: "Remove recurring item",
-                                icon: <Trash2 className="size-3.5" />,
-                                destructive: true,
-                                onSelect: () => {
-                                  removeRecurring(item.id);
-                                  toast.success(`Removed ${item.name}.`);
-                                },
-                              },
-                            ]);
-                          }}
-                        >
-                          <td className={cn("px-4 py-2", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{item.name}</td>
-                          <td className={cn("px-4 py-2", alignClass(colAligns.aligns.next ?? "center"))} data-col="next" data-align={colAligns.aligns.next ?? "center"}>{formatDate(item.nextDate)}</td>
-                          <td className={cn("px-4 py-2", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                            <Money amount={item.amount} currency={data.settings.currency} />
-                          </td>
-                          <td className="col-actions px-4 py-2">
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <Button size="sm" variant="outline" onClick={() => openRecDialog(item)}>
+                              Edit
+                            </Button>
                             <Button
                               size="sm"
-                              variant={item.nextDate <= todayIso() ? "default" : "ghost"}
+                              disabled={!item.active}
+                              variant={dueNow ? "default" : "outline"}
                               onClick={() => {
                                 try {
                                   postRecurring(item.id);
@@ -1665,15 +1726,136 @@ function RecurringCard() {
                             >
                               Post
                             </Button>
-                          </td>
-                        </tr>
-                        );
-                      })}
-                      <VirtPad height={listVirt.padBottom} colSpan={4} />
-                      </>
-                    </tbody>
-                  </table>
-                </div>
+                          </div>
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <ListCard
+                  ref={pointer.bindContainer(gridRef)}
+                  tabIndex={0}
+                  className="options-recurring-desk outline-none"
+                  onMouseDown={(e) => {
+                    const t = e.target as HTMLElement | null;
+                    if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
+                    (e.currentTarget as HTMLElement).focus({ preventScroll: true });
+                  }}
+                >
+                  {(() => {
+                    const recVisibleCount =
+                      1 +
+                      (recVis.on.name !== false ? 1 : 0) +
+                      (recVis.on.next !== false ? 1 : 0) +
+                      (recVis.on.amount !== false ? 1 : 0);
+                    return (
+                      <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, { ...recVis.on, actions: true }))}>
+                        <colgroup>
+                          {(Object.keys(REC_COLS) as Array<keyof typeof REC_COLS>)
+                            .filter((id) => id === "actions" || recVis.on[id] !== false)
+                            .map((id) => (
+                              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
+                            ))}
+                        </colgroup>
+                        <thead>
+                          <tr className="border-b border-border text-muted-foreground">
+                            {recVis.on.name !== false ? (
+                              <SortHeader label="Name" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Name")} align={colAligns.aligns.name ?? "center"} onAlign={(a) => colAligns.setAlign("name", a)} fill />
+                            ) : null}
+                            {recVis.on.next !== false ? (
+                              <SortHeader label="Next" column="next" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.next} onWidth={(n) => cols.setWidth("next", n)} onFit={() => fit("next", "Next")} align={colAligns.aligns.next ?? "center"} onAlign={(a) => colAligns.setAlign("next", a)} />
+                            ) : null}
+                            {recVis.on.amount !== false ? (
+                              <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
+                            ) : null}
+                            <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+                          </tr>
+                        </thead>
+                        <tbody>
+                          <>
+                          <VirtPad height={listVirt.padTop} colSpan={recVisibleCount} />
+                          {listVirt.items.map((v) => {
+                            const item = sort.sorted[v.index];
+                            if (!item) return null;
+                            return (
+                            <tr
+                              key={item.id}
+                              className="border-b border-border/70 last:border-0"
+                              data-focused={pointer.activeId === item.id ? "true" : undefined}
+                              data-row-id={item.id}
+                              aria-current={pointer.activeId === item.id ? "true" : undefined}
+                              onClick={() => pointer.setActiveId(item.id)}
+                              onContextMenu={(e) => {
+                                pointer.setActiveId(item.id);
+                                openMenu(e, [
+                                  {
+                                    label: `Post ${item.name} now`,
+                                    icon: <Play className="size-3.5" />,
+                                    onSelect: () => {
+                                      try {
+                                        postRecurring(item.id);
+                                        toast.success(`Posted ${item.name}.`);
+                                      } catch (err) {
+                                        toast.error(err instanceof Error ? err.message : "Could not post.");
+                                      }
+                                    },
+                                  },
+                                  "separator",
+                                  ...copyMoneyEntries(item.amount, data.settings.currency, "amount"),
+                                  { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
+                                  "separator",
+                                  {
+                                    label: "Remove recurring item",
+                                    icon: <Trash2 className="size-3.5" />,
+                                    destructive: true,
+                                    onSelect: () => setDeletingRec(item),
+                                  },
+                                ]);
+                              }}
+                            >
+                              {recVis.on.name !== false ? (
+                                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{item.name}</td>
+                              ) : null}
+                              {recVis.on.next !== false ? (
+                                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.next ?? "center"))} data-col="next" data-align={colAligns.aligns.next ?? "center"}>{formatDate(item.nextDate)}</td>
+                              ) : null}
+                              {recVis.on.amount !== false ? (
+                                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                                  <Money amount={item.amount} currency={data.settings.currency} />
+                                </td>
+                              ) : null}
+                              <td className="col-actions px-4 py-2" data-col="actions">
+                                <div className="flex items-center justify-end gap-1">
+                                  <Button size="sm" variant="ghost" onClick={() => openRecDialog(item)}>
+                                    Edit
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    disabled={!item.active}
+                                    variant={item.active && item.nextDate <= todayIso() ? "default" : "ghost"}
+                                    onClick={() => {
+                                      try {
+                                        postRecurring(item.id);
+                                        toast.success(`Posted ${item.name}.`);
+                                      } catch (err) {
+                                        toast.error(err instanceof Error ? err.message : "Could not post.");
+                                      }
+                                    }}
+                                  >
+                                    Post
+                                  </Button>
+                                </div>
+                              </td>
+                            </tr>
+                            );
+                          })}
+                          <VirtPad height={listVirt.padBottom} colSpan={recVisibleCount} />
+                          </>
+                        </tbody>
+                      </table>
+                    );
+                  })()}
+                </ListCard>
               </>
             )}
           </>
@@ -1684,6 +1866,114 @@ function RecurringCard() {
           </p>
         ) : null}
       </CardContent>
+      <Dialog open={Boolean(editingRec)} onOpenChange={(v) => { if (!v) setEditingRec(null); }}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editingRec === "new" ? "Add recurring schedule" : "Edit recurring schedule"}</DialogTitle>
+            <DialogDescription>
+              Schedule a monthly check or vendor bill. Posting writes a live entry and advances the next due date.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3 py-1 sm:grid-cols-2">
+            <div className="sm:col-span-2">
+              <Field label="Name">
+                <Input
+                  value={recName}
+                  onChange={(e) => setRecName(e.target.value)}
+                  placeholder="Monthly office rent"
+                />
+              </Field>
+            </div>
+            <Field label="Document kind">
+              <Select value={recKind} onValueChange={(v) => setRecKind(v as "check" | "bill")}>
+                <SelectTrigger className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="check">Check (paid from bank)</SelectItem>
+                  <SelectItem value="bill">Bill (accounts payable)</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label={`Amount (${data.settings.currency})`}>
+              <Input
+                value={recAmount}
+                onChange={(e) => setRecAmount(e.target.value)}
+                inputMode="decimal"
+                placeholder="0.00"
+              />
+            </Field>
+            {recKind === "check" ? (
+              <Field label="Bank account">
+                <BankCombo valueId={recBankId} onChoose={(id) => setRecBankId(id)} />
+              </Field>
+            ) : null}
+            <div className={recKind === "bill" ? "sm:col-span-2" : undefined}>
+              <Field label="Expense account">
+                <AccountCombo valueId={recAccountId} type="expense" onChoose={(id) => setRecAccountId(id)} />
+              </Field>
+            </div>
+            <div className="sm:col-span-2">
+              <Field label="Vendor (optional)">
+                <PartyCombo
+                  items={realVendors.map((v) => ({ id: v.id, name: v.name }))}
+                  valueId={recVendorId}
+                  valueName={realVendors.find((v) => v.id === recVendorId)?.name ?? ""}
+                  placeholder="Choose or add vendor"
+                  onChoose={(id) => setRecVendorId(id)}
+                  onCreate={(name) => {
+                    const id = newId();
+                    addVendor({ ...EMPTY_VENDOR, id, name });
+                    return { id, name };
+                  }}
+                />
+              </Field>
+            </div>
+            <Field label="Next scheduled date">
+              <DateInput value={recNextDate} onChange={setRecNextDate} />
+            </Field>
+            <Field label="Day of month (1–28)">
+              <Input
+                type="number"
+                min={1}
+                max={28}
+                value={recDay}
+                onChange={(e) => setRecDay(e.target.value)}
+              />
+            </Field>
+            <div className="sm:col-span-2">
+              <Field label="Memo">
+                <Input value={recMemo} onChange={(e) => setRecMemo(e.target.value)} placeholder="Optional memo" />
+              </Field>
+            </div>
+            <label className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2 text-sm cursor-pointer">
+              <span>Active schedule</span>
+              <Switch checked={recActive} onCheckedChange={setRecActive} />
+            </label>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setEditingRec(null)}>
+              Cancel
+            </Button>
+            <Button type="button" onClick={saveRecDialog}>
+              {editingRec === "new" ? "Add recurring" : "Save changes"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <ConfirmDelete
+        open={Boolean(deletingRec)}
+        title="Remove recurring item?"
+        body={deletingRec ? `Stops recurring schedule for ${deletingRec.name}. Already posted checks or bills stay on the books.` : ""}
+        confirmLabel="Remove"
+        onClose={() => setDeletingRec(null)}
+        onConfirm={() => {
+          if (!deletingRec) return;
+          removeRecurring(deletingRec.id);
+          toast.success(`Removed ${deletingRec.name}.`);
+          setDeletingRec(null);
+        }}
+      />
     </Card>
   );
 }
@@ -1692,7 +1982,7 @@ const REC_COLS = {
   name: 200,
   next: 128,
   amount: 128,
-  actions: 120,
+  actions: 148,
 } as const;
 
 function BackupFolderPanel() {
@@ -1820,15 +2110,17 @@ function StoragePanel() {
                 ? `${formatBytes(used)} used of ${formatBytes(quota)} granted`
                 : formatBytes(used)}
           </p>
-          {quota > 0 ? (
+          {!isSqlite && quota > 0 ? (
             <p className="text-xs tabular-nums text-muted-foreground">
               {pct}% · {formatBytes(Math.max(0, quota - used))} free
             </p>
           ) : null}
         </div>
-        <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
-          <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
-        </div>
+        {!isSqlite && quota > 0 ? (
+          <div className="h-2 overflow-hidden rounded-full bg-muted" aria-hidden="true">
+            <div className="h-full rounded-full bg-primary" style={{ width: `${pct}%` }} />
+          </div>
+        ) : null}
         <p className="mt-2 text-xs text-muted-foreground">
           {isSqlite
             ? `SQLite (${dbInfo?.walMode ?? "WAL"} mode) · ${runtimePlatformTag()} · ${dbInfo?.journalCount ?? persistStatus.journalCount} journals · ${dbInfo?.ftsCount ?? persistStatus.ftsCount} FTS5 search rows`

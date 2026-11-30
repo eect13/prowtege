@@ -20,6 +20,7 @@ export function CardMoreButton({
     <Tip label={label}>
       <button
         type="button"
+        data-card-more-btn
         aria-label={label}
         className={cn(
           "card-more-btn inline-flex size-8 min-h-8 min-w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

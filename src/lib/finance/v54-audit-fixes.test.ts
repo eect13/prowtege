@@ -139,8 +139,8 @@ describe("v5.4.0 audit fixes: Reconcile after Close/Pack, closed-override sync, 
   });
 
   it("2026 regional tax updates (PH BIR Annex E + ₱90k 13th-month cap, UK 15%/£5k NI, US 2026 IRS, AU 12% Super)", () => {
-    // PH BIR RR 11-2018 exact monthly fixed base
-    expect(birMonthlyCents(6_666_701)).toBe(854_167);
+    // Exact RA 10963 annualized TRAIN fixed base at ₱800,000/yr (₱66,666.67/mo -> ₱102,500/yr = ₱8,541.67/mo)
+    expect(birMonthlyCents(6_666_667)).toBe(854_167);
 
     // PH 13th month ₱90,000 tax-exempt split
     const seed = createSeed();

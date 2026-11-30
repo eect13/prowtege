@@ -17,6 +17,7 @@ import { formatDate, todayIso } from "@/lib/finance/format";
 import { billBalance, cashByBankId, invoiceBalance, openPayables, openReceivables, pendingChecksTotal, safekeepingCash, spendableCash, totalCash } from "@/lib/finance/ledger";
 import { openProps, openTxn } from "@/lib/finance/open-record";
 import { closeChecklist, deskCloseLine, monthEndIso } from "@/lib/finance/close";
+import { cpaHealthCheck } from "@/lib/finance/cpa-check";
 import { FORECAST_DAY_OPTIONS, parseForecastDays } from "@/lib/finance/types";
 import { FilterPills } from "@/components/filter-pills";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
@@ -38,7 +39,10 @@ function Desk() {
   const book = useMemo(() => totalCash(data), [data]);
   const spendable = useMemo(() => spendableCash(data), [data]);
   const safekeeping = useMemo(() => safekeepingCash(data), [data]);
-  const pending = useMemo(() => pendingChecksTotal(data), [data]);
+  const pending = useMemo(
+    () => pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true }),
+    [data],
+  );
   const inBank = spendable + pending;
   const receivables = useMemo(() => openReceivables(data), [data]);
   const payables = useMemo(() => openPayables(data), [data]);
@@ -52,7 +56,10 @@ function Desk() {
   const in90 = points[points.length - 1]?.cash ?? projected;
 
   const openInvoiceCount = useMemo(
-    () => invoices.filter((i) => i.status !== "paid" && i.status !== "void" && invoiceBalance(data, i.id) > 0).length,
+    () =>
+      invoices.filter(
+        (i) => i.status !== "paid" && i.status !== "void" && i.status !== "draft" && invoiceBalance(data, i.id) > 0,
+      ).length,
     [data, invoices],
   );
 
@@ -60,15 +67,17 @@ function Desk() {
     const today = todayIso();
     return invoices
       .filter((i) => {
-        if (i.status === "paid" || i.status === "void") return false;
+        if (i.status === "paid" || i.status === "void" || i.status === "draft") return false;
         return i.dueDate < today && invoiceBalance(data, i.id) > 0;
       })
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
   }, [data, invoices]);
-  const pendingList = useMemo(
-    () => [...checks].filter((c) => c.status === "pending").sort((a, b) => a.issueDate.localeCompare(b.issueDate)),
-    [checks],
-  );
+  const pendingList = useMemo(() => {
+    const excludedBankIds = new Set(banks.filter((b) => b.archived || b.isSafekeeping).map((b) => b.id));
+    return [...checks]
+      .filter((c) => c.status === "pending" && !excludedBankIds.has(c.bankId))
+      .sort((a, b) => a.issueDate.localeCompare(b.issueDate));
+  }, [banks, checks]);
   const openBills = useMemo(
     () =>
       [...bills]
@@ -79,6 +88,7 @@ function Desk() {
 
   const through = monthEndIso();
   const close = useMemo(() => closeChecklist(data, through), [data, through]);
+  const cpa = useMemo(() => cpaHealthCheck(data, todayIso()), [data]);
   const liveBanks = banks.filter((b) => !b.archived);
   useReportViewCount("active banks", liveBanks.length);
   const [showTourBanner, setShowTourBanner] = useState(
@@ -129,6 +139,16 @@ function Desk() {
           </div>
         </div>
       ) : null}
+      {cpa.errorCount > 0 ? (
+        <div className="no-print mb-4 flex flex-col gap-2 rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
+          <p className="min-w-0 font-medium text-destructive">
+            CPA check flagged {cpa.errorCount} {cpa.errorCount === 1 ? "accounting issue" : "accounting issues"} needing review.
+          </p>
+          <Button asChild size="sm" variant="outline" className="shrink-0">
+            <Link to="/reports">Review CPA check</Link>
+          </Button>
+        </div>
+      ) : null}
       {!close.ok ? (
         <div className="close-banner mb-4 flex flex-col gap-3 rounded-2xl bg-card px-4 py-3 text-sm elevation sm:flex-row sm:items-center">
           <p className="min-w-0 flex-1 leading-snug">
@@ -167,23 +187,30 @@ function Desk() {
       ) : null}
       <section className="desk-stats">
         <Stat
-          label="Spendable in bank"
+          label="Spendable cash"
           hint={
-            pendingList.length === 0
-              ? safekeeping !== 0
-                ? "Liquid accounts (excl. safekeeping)"
-                : "Matches spendable book cash"
-              : `${pendingList.length} pending ${pendingList.length === 1 ? "check" : "checks"}`
+            spendable < 0
+              ? "Overdrawn across liquid accounts"
+              : safekeeping !== 0
+                ? "Liquid book cash (excl. safekeeping)"
+                : "Available to spend today"
           }
         >
           <Money
-            amount={inBank}
+            amount={spendable}
             currency={settings.currency}
+            signed
             className="stat-value"
             copyable
-            copyLabel="spendable bank cash"
+            copyLabel="spendable cash"
             extraMenuItems={[{ label: "Open Register", icon: <ExternalLink className="size-3.5" />, onSelect: () => void navigate({ to: "/register" }) }]}
           />
+          {pendingList.length > 0 ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Est. bank (incl. {pendingList.length} pending {pendingList.length === 1 ? "check" : "checks"}):{" "}
+              <Money amount={inBank} currency={settings.currency} signed className="inline font-medium text-foreground" />
+            </p>
+          ) : null}
         </Stat>
         <Stat
           label="Total book cash"
@@ -284,7 +311,7 @@ function Desk() {
                 openMenu(e, [
                   { label: "Open bank details", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bank", bank.id) },
                   { label: "Open Banks page", onSelect: () => void navigate({ to: "/banks" }) },
-                  { label: "Reconcile", onSelect: () => void navigate({ to: "/reconcile" }) },
+                  { label: "Reconcile", onSelect: () => void navigate({ to: "/reconcile", search: { bank: bank.id } }) },
                   "separator",
                   ...copyMoneyEntries(byBank[bank.id] ?? 0, settings.currency, `${bank.nickname} balance`),
                   { label: "Copy account #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bank.accountNumber, "account number") },

@@ -24,6 +24,7 @@ export function PhoneLayoutToggle({
       <Tip label="Grid cards">
         <button
           type="button"
+          data-phone-layout-btn
           className={cn(
             "inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground",
             value === "grid" && "bg-primary text-primary-foreground",
@@ -38,6 +39,7 @@ export function PhoneLayoutToggle({
       <Tip label="List rows">
         <button
           type="button"
+          data-phone-layout-btn
           className={cn(
             "inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground",
             value === "list" && "bg-primary text-primary-foreground",

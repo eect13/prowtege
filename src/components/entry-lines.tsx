@@ -1,4 +1,4 @@
-import { GripVertical, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, GripVertical, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { reorderList } from "@/lib/finance/sort";
@@ -51,30 +51,61 @@ export function EntryLines({
           )}
           <Input
             placeholder="Description"
+            aria-label={`Line ${index + 1} description`}
             value={line.description}
             onChange={(e) => patch(index, { description: e.target.value })}
           />
           <Input
             placeholder="Qty"
+            aria-label={`Line ${index + 1} quantity`}
             value={line.quantity}
             onChange={(e) => patch(index, { quantity: e.target.value })}
           />
           <Input
             placeholder="Unit price"
+            aria-label={`Line ${index + 1} unit price`}
             value={line.unitPrice}
             onChange={(e) => patch(index, { unitPrice: e.target.value })}
           />
-          <Button
-            type="button"
-            size="icon"
-            variant="ghost"
-            className="size-11"
-            aria-label="Remove line"
-            disabled={lines.length <= 1}
-            onClick={() => onChange(lines.filter((_, i) => i !== index))}
-          >
-            <Trash2 className="size-4" />
-          </Button>
+          <div className="flex items-center gap-1">
+            {lines.length > 1 ? (
+              <>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-9 sm:size-8"
+                  aria-label={`Move line ${index + 1} up`}
+                  disabled={index === 0}
+                  onClick={() => onChange(reorderList(lines, index, index - 1))}
+                >
+                  <ArrowUp className="size-3.5" />
+                </Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="size-9 sm:size-8"
+                  aria-label={`Move line ${index + 1} down`}
+                  disabled={index === lines.length - 1}
+                  onClick={() => onChange(reorderList(lines, index, index + 1))}
+                >
+                  <ArrowDown className="size-3.5" />
+                </Button>
+              </>
+            ) : null}
+            <Button
+              type="button"
+              size="icon"
+              variant="ghost"
+              className="size-11"
+              aria-label={`Remove line ${index + 1}`}
+              disabled={lines.length <= 1}
+              onClick={() => onChange(lines.filter((_, i) => i !== index))}
+            >
+              <Trash2 className="size-4" />
+            </Button>
+          </div>
         </div>
       ))}
       <Button

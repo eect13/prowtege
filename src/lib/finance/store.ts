@@ -62,8 +62,10 @@ import {
   closeBooks,
   reopenBooks,
   finishRecon,
+  finishReconWithAdjustments,
   undoLastRecon,
   postReconAdjustment,
+  postReconDiscrepancy,
   mergeCustomers,
   mergeVendors,
   upsertRecurring,
@@ -74,12 +76,17 @@ import {
 import { mergeBooks, parseBackupFile } from "./export";
 import { restoreClosedYear, type YearArchive } from "./year-archive";
 import { newId } from "./ids";
-import { listLocalBackups, readLocalBackup, writeLocalBackups } from "./local-backup";
+import { listLocalBackups, readLocalBackup, writeLocalBackup, writeLocalBackups } from "./local-backup";
 import { normalizeBooks } from "./normalize";
 import { parseDateFormat, setDateFormatPref, setMoneyFormatPrefs } from "./format";
 import { usePersistStatus } from "./persist-status";
 import { createSeed, emptyBooks, SAMPLE_COMPANY_ID } from "./seed";
-import { booksStorage, createDebouncedPersistStorage } from "./storage";
+import {
+  booksStorage,
+  createDebouncedPersistStorage,
+  hasPendingPersistence,
+  isPersistenceBlocked,
+} from "./storage";
 import { watchPersistentStorage } from "./storage-usage";
 import { runtimeDevicePhrase } from "@/lib/runtime";
 import type {
@@ -283,11 +290,13 @@ export interface FinanceState {
   payEmployees: (input: Parameters<typeof payEmployees>[1]) => { posted: number; skippedHourly: number; skippedAlreadyPaid: number };
   purgeClosedThrough: (throughDate: string) => { removed: number; beforeBytes: number; afterBytes: number };
   restoreYearArchive: (archive: YearArchive) => void;
-  closeBooks: (throughDate: string, packetPrinted?: boolean) => void;
+  closeBooks: (throughDate: string, packetPrinted?: boolean, opts?: { closeFiscalYear?: boolean }) => void;
   reopenBooks: (reason?: string) => void;
   finishRecon: (input: Parameters<typeof finishRecon>[1]) => void;
+  finishReconWithAdjustments: (input: Parameters<typeof finishReconWithAdjustments>[1]) => void;
   undoLastRecon: (bankId: string) => void;
   postReconAdjustment: (input: Parameters<typeof postReconAdjustment>[1]) => string;
+  postReconDiscrepancy: (input: Parameters<typeof postReconDiscrepancy>[1]) => { amount: number; journalId: string };
   mergeCustomers: (keepId: string, dropId: string) => void;
   mergeVendors: (keepId: string, dropId: string) => void;
   upsertRecurring: (item: Omit<RecurringItem, "id"> & { id?: string }) => void;
@@ -335,6 +344,7 @@ export const useFinanceStore = create<FinanceState>()(
         redoStack: [],
         hydrate: () => set({ hydrated: true }),
         ensureBooks: () => {
+          if (isPersistenceBlocked()) return;
           const s = get();
           if (Object.keys(s.companies).length === 0) {
             set({ ...packSeed(), openRecord: null });
@@ -348,6 +358,8 @@ export const useFinanceStore = create<FinanceState>()(
         patch: (fn, label) => apply(fn, label ?? "edit"),
         resetDemo: () => {
           const s = get();
+          const prevSample = s.companies[SAMPLE_COMPANY_ID];
+          if (prevSample) void writeLocalBackup(SAMPLE_COMPANY_ID, prevSample, true);
           const companies = { ...s.companies };
           const order = s.companyOrder.filter((id) => {
             if (id === SAMPLE_COMPANY_ID) return true;
@@ -374,7 +386,9 @@ export const useFinanceStore = create<FinanceState>()(
         },
         startFresh: () => {
           const s = get();
-          const name = s.companies[s.activeCompanyId]?.settings.companyName ?? "Your Company";
+          const current = s.companies[s.activeCompanyId];
+          if (current) void writeLocalBackup(s.activeCompanyId, current, true);
+          const name = current?.settings.companyName ?? "Your Company";
           const books = emptyBooks();
           books.settings.companyName = name;
           set({
@@ -472,7 +486,9 @@ export const useFinanceStore = create<FinanceState>()(
         },
         removeCompany: (id) => {
           const s = get();
-          if (!s.companies[id]) return;
+          const target = s.companies[id];
+          if (!target) return;
+          void writeLocalBackup(id, target, true);
           const { [id]: _dropped, ...rest } = s.companies;
           let companies = rest;
           let order = s.companyOrder.filter((x) => x !== id);
@@ -560,7 +576,7 @@ export const useFinanceStore = create<FinanceState>()(
         reorderVendors: (ids) => apply((d) => reorderVendors(d, ids), "reorder vendors"),
         issueCheck: (input) =>
           apply((d) => issueCheck(d, input), (_b, after) => {
-            const created = after.checks.find((c) => !_b.checks.some((x) => x.id === c.id));
+            const created = after.checks.at(-1);
             const num = created?.checkNumber || input.checkNumber;
             return num ? `post check #${num}` : "post check";
           }),
@@ -586,7 +602,7 @@ export const useFinanceStore = create<FinanceState>()(
         },
         createInvoice: (input) =>
           apply((d) => createInvoice(d, input), (_b, after) => {
-            const created = after.invoices.find((i) => !_b.invoices.some((x) => x.id === i.id));
+            const created = after.invoices.at(-1);
             return created ? `post invoice ${created.number}` : "post invoice";
           }),
         recordInvoicePayment: (input) =>
@@ -607,12 +623,12 @@ export const useFinanceStore = create<FinanceState>()(
           }),
         createCashSale: (input) =>
           apply((d) => createCashSale(d, input), (_b, after) => {
-            const created = after.receipts.find((r) => !_b.receipts.some((x) => x.id === r.id));
+            const created = after.receipts.at(-1);
             return created ? `post cash sale ${created.number}` : "post cash sale";
           }),
         safekeepCheck: (input) =>
           apply((d) => safekeepCheck(d, input), (_b, after) => {
-            const created = after.receipts.find((r) => !_b.receipts.some((x) => x.id === r.id));
+            const created = after.receipts.at(-1);
             return created ? `safekeep check ${created.number}` : "safekeep check";
           }),
         depositSafekeptCheck: (id, input) =>
@@ -633,7 +649,7 @@ export const useFinanceStore = create<FinanceState>()(
         reorderReceipts: (ids) => apply((d) => reorderReceipts(d, ids), "reorder receipts"),
         createBill: (input) =>
           apply((d) => createBill(d, input), (_b, after) => {
-            const created = after.bills.find((b) => !_b.bills.some((x) => x.id === b.id));
+            const created = after.bills.at(-1);
             return created ? `post bill ${created.number}` : "post bill";
           }),
         payBill: (input) =>
@@ -747,11 +763,13 @@ export const useFinanceStore = create<FinanceState>()(
             };
           });
         },
-        closeBooks: (throughDate, packetPrinted) =>
-          apply((d) => closeBooks(d, throughDate, packetPrinted), `close books through ${throughDate}`),
+        closeBooks: (throughDate, packetPrinted, opts) =>
+          apply((d) => closeBooks(d, throughDate, packetPrinted, opts), `close books through ${throughDate}`),
         reopenBooks: (reason) => apply((d) => reopenBooks(d, reason), "reopen books"),
         finishRecon: (input) =>
           apply((d) => finishRecon(d, input), `finish recon ${input.statementDate}`),
+        finishReconWithAdjustments: (input) =>
+          apply((d) => finishReconWithAdjustments(d, input), `finish recon ${input.statementDate}`),
         undoLastRecon: (bankId) =>
           apply((d) => undoLastRecon(d, bankId), (before) => {
             const b = before.banks.find((x) => x.id === bankId);
@@ -765,6 +783,17 @@ export const useFinanceStore = create<FinanceState>()(
             return result.data;
           }, "post recon adjustment");
           return journalId;
+        },
+        postReconDiscrepancy: (input) => {
+          let amount = 0;
+          let journalId = "";
+          apply((d) => {
+            const result = postReconDiscrepancy(d, input);
+            amount = result.amount;
+            journalId = result.journalId;
+            return result.data;
+          }, "post recon discrepancy");
+          return { amount, journalId };
         },
         mergeCustomers: (keepId, dropId) =>
           apply((d) => mergeCustomers(d, keepId, dropId), (before) => {
@@ -919,21 +948,45 @@ let boot: Promise<void> | null = null;
 /** Rehydrate IndexedDB once, then seed Pacific Harbor if this browser has no file yet. */
 export function bootBooks(): Promise<void> {
   if (!boot) {
+    let rehydrateFailed = false;
     boot = Promise.resolve(useFinanceStore.persist.rehydrate())
-      .catch(() => undefined)
+      .catch((err) => {
+        rehydrateFailed = true;
+        const msg = err instanceof Error ? err.message : "Could not read local books";
+        usePersistStatus.getState().setError(msg);
+      })
       .finally(() => {
-        useFinanceStore.getState().ensureBooks();
+        if (!isPersistenceBlocked() && !rehydrateFailed) {
+          useFinanceStore.getState().ensureBooks();
+        }
         useFinanceStore.getState().hydrate();
         const s = useFinanceStore.getState();
         syncMoneyFormatFromData(s.companies[s.activeCompanyId] ?? EMPTY_BOOKS);
+        const pendingNow = hasPendingPersistence();
+        const blocked = isPersistenceBlocked() || rehydrateFailed;
         usePersistStatus.setState((ps) => ({
-          phase: ps.errorMessage ? "error" : "saved",
+          phase:
+            blocked || ps.errorMessage
+              ? "error"
+              : pendingNow
+                ? ps.savePending && ps.saveLabel.toLowerCase().includes("saving")
+                  ? "saving"
+                  : "pending"
+                : ps.lastSavedAt
+                  ? "saved"
+                  : "idle",
           busyLabel: "",
           busySince: null,
           progress: null,
-          lastSavedAt: ps.lastSavedAt ?? Date.now(),
+          saveLabel: pendingNow ? ps.saveLabel || "Saving initial books…" : "",
+          savePending: pendingNow,
         }));
-        if (Object.keys(s.companies).length > 0) void writeLocalBackups(s.companies);
+        if (blocked) {
+          toast.error("Could not read local database — auto-save is paused to protect your books.");
+        }
+        if (!blocked && Object.keys(s.companies).length > 0) {
+          void writeLocalBackups(s.companies);
+        }
         watchPersistentStorage();
       });
   }

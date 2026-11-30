@@ -43,15 +43,19 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { billRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { addDaysIso, formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import { addDaysIso, formatDate, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
-import { billBalance } from "@/lib/finance/ledger";
+import { billBalance, invoiceTax } from "@/lib/finance/ledger";
+import { detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/register";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
+import { isEmployeeShadowVendor } from "@/lib/finance/types";
 import { EMPTY_VENDOR, type Bill } from "@/lib/finance/types";
 
 export const Route = createFileRoute("/bills")({ component: BillsPage });
@@ -98,7 +102,7 @@ function BillsPage() {
   const reorderBills = useFinanceStore((s) => s.reorderBills);
   const dragEnabled = data.settings.dragDropEnabled;
   const today = todayIso();
-  const expenseAccounts = data.accounts.filter((a) => a.type === "expense");
+  const expenseAccounts = data.accounts.filter((a) => !a.bankId && a.code !== "2000" && a.type === "expense");
 
   const [createOpen, setCreateOpen] = useState(false);
   const [payId, setPayId] = useState<string | null>(null);
@@ -110,6 +114,7 @@ function BillsPage() {
   const idx = getFinanceIndex(data);
   const period = useListPeriod("month");
   const [payForm, setPayForm] = useState({ amount: "", date: today, bankId: "" });
+  const [pendingPayDup, setPendingPayDup] = useState<DuplicateMatch | null>(null);
   const [form, setForm] = useState({
     vendorId: "",
     date: today,
@@ -119,6 +124,7 @@ function BillsPage() {
     memo: "",
     reference: "",
     taxRate: String(data.settings.taxEnabled ? data.settings.defaultTaxRate : 0),
+    taxMode: "exclusive" as "exclusive" | "inclusive",
   });
 
   const getters = useMemo(
@@ -189,6 +195,22 @@ function BillsPage() {
     });
   }
 
+  function openCreateBill() {
+    const t = todayIso();
+    setForm({
+      vendorId: "",
+      date: t,
+      dueDate: addDaysIso(t, 15),
+      amount: "",
+      accountId: expenseAccounts[0]?.id ?? "",
+      memo: "",
+      reference: "",
+      taxRate: String(data.settings.taxEnabled ? data.settings.defaultTaxRate : 0),
+      taxMode: "exclusive",
+    });
+    setCreateOpen(true);
+  }
+
   return (
     <AppShell
       title="Bills"
@@ -196,19 +218,19 @@ function BillsPage() {
       wide
       actions={
         <>
-          <CsvButton filename="bills.csv" rows={billRows(data)} visible={vis.on} />
+          <CsvButton filename="bills.csv" rows={billRows({ ...data, bills: sort.sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
           </Button>
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button onClick={openCreateBill}>
             <Plus />
             New bill
           </Button>
         </>
       }
     >
-      {data.vendors.length === 0 ? (
+      {data.vendors.every((v) => isEmployeeShadowVendor(v)) ? (
         <p className="mb-4 text-sm text-muted-foreground">Type a new vendor on the bill and press Enter to add them.</p>
       ) : null}
 
@@ -225,7 +247,7 @@ function BillsPage() {
           onPreset={period.applyPreset}
           onDateFrom={period.setDateFrom}
           onDateTo={period.setDateTo}
-          defaultPreset="all"
+          defaultPreset="month"
           selects={[
             {
               label: "Status",
@@ -250,14 +272,15 @@ function BillsPage() {
         <ListViewMenu
           layout={view}
           onLayout={setView}
-          hiddenCount={vis.hiddenCount}
-          extra={viewColumnExtra(BILL_CHIPS, vis)}
-          onFitAll={fitAll}
+          hiddenCount={view === "list" ? vis.hiddenCount : undefined}
+          extra={view === "list" ? viewColumnExtra(BILL_CHIPS, vis) : undefined}
+          onFitAll={view === "list" ? fitAll : undefined}
+          onResetWidths={view === "list" ? cols.resetWidths : undefined}
         />
       </ListToolbar>
 
       {outsideOpenCount > 0 ? (
-        <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200">
+        <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
           <span>
             {outsideOpenCount} open unpaid {outsideOpenCount === 1 ? "bill sits" : "bills sit"} outside this date period.
           </span>
@@ -330,13 +353,16 @@ function BillsPage() {
             };
           })}
         />
-      ) : (
-      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="doc-list outline-none" {...vis.hideAttrs}>
+      ) : (() => {
+        const visibleBillKeys = (Object.keys(BILL_COLS) as Array<keyof typeof BILL_COLS>).filter((id) => vis.on[id] !== false);
+        const billColSpan = Math.max(1, visibleBillKeys.length + (dragEnabled ? 1 : 0));
+        return (
+      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="doc-list outline-none">
         <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
           <colgroup>
             {dragEnabled ? <col style={{ width: 44 }} /> : null}
-            {(Object.keys(BILL_COLS) as Array<keyof typeof BILL_COLS>).map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], vis.on[id] !== false)} data-col={id} />
+            {visibleBillKeys.map((id) => (
+              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
             ))}
           </colgroup>
           <thead>
@@ -344,26 +370,42 @@ function BillsPage() {
               {dragEnabled ? (
                 <SortHeader label="Order" column="order" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} />
               ) : null}
-              <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} />
-              <SortHeader label="Vendor" column="vendor" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.vendor} onWidth={(n) => cols.setWidth("vendor", n)} onFit={() => fit("vendor", "Vendor")} align={colAligns.aligns.vendor ?? "center"} onAlign={(a) => colAligns.setAlign("vendor", a)} fill />
-              <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} />
-              <SortHeader label="Due" column="due" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.due} onWidth={(n) => cols.setWidth("due", n)} onFit={() => fit("due", "Due")} align={colAligns.aligns.due ?? "center"} onAlign={(a) => colAligns.setAlign("due", a)} />
-              <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
-              <SortHeader label="Balance" column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", "Balance")} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} />
-              <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-              <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              {vis.on.number !== false ? (
+                <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} fill={vis.on.vendor === false} />
+              ) : null}
+              {vis.on.vendor !== false ? (
+                <SortHeader label="Vendor" column="vendor" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.vendor} onWidth={(n) => cols.setWidth("vendor", n)} onFit={() => fit("vendor", "Vendor")} align={colAligns.aligns.vendor ?? "center"} onAlign={(a) => colAligns.setAlign("vendor", a)} fill />
+              ) : null}
+              {vis.on.date !== false ? (
+                <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} />
+              ) : null}
+              {vis.on.due !== false ? (
+                <SortHeader label="Due" column="due" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.due} onWidth={(n) => cols.setWidth("due", n)} onFit={() => fit("due", "Due")} align={colAligns.aligns.due ?? "center"} onAlign={(a) => colAligns.setAlign("due", a)} />
+              ) : null}
+              {vis.on.amount !== false ? (
+                <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
+              ) : null}
+              {vis.on.balance !== false ? (
+                <SortHeader label="Balance" column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", "Balance")} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} />
+              ) : null}
+              {vis.on.status !== false ? (
+                <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
+              ) : null}
+              {vis.on.actions !== false ? (
+                <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {sort.sorted.length === 0 ? (
               <tr>
-                <td colSpan={dragEnabled ? 9 : 8} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={billColSpan} className="px-4 py-8 text-center text-muted-foreground">
                   {data.bills.length === 0 ? "No bills yet." : "No bills match this search or filter."}
                 </td>
               </tr>
             ) : (
               <>
-              <VirtPad height={listVirt.padTop} colSpan={dragEnabled ? 9 : 8} />
+              <VirtPad height={listVirt.padTop} colSpan={billColSpan} />
               {listVirt.items.map((v) => {
                 const bill = sort.sorted[v.index];
                 if (!bill) return null;
@@ -458,32 +500,49 @@ function BillsPage() {
                             <DragHandle enabled={dragOn} />
                           </td>
                         ) : null}
-                        <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{bill.number}</td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.vendor ?? "center"))} data-col="vendor" data-align={colAligns.aligns.vendor ?? "center"}>{vendor?.name ?? "—"}</td>
-                        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatDate(bill.date)}</td>
-                        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.due ?? "center"))} data-col="due" data-align={colAligns.aligns.due ?? "center"}>{formatDate(bill.dueDate)}</td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                          <Money amount={bill.amount} currency={data.settings.currency} />
-                        </td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
-                          <Money amount={due} currency={data.settings.currency} />
-                        </td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
-                          <BillBadge status={bill.status} overdue={overdue} />
-                        </td>
-                        <td className="col-actions" data-col="actions" onDoubleClick={stopOpen}>
-                          {rowActions}
-                        </td>
+                        {vis.on.number !== false ? (
+                          <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{bill.number}</td>
+                        ) : null}
+                        {vis.on.vendor !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.vendor ?? "center"))} data-col="vendor" data-align={colAligns.aligns.vendor ?? "center"}>{vendor?.name ?? "—"}</td>
+                        ) : null}
+                        {vis.on.date !== false ? (
+                          <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatDate(bill.date)}</td>
+                        ) : null}
+                        {vis.on.due !== false ? (
+                          <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.due ?? "center"))} data-col="due" data-align={colAligns.aligns.due ?? "center"}>{formatDate(bill.dueDate)}</td>
+                        ) : null}
+                        {vis.on.amount !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                            <Money amount={bill.amount} currency={data.settings.currency} />
+                          </td>
+                        ) : null}
+                        {vis.on.balance !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
+                            <Money amount={due} currency={data.settings.currency} />
+                          </td>
+                        ) : null}
+                        {vis.on.status !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
+                            <BillBadge status={bill.status} overdue={overdue} />
+                          </td>
+                        ) : null}
+                        {vis.on.actions !== false ? (
+                          <td className="col-actions" data-col="actions" onDoubleClick={stopOpen}>
+                            {rowActions}
+                          </td>
+                        ) : null}
                       </tr>
                 );
               })}
-              <VirtPad height={listVirt.padBottom} colSpan={dragEnabled ? 9 : 8} />
+              <VirtPad height={listVirt.padBottom} colSpan={billColSpan} />
               </>
             )}
           </tbody>
         </table>
       </ListCard>
-      )}
+        );
+      })()}
       <ListPrint
         title="Bills"
         visible={vis.on}
@@ -515,7 +574,7 @@ function BillsPage() {
               ...prev,
               vendorId: "",
               amount: "",
-              taxRate: "",
+              taxRate: String(data.settings.taxEnabled ? data.settings.defaultTaxRate : 0),
               reference: "",
               memo: "",
             }));
@@ -531,7 +590,7 @@ function BillsPage() {
           <div className="grid gap-4">
             <Field label="Vendor">
               <PartyCombo
-                items={data.vendors}
+                items={data.vendors.filter((v) => !isEmployeeShadowVendor(v))}
                 valueId={form.vendorId}
                 valueName={data.vendors.find((v) => v.id === form.vendorId)?.name ?? ""}
                 label="Vendor"
@@ -552,14 +611,55 @@ function BillsPage() {
                 <DateInput value={form.dueDate} onChange={(dueDate) => setForm({ ...form, dueDate })} />
               </Field>
             </div>
-            <Field label="Amount">
-              <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
-            </Field>
-            {data.settings.taxEnabled ? (
-              <Field label="Tax %">
-                <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={data.settings.taxEnabled && form.taxMode === "inclusive" ? "Total amount (tax-inclusive)" : "Subtotal / amount"}>
+                <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" placeholder="0.00" />
               </Field>
-            ) : null}
+              {data.settings.taxEnabled ? (
+                <div className="grid grid-cols-2 gap-2">
+                  <Field label="Tax mode">
+                    <Select value={form.taxMode} onValueChange={(v) => setForm({ ...form, taxMode: v as "exclusive" | "inclusive" })}>
+                      <SelectTrigger>
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="exclusive">Tax-exclusive</SelectItem>
+                        <SelectItem value="inclusive">Tax-inclusive</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </Field>
+                  <Field label="Tax %">
+                    <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
+                  </Field>
+                </div>
+              ) : null}
+            </div>
+            {(() => {
+              const rawAmt = parseAmountToCents(form.amount) || 0;
+              if (rawAmt <= 0) return null;
+              const taxPct = data.settings.taxEnabled ? Math.max(0, Number(form.taxRate) || 0) : 0;
+              const gross =
+                taxPct > 0 && form.taxMode === "exclusive"
+                  ? rawAmt + invoiceTax(rawAmt, taxPct, data.settings.taxEnabled)
+                  : rawAmt;
+              const taxCents = taxPct > 0 ? gross - Math.round((gross * 100) / (100 + taxPct)) : 0;
+              const netCents = gross - taxCents;
+              return (
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+                  <span>
+                    Subtotal <Money amount={netCents} currency={data.settings.currency} className="font-medium text-foreground" />
+                  </span>
+                  {taxCents > 0 ? (
+                    <span>
+                      Input VAT ({taxPct}%) <Money amount={taxCents} currency={data.settings.currency} className="font-medium text-foreground" />
+                    </span>
+                  ) : null}
+                  <span>
+                    Total AP <Money amount={gross} currency={data.settings.currency} className="font-semibold text-foreground" />
+                  </span>
+                </div>
+              );
+            })()}
             <Field label="Charge to">
               <AccountCombo
                 valueId={form.accountId}
@@ -583,18 +683,37 @@ function BillsPage() {
                     toast.error("Type a vendor, then Quick Add.");
                     return;
                   }
+                  const parsed = parseStrictAmountCents(form.amount);
+                  if (!parsed.ok) {
+                    toast.error(parsed.error);
+                    return;
+                  }
+                  const taxRate = data.settings.taxEnabled ? Math.max(0, Number(form.taxRate) || 0) : 0;
+                  const grossAmount =
+                    taxRate > 0 && form.taxMode === "exclusive"
+                      ? parsed.cents + invoiceTax(parsed.cents, taxRate, data.settings.taxEnabled)
+                      : parsed.cents;
                   createBill({
                     vendorId: form.vendorId,
                     date: form.date,
                     dueDate: form.dueDate,
-                    amount: parseAmountToCents(form.amount),
+                    amount: grossAmount,
                     accountId: form.accountId,
                     memo: form.memo,
                     reference: form.reference,
-                    taxRate: data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0,
+                    taxRate,
                   });
+                  setForm((prev) => ({
+                    ...prev,
+                    vendorId: "",
+                    amount: "",
+                    taxRate: String(data.settings.taxEnabled ? data.settings.defaultTaxRate : 0),
+                    taxMode: "exclusive",
+                    reference: "",
+                    memo: "",
+                  }));
                   setCreateOpen(false);
-                  toast.success("Bill posted.");
+                  toast.success(`Bill posted — ${formatMoney(grossAmount, data.settings.currency)}.`);
                 } catch (err) {
                   toast.error(err instanceof Error ? err.message : "Could not create bill.");
                 }
@@ -637,19 +756,55 @@ function BillsPage() {
           <DialogFooter>
             <Button
               onClick={() => {
-                if (!payId) return;
-                try {
-                  payBill({
-                    billId: payId,
-                    date: payForm.date,
-                    amount: parseAmountToCents(payForm.amount),
-                    bankId: payForm.bankId,
-                  });
-                  setPayId(null);
-                  toast.success("Bill paid.");
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not pay bill.");
+                function commitPay(bypassDuplicate = false) {
+                  if (!payId || !paying) return;
+                  const parsed = parseStrictAmountCents(payForm.amount);
+                  if (!parsed.ok) {
+                    toast.error(parsed.error);
+                    return;
+                  }
+                  const dueNow = billBalance(paying);
+                  if (parsed.cents > dueNow) {
+                    toast.error(`Payment exceeds remaining bill balance of ${formatMoney(dueNow, data.settings.currency)}.`);
+                    return;
+                  }
+                  const vendorName = idx.vendorsById.get(paying.vendorId)?.name ?? "";
+                  if (!bypassDuplicate) {
+                    const dup = detectPreSaveDuplicate(data, {
+                      bankId: payForm.bankId,
+                      date: payForm.date,
+                      amount: parsed.cents,
+                      direction: "out",
+                      party: vendorName || undefined,
+                      kind: "bill-payment",
+                    });
+                    if (dup) {
+                      setPendingPayDup(dup);
+                      return;
+                    }
+                  }
+                  try {
+                    const bankName = idx.banksById.get(payForm.bankId)?.nickname ?? "bank";
+                    payBill({
+                      billId: payId,
+                      date: payForm.date,
+                      amount: parsed.cents,
+                      bankId: payForm.bankId,
+                    });
+                    const remaining = Math.max(0, dueNow - parsed.cents);
+                    const money = formatMoney(parsed.cents, data.settings.currency);
+                    const remMoney = formatMoney(remaining, data.settings.currency);
+                    setPayId(null);
+                    toast.success(
+                      remaining === 0
+                        ? `Bill ${paying.number} paid in full — ${money} from ${bankName}.`
+                        : `Partial payment on ${paying.number} — ${money} from ${bankName} (${remMoney} remaining).`,
+                    );
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not pay bill.");
+                  }
                 }
+                commitPay(false);
               }}
             >
               Record payment
@@ -657,6 +812,39 @@ function BillsPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DuplicateWarningDialog
+        match={pendingPayDup}
+        currency={data.settings.currency}
+        onCancel={() => setPendingPayDup(null)}
+        onConfirm={() => {
+          setPendingPayDup(null);
+          if (!payId || !paying) return;
+          const parsed = parseStrictAmountCents(payForm.amount);
+          if (!parsed.ok) return;
+          try {
+            const dueNow = billBalance(paying);
+            const bankName = idx.banksById.get(payForm.bankId)?.nickname ?? "bank";
+            payBill({
+              billId: payId,
+              date: payForm.date,
+              amount: parsed.cents,
+              bankId: payForm.bankId,
+            });
+            const remaining = Math.max(0, dueNow - parsed.cents);
+            const money = formatMoney(parsed.cents, data.settings.currency);
+            const remMoney = formatMoney(remaining, data.settings.currency);
+            setPayId(null);
+            toast.success(
+              remaining === 0
+                ? `Bill ${paying.number} paid in full — ${money} from ${bankName}.`
+                : `Partial payment on ${paying.number} — ${money} from ${bankName} (${remMoney} remaining).`,
+            );
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not pay bill.");
+          }
+        }}
+      />
 
       <ConfirmDelete
         open={Boolean(deleting)}

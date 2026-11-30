@@ -115,15 +115,41 @@ function fingerprintData(data: FinanceData): string {
   return hash;
 }
 
-/** One timestamped snapshot per company. Survives Remove company / Remove sample. */
-export async function writeLocalBackup(id: string, data: FinanceData): Promise<void> {
+/** Returns true when a company contains real user/sample books rather than a blank shell. */
+export function hasSubstantiveBooks(data: FinanceData | null | undefined): boolean {
+  if (!data || !data.settings) return false;
+  return (
+    (data.journals?.length ?? 0) > 0 ||
+    (data.banks?.length ?? 0) > 0 ||
+    (data.customers?.length ?? 0) > 0 ||
+    (data.vendors?.length ?? 0) > 0 ||
+    (data.employees?.length ?? 0) > 0 ||
+    (data.invoices?.length ?? 0) > 0 ||
+    (data.bills?.length ?? 0) > 0 ||
+    (data.receipts?.length ?? 0) > 0 ||
+    (data.checks?.length ?? 0) > 0 ||
+    (data.budgetItems?.length ?? 0) > 0 ||
+    (data.recurrences?.length ?? 0) > 0
+  );
+}
+
+/** One timestamped snapshot per company. Survives Remove company / Remove sample / Start blank. */
+export async function writeLocalBackup(id: string, data: FinanceData, force = false): Promise<void> {
   if (!id || !data?.settings) return;
   const run = backupQueue.then(async () => {
-    if (lastCompanyRef.get(id) === data) return;
+    if (!force && lastCompanyRef.get(id) === data) return;
     const hash = fingerprintData(data);
-    if (lastHash.get(id) === hash) {
+    if (!force && lastHash.get(id) === hash) {
       lastCompanyRef.set(id, data);
       return;
+    }
+    if (!force && !hasSubstantiveBooks(data)) {
+      try {
+        const existing = asCopy(await idbOp<unknown>("readonly", (store) => store.get(id)));
+        if (existing && hasSubstantiveBooks(existing.data)) return;
+      } catch {
+        /* ignore */
+      }
     }
     const row: LocalCopy = { id, savedAt: new Date().toISOString(), data, hash };
     await idbOp("readwrite", (store) => store.put(row));
@@ -150,6 +176,30 @@ export async function writeLocalBackups(companies: Record<string, FinanceData>):
     if (changed.length === 0) return;
     const savedAt = new Date().toISOString();
     const db = await getDb();
+    // Pre-check any blank company in changed so Start blank never overwrites a real prior copy.
+    const skipBlankIds = new Set<string>();
+    const blankCandidates = changed.filter(([, data]) => !hasSubstantiveBooks(data)).map(([id]) => id);
+    if (blankCandidates.length > 0) {
+      await new Promise<void>((resolve) => {
+        try {
+          const rtx = db.transaction(STORE, "readonly");
+          const st = rtx.objectStore(STORE);
+          for (const cid of blankCandidates) {
+            const req = st.get(cid);
+            req.onsuccess = () => {
+              const existing = asCopy(req.result);
+              if (existing && hasSubstantiveBooks(existing.data)) skipBlankIds.add(cid);
+            };
+          }
+          rtx.oncomplete = () => resolve();
+          rtx.onerror = () => resolve();
+        } catch {
+          resolve();
+        }
+      });
+    }
+    const toWrite = changed.filter(([id]) => !skipBlankIds.has(id));
+    if (toWrite.length === 0) return;
     await new Promise<void>((resolve, reject) => {
       let tx: IDBTransaction;
       try {
@@ -160,11 +210,11 @@ export async function writeLocalBackups(companies: Record<string, FinanceData>):
         return;
       }
       const store = tx.objectStore(STORE);
-      for (const [id, data, hash] of changed) {
+      for (const [id, data, hash] of toWrite) {
         store.put({ id, savedAt, data, hash } satisfies LocalCopy);
       }
       tx.oncomplete = () => {
-        for (const [id, data, hash] of changed) {
+        for (const [id, data, hash] of toWrite) {
           lastHash.set(id, hash);
           lastCompanyRef.set(id, data);
         }

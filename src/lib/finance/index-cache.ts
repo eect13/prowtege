@@ -27,6 +27,7 @@ export class FinanceIndex {
 
   private _accountTotals: Map<string, AccountTotals> | null = null;
   private _invoiceTotals: Map<string, number> | null = null;
+  private _reversalDates: Map<string, string> | null = null;
   private _openARByCustomer: Map<string, number> | null = null;
   private _openARTotal: number | null = null;
   private _openAPByVendor: Map<string, number> | null = null;
@@ -66,13 +67,26 @@ export class FinanceIndex {
     return map;
   }
 
+  reversalDatesBySource(): Map<string, string> {
+    if (this._reversalDates) return this._reversalDates;
+    const map = new Map<string, string>();
+    for (const entry of this.data.journals ?? []) {
+      if (entry.sourceType === "reversal" && entry.sourceId && entry.date) {
+        const prev = map.get(entry.sourceId);
+        if (!prev || entry.date < prev) map.set(entry.sourceId, entry.date);
+      }
+    }
+    this._reversalDates = map;
+    return map;
+  }
+
   openReceivablesByCustomer(): Map<string, number> {
     if (this._openARByCustomer) return this._openARByCustomer;
     const totals = this.invoiceTotalsById();
     const byCustomer = new Map<string, number>();
     let grand = 0;
     for (const inv of this.data.invoices ?? []) {
-      if (inv.status === "void") continue;
+      if (inv.status === "void" || inv.status === "draft") continue;
       let paid = 0;
       for (const p of inv.payments ?? []) paid += p.amount;
       const open = Math.max(0, (totals.get(inv.id) ?? 0) - paid);
@@ -125,9 +139,10 @@ export function getFinanceIndex(data: FinanceData): FinanceIndex {
   return hit;
 }
 
-function scanAccountTotals(journals: JournalEntry[], asOf?: string, from?: string): Map<string, AccountTotals> {
+function scanAccountTotals(journals: JournalEntry[], asOf?: string, from?: string, excludeClosing = false): Map<string, AccountTotals> {
   const map = new Map<string, AccountTotals>();
   for (const entry of journals) {
+    if (excludeClosing && entry.sourceType === "close") continue;
     if (asOf && entry.date > asOf) continue;
     if (from && entry.date < from) continue;
     for (const line of entry.lines) {
@@ -149,9 +164,11 @@ export function computeAccountTotals(
   data: FinanceData,
   asOf?: string,
   from?: string,
+  opts?: { excludeClosing?: boolean },
 ): Map<string, AccountTotals> {
-  if (!asOf && !from) return getFinanceIndex(data).accountTotals();
-  return scanAccountTotals(data.journals ?? [], asOf, from);
+  const excludeClosing = Boolean(opts?.excludeClosing);
+  if (!asOf && !from && !excludeClosing) return getFinanceIndex(data).accountTotals();
+  return scanAccountTotals(data.journals ?? [], asOf, from, excludeClosing);
 }
 
 export function balanceForAccount(account: Account | undefined, totals: Map<string, AccountTotals>): number {

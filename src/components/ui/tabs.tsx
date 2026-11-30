@@ -25,27 +25,38 @@ export function ScrollableTabStrip({
     const el = scrollerRef.current;
     if (!el) return;
     const maxScroll = el.scrollWidth - el.clientWidth;
-    setCanLeft(el.scrollLeft > 2);
-    setCanRight(maxScroll - el.scrollLeft > 2);
+    const nextLeft = el.scrollLeft > 2;
+    const nextRight = maxScroll - el.scrollLeft > 2;
+    setCanLeft((prev) => (prev === nextLeft ? prev : nextLeft));
+    setCanRight((prev) => (prev === nextRight ? prev : nextRight));
   }, []);
 
   React.useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
+    let raf = 0;
+    const scheduleMeasure = () => {
+      if (raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        measure();
+      });
+    };
     measure();
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(scheduleMeasure);
     ro.observe(el);
     if (el.firstElementChild) ro.observe(el.firstElementChild);
-    el.addEventListener("scroll", measure, { passive: true });
-    window.addEventListener("resize", measure, { passive: true });
+    el.addEventListener("scroll", scheduleMeasure, { passive: true });
+    window.addEventListener("resize", scheduleMeasure, { passive: true });
     return () => {
+      if (raf) cancelAnimationFrame(raf);
       ro.disconnect();
-      el.removeEventListener("scroll", measure);
-      window.removeEventListener("resize", measure);
+      el.removeEventListener("scroll", scheduleMeasure);
+      window.removeEventListener("resize", scheduleMeasure);
     };
   }, [measure]);
 
-  // Keep the selected tab visible horizontally when the active tab changes.
+  // Keep the selected tab visible horizontally when children/selection updates.
   React.useEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
@@ -59,9 +70,9 @@ export function ScrollableTabStrip({
       } else if (tabRect.right > elRect.right) {
         el.scrollLeft += tabRect.right - elRect.right + 12;
       }
+      measure();
     }
-    measure();
-  });
+  }, [children, measure]);
 
   function nudge(dir: -1 | 1) {
     const el = scrollerRef.current;
@@ -91,8 +102,6 @@ export function ScrollableTabStrip({
         ref={scrollerRef}
         className={cn(
           "flex min-w-0 max-w-full flex-1 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
-          canLeft && "pl-7",
-          canRight && "pr-7",
           listClassName,
         )}
         onWheel={(e) => {
@@ -125,13 +134,13 @@ const TabsList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ScrollableTabStrip
     className={cn(
-      "w-full rounded-[var(--radius-sm)] bg-secondary/75 p-1 sm:w-fit",
+      "w-full rounded-full bg-secondary/75 p-1 sm:w-fit",
       className,
     )}
   >
     <TabsPrimitive.List
       ref={ref}
-      className="inline-flex w-max min-w-full items-center justify-start gap-1 text-muted-foreground sm:min-w-0"
+      className="inline-flex w-max min-w-full items-center justify-start gap-1 rounded-full text-muted-foreground sm:min-w-0"
       {...props}
     />
   </ScrollableTabStrip>
@@ -145,7 +154,7 @@ const TabsTrigger = React.forwardRef<
   <TabsPrimitive.Trigger
     ref={ref}
     className={cn(
-      "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-[calc(var(--radius-sm)-2px)] px-3 py-1.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-xs sm:min-h-8",
+      "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-xs sm:min-h-8",
       className,
     )}
     {...props}

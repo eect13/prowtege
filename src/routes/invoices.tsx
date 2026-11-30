@@ -46,7 +46,7 @@ import { invoiceRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { addDaysIso, formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
-import { invoiceBalance, invoiceTotal } from "@/lib/finance/ledger";
+import { invoiceBalance, invoiceSubtotal, invoiceTax, invoiceTotal } from "@/lib/finance/ledger";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
@@ -101,7 +101,7 @@ function InvoicesPage() {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [view, setView] = useListView("invoices");
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "paid" | "void">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "draft" | "paid" | "void">("all");
   const idx = getFinanceIndex(data);
   const period = useListPeriod("month");
   const [form, setForm] = useState({
@@ -129,7 +129,8 @@ function InvoicesPage() {
   const filtered = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
     return data.invoices.filter((inv) => {
-      if (statusFilter === "open" && (inv.status === "paid" || inv.status === "void")) return false;
+      if (statusFilter === "open" && (inv.status === "paid" || inv.status === "void" || inv.status === "draft")) return false;
+      if (statusFilter === "draft" && inv.status !== "draft") return false;
       if (statusFilter === "paid" && inv.status !== "paid") return false;
       if (statusFilter === "void" && inv.status !== "void") return false;
       if (!period.inRange(inv.date)) return false;
@@ -144,6 +145,7 @@ function InvoicesPage() {
         (inv) =>
           inv.status !== "void" &&
           inv.status !== "paid" &&
+          inv.status !== "draft" &&
           !period.inRange(inv.date) &&
           invoiceBalance(data, inv.id) > 0,
       ).length,
@@ -230,7 +232,7 @@ function InvoicesPage() {
       wide
       actions={
         <>
-          <CsvButton filename="invoices.csv" rows={invoiceRows(data)} visible={vis.on} />
+          <CsvButton filename="invoices.csv" rows={invoiceRows({ ...data, invoices: sort.sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -259,7 +261,7 @@ function InvoicesPage() {
           onPreset={period.applyPreset}
           onDateFrom={period.setDateFrom}
           onDateTo={period.setDateTo}
-          defaultPreset="all"
+          defaultPreset="month"
           selects={[
             {
               label: "Status",
@@ -267,6 +269,7 @@ function InvoicesPage() {
               options: [
                 { value: "all", label: "All" },
                 { value: "open", label: "Open" },
+                { value: "draft", label: "Draft" },
                 { value: "paid", label: "Paid" },
                 { value: "void", label: "Void" },
               ],
@@ -284,14 +287,15 @@ function InvoicesPage() {
         <ListViewMenu
           layout={view}
           onLayout={setView}
-          hiddenCount={vis.hiddenCount}
-          extra={viewColumnExtra(INV_CHIPS, vis)}
-          onFitAll={fitAll}
+          hiddenCount={view === "list" ? vis.hiddenCount : undefined}
+          extra={view === "list" ? viewColumnExtra(INV_CHIPS, vis) : undefined}
+          onFitAll={view === "list" ? fitAll : undefined}
+          onResetWidths={view === "list" ? cols.resetWidths : undefined}
         />
       </ListToolbar>
 
       {outsideOpenCount > 0 ? (
-        <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-950 dark:text-amber-200">
+        <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
           <span>
             {outsideOpenCount} open unpaid {outsideOpenCount === 1 ? "invoice sits" : "invoices sit"} outside this date period.
           </span>
@@ -325,30 +329,49 @@ function InvoicesPage() {
             };
           })}
         />
-      ) : (
-      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="doc-list outline-none" {...vis.hideAttrs}>
+      ) : (() => {
+        const visibleInvKeys = (Object.keys(INV_COLS) as Array<keyof typeof INV_COLS>).filter((id) => vis.on[id] !== false);
+        const invColSpan = Math.max(1, visibleInvKeys.length);
+        return (
+      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="doc-list outline-none">
         <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
           <colgroup>
-            {(Object.keys(INV_COLS) as Array<keyof typeof INV_COLS>).map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], vis.on[id] !== false)} data-col={id} />
+            {visibleInvKeys.map((id) => (
+              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
             ))}
           </colgroup>
           <thead>
             <tr className="border-b border-border text-muted-foreground">
-              <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} />
-              <SortHeader label="Customer" column="customer" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.customer} onWidth={(n) => cols.setWidth("customer", n)} onFit={() => fit("customer", "Customer")} align={colAligns.aligns.customer ?? "center"} onAlign={(a) => colAligns.setAlign("customer", a)} fill />
-              <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} />
-              <SortHeader label="Due" column="due" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.due} onWidth={(n) => cols.setWidth("due", n)} onFit={() => fit("due", "Due")} align={colAligns.aligns.due ?? "center"} onAlign={(a) => colAligns.setAlign("due", a)} />
-              <SortHeader label="Total" column="total" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.total} onWidth={(n) => cols.setWidth("total", n)} onFit={() => fit("total", "Total")} align={colAligns.aligns.total ?? "center"} onAlign={(a) => colAligns.setAlign("total", a)} />
-              <SortHeader label="Balance" column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", "Balance")} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} />
-              <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-              <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              {vis.on.number !== false ? (
+                <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} fill={vis.on.customer === false} />
+              ) : null}
+              {vis.on.customer !== false ? (
+                <SortHeader label="Customer" column="customer" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.customer} onWidth={(n) => cols.setWidth("customer", n)} onFit={() => fit("customer", "Customer")} align={colAligns.aligns.customer ?? "center"} onAlign={(a) => colAligns.setAlign("customer", a)} fill />
+              ) : null}
+              {vis.on.date !== false ? (
+                <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} />
+              ) : null}
+              {vis.on.due !== false ? (
+                <SortHeader label="Due" column="due" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.due} onWidth={(n) => cols.setWidth("due", n)} onFit={() => fit("due", "Due")} align={colAligns.aligns.due ?? "center"} onAlign={(a) => colAligns.setAlign("due", a)} />
+              ) : null}
+              {vis.on.total !== false ? (
+                <SortHeader label="Total" column="total" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.total} onWidth={(n) => cols.setWidth("total", n)} onFit={() => fit("total", "Total")} align={colAligns.aligns.total ?? "center"} onAlign={(a) => colAligns.setAlign("total", a)} />
+              ) : null}
+              {vis.on.balance !== false ? (
+                <SortHeader label="Balance" column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", "Balance")} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} />
+              ) : null}
+              {vis.on.status !== false ? (
+                <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
+              ) : null}
+              {vis.on.actions !== false ? (
+                <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {sort.sorted.length === 0 ? (
               <tr>
-                <td colSpan={8} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={invColSpan} className="px-4 py-8 text-center text-muted-foreground">
                   {data.invoices.length === 0
                     ? "No invoices yet."
                     : "No invoices match this search or filter."}
@@ -356,7 +379,7 @@ function InvoicesPage() {
               </tr>
             ) : (
             <>
-            <VirtPad height={listVirt.padTop} colSpan={8} />
+            <VirtPad height={listVirt.padTop} colSpan={invColSpan} />
             {listVirt.items.map((v) => {
               const inv = sort.sorted[v.index];
               if (!inv) return null;
@@ -436,32 +459,49 @@ function InvoicesPage() {
                         invoiceContextMenu(e, inv);
                       }}
                     >
-                      <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{inv.number}</td>
-                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.customer ?? "center"))} data-col="customer" data-align={colAligns.aligns.customer ?? "center"}>{customer?.name ?? "—"}</td>
-                      <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatDate(inv.date)}</td>
-                      <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.due ?? "center"))} data-col="due" data-align={colAligns.aligns.due ?? "center"}>{formatDate(inv.dueDate)}</td>
-                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.total ?? "center"))} data-col="total" data-align={colAligns.aligns.total ?? "center"}>
-                        <Money amount={invoiceTotal(data, inv.id)} currency={data.settings.currency} />
-                      </td>
-                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
-                        <Money amount={due} currency={data.settings.currency} />
-                      </td>
-                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
-                        <InvoiceBadge status={inv.status} overdue={overdue} />
-                      </td>
-                      <td className="col-actions" data-col="actions" onDoubleClick={stopOpen}>
-                        {rowActions}
-                      </td>
+                      {vis.on.number !== false ? (
+                        <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{inv.number}</td>
+                      ) : null}
+                      {vis.on.customer !== false ? (
+                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.customer ?? "center"))} data-col="customer" data-align={colAligns.aligns.customer ?? "center"}>{customer?.name ?? "—"}</td>
+                      ) : null}
+                      {vis.on.date !== false ? (
+                        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatDate(inv.date)}</td>
+                      ) : null}
+                      {vis.on.due !== false ? (
+                        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.due ?? "center"))} data-col="due" data-align={colAligns.aligns.due ?? "center"}>{formatDate(inv.dueDate)}</td>
+                      ) : null}
+                      {vis.on.total !== false ? (
+                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.total ?? "center"))} data-col="total" data-align={colAligns.aligns.total ?? "center"}>
+                          <Money amount={invoiceTotal(data, inv.id)} currency={data.settings.currency} />
+                        </td>
+                      ) : null}
+                      {vis.on.balance !== false ? (
+                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
+                          <Money amount={due} currency={data.settings.currency} />
+                        </td>
+                      ) : null}
+                      {vis.on.status !== false ? (
+                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
+                          <InvoiceBadge status={inv.status} overdue={overdue} />
+                        </td>
+                      ) : null}
+                      {vis.on.actions !== false ? (
+                        <td className="col-actions" data-col="actions" onDoubleClick={stopOpen}>
+                          {rowActions}
+                        </td>
+                      ) : null}
                     </tr>
                 );
             })}
-            <VirtPad height={listVirt.padBottom} colSpan={8} />
+            <VirtPad height={listVirt.padBottom} colSpan={invColSpan} />
             </>
             )}
           </tbody>
         </table>
       </ListCard>
-      )}
+        );
+      })()}
       <ListPrint
         title="Invoices"
         visible={vis.on}
@@ -525,6 +565,28 @@ function InvoicesPage() {
               onChange={(lines) => setForm({ ...form, lines })}
               dragEnabled={dragEnabled}
             />
+            {(() => {
+              const previewLines = form.lines.map((l) => ({
+                description: l.description,
+                quantity: Number(l.quantity) || 0,
+                unitPrice: Math.max(0, parseAmountToCents(l.unitPrice)),
+              }));
+              const previewSub = invoiceSubtotal(previewLines);
+              const previewRate = data.settings.taxEnabled ? Math.max(0, Number(form.taxRate) || 0) : 0;
+              const previewTax = invoiceTax(previewSub, previewRate, data.settings.taxEnabled);
+              const previewTotal = previewSub + previewTax;
+              return (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 px-3.5 py-2 text-xs tabular-nums">
+                  <span className="text-muted-foreground">
+                    Subtotal {formatMoney(previewSub, data.settings.currency)}
+                    {previewTax > 0 ? ` + Tax (${previewRate}%) ${formatMoney(previewTax, data.settings.currency)}` : ""}
+                  </span>
+                  <span className="font-semibold text-foreground">
+                    Total {formatMoney(previewTotal, data.settings.currency)}
+                  </span>
+                </div>
+              );
+            })()}
             <Field label="Notes">
               <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>

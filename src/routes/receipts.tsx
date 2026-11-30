@@ -48,12 +48,15 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { receiptRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
+import { receiptTotal } from "@/lib/finance/ledger";
 import { methodNeedsReference, methodRefLabel } from "@/lib/finance/methods";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
-import { formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import { formatDate, formatMoney, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
+import { cashLineTypeLabel, detectPreSaveDuplicate, receiptRefDisplay, type DuplicateMatch } from "@/lib/finance/register";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { EMPTY_CUSTOMER, type Receipt, type ReceiptMethod } from "@/lib/finance/types";
@@ -107,7 +110,7 @@ function ReceiptsPage() {
   const deferredQuery = useDeferredValue(query);
   const idx = getFinanceIndex(data);
   const [view, setView] = useListView("receipts");
-  const [kindFilter, setKindFilter] = useState<"all" | "cash-sale" | "payment" | "void">("all");
+  const [kindFilter, setKindFilter] = useState<"all" | "cash-sale" | "payment" | "safekeep" | "void">("all");
   const period = useListPeriod("month");
   const [form, setForm] = useState({
     date: today,
@@ -143,11 +146,15 @@ function ReceiptsPage() {
       if (kindFilter === "void" && r.status !== "void") return false;
       if (kindFilter === "cash-sale" && (r.kind !== "cash-sale" || r.status === "void")) return false;
       if (kindFilter === "payment" && (r.kind !== "payment" || r.status === "void")) return false;
+      if (kindFilter === "safekeep") {
+        const bank = idx.banksById.get(r.bankId);
+        if (r.status === "void" || !bank?.isSafekeeping) return false;
+      }
       if (!period.inRange(r.date)) return false;
       if (!q) return true;
       return [r.number, r.receivedFrom, r.memo, r.checkNumber].join(" ").toLowerCase().includes(q);
     });
-  }, [data.receipts, deferredQuery, kindFilter, period]);
+  }, [data.receipts, deferredQuery, idx, kindFilter, period]);
   const sort = useEntrySort(filtered, dragEnabled ? "order" : "date", getters, "desc");
   useReportViewCount("receipts", sort.sorted.length);
   const dragOn = dragEnabled && sort.key === "order";
@@ -178,10 +185,20 @@ function ReceiptsPage() {
     });
   }
 
-  const posted = data.receipts.filter((r) => r.status === "posted");
-  const todaySales = posted.filter((r) => r.kind === "cash-sale" && r.method !== "check" && r.date === today).reduce((s, r) => s + r.amount, 0);
-  const todayChecks = posted.filter((r) => r.method === "check" && r.date === today).reduce((s, r) => s + r.amount, 0);
-  const todayOnAccount = posted.filter((r) => r.kind === "payment" && r.method !== "check" && r.date === today).reduce((s, r) => s + r.amount, 0);
+  const postedInPeriod = useMemo(
+    () => data.receipts.filter((r) => r.status === "posted" && period.inRange(r.date)),
+    [data.receipts, period],
+  );
+  const periodCashSales = postedInPeriod
+    .filter((r) => r.kind === "cash-sale")
+    .reduce((s, r) => s + r.amount, 0);
+  const periodOnAccount = postedInPeriod
+    .filter((r) => r.kind === "payment")
+    .reduce((s, r) => s + r.amount, 0);
+  const periodSafekeeping = postedInPeriod
+    .filter((r) => idx.banksById.get(r.bankId)?.isSafekeeping)
+    .reduce((s, r) => s + r.amount, 0);
+  const [pendingDup, setPendingDup] = useState<DuplicateMatch | null>(null);
 
   const openInvoices = data.invoices.filter((i) => i.status === "sent" || i.status === "partial");
 
@@ -252,7 +269,11 @@ function ReceiptsPage() {
       ...copyMoneyEntries(receipt.amount, data.settings.currency, "receipt amount"),
       { label: "Copy receipt #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(receipt.number, "receipt number") },
       ...(receipt.checkNumber
-        ? [{ label: "Copy check #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(receipt.checkNumber, "check number") }]
+        ? [{
+            label: `Copy ${methodRefLabel(receipt.method).toLowerCase()}`,
+            icon: <Copy className="size-3.5" />,
+            onSelect: () => void copyText(receipt.checkNumber, methodRefLabel(receipt.method).toLowerCase()),
+          }]
         : []),
       { label: "Copy received from", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(receipt.receivedFrom, "payer") },
       ...(receipt.recon !== "reconciled"
@@ -272,12 +293,12 @@ function ReceiptsPage() {
       wide
       actions={
         <>
-          <CsvButton filename="receipts.csv" rows={receiptRows(data)} visible={vis.on} />
+          <CsvButton filename="receipts.csv" rows={receiptRows({ ...data, receipts: sort.sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
           </Button>
-          <Button variant="outline" className="hidden sm:inline-flex" onClick={() => openCreate("payment")} disabled={openInvoices.length === 0}>
+          <Button variant="outline" onClick={() => openCreate("payment")} disabled={openInvoices.length === 0}>
             On account
           </Button>
           <Button onClick={() => openCreate("cash-sale")}>
@@ -289,16 +310,16 @@ function ReceiptsPage() {
     >
       <StatStrip columns={3}>
         <StatCard
-          label="Cash sales today"
-          value={<Money amount={todaySales} currency={data.settings.currency} />}
+          label="Cash sales (period)"
+          value={<Money amount={periodCashSales} currency={data.settings.currency} />}
         />
         <StatCard
-          label="Checks deposited today"
-          value={<Money amount={todayChecks} currency={data.settings.currency} />}
+          label="On account (period)"
+          value={<Money amount={periodOnAccount} currency={data.settings.currency} />}
         />
         <StatCard
-          label="On account today"
-          value={<Money amount={todayOnAccount} currency={data.settings.currency} />}
+          label="In safekeeping (period)"
+          value={<Money amount={periodSafekeeping} currency={data.settings.currency} />}
         />
       </StatStrip>
 
@@ -315,7 +336,7 @@ function ReceiptsPage() {
           onPreset={period.applyPreset}
           onDateFrom={period.setDateFrom}
           onDateTo={period.setDateTo}
-          defaultPreset="all"
+          defaultPreset="month"
           selects={[
             {
               label: "Kind",
@@ -324,6 +345,7 @@ function ReceiptsPage() {
                 { value: "all", label: "All" },
                 { value: "cash-sale", label: "Cash sale" },
                 { value: "payment", label: "On account" },
+                { value: "safekeep", label: "In safekeeping" },
                 { value: "void", label: "Void" },
               ],
               onChange: (v) => setKindFilter(v as typeof kindFilter),
@@ -340,9 +362,10 @@ function ReceiptsPage() {
         <ListViewMenu
           layout={view}
           onLayout={setView}
-          hiddenCount={vis.hiddenCount}
-          extra={viewColumnExtra(RCP_CHIPS, vis)}
-          onFitAll={fitAll}
+          hiddenCount={view === "list" ? vis.hiddenCount : undefined}
+          extra={view === "list" ? viewColumnExtra(RCP_CHIPS, vis) : undefined}
+          onFitAll={view === "list" ? fitAll : undefined}
+          onResetWidths={view === "list" ? cols.resetWidths : undefined}
         />
       </ListToolbar>
 
@@ -365,13 +388,16 @@ function ReceiptsPage() {
             };
           })}
         />
-      ) : (
-      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="doc-list outline-none" {...vis.hideAttrs}>
+      ) : (() => {
+        const visibleRcpKeys = (Object.keys(RCP_COLS) as Array<keyof typeof RCP_COLS>).filter((id) => vis.on[id] !== false);
+        const rcpColSpan = Math.max(1, visibleRcpKeys.length + (dragEnabled ? 1 : 0));
+        return (
+      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="doc-list outline-none">
         <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
           <colgroup>
             {dragEnabled ? <col style={{ width: 44 }} /> : null}
-            {(Object.keys(RCP_COLS) as Array<keyof typeof RCP_COLS>).map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], vis.on[id] !== false)} data-col={id} />
+            {visibleRcpKeys.map((id) => (
+              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
             ))}
           </colgroup>
           <thead>
@@ -379,25 +405,39 @@ function ReceiptsPage() {
               {dragEnabled ? (
                 <SortHeader label="Order" column="order" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} />
               ) : null}
-              <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} />
-              <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} />
-              <SortHeader label="Received from" column="from" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.from} onWidth={(n) => cols.setWidth("from", n)} onFit={() => fit("from", "Received from")} align={colAligns.aligns.from ?? "center"} onAlign={(a) => colAligns.setAlign("from", a)} fill />
-              <SortHeader label="Kind" column="kind" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.kind} onWidth={(n) => cols.setWidth("kind", n)} onFit={() => fit("kind", "Kind")} align={colAligns.aligns.kind ?? "center"} onAlign={(a) => colAligns.setAlign("kind", a)} />
-              <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
-              <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-              <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              {vis.on.number !== false ? (
+                <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} fill={vis.on.from === false} />
+              ) : null}
+              {vis.on.date !== false ? (
+                <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} />
+              ) : null}
+              {vis.on.from !== false ? (
+                <SortHeader label="Received from" column="from" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.from} onWidth={(n) => cols.setWidth("from", n)} onFit={() => fit("from", "Received from")} align={colAligns.aligns.from ?? "center"} onAlign={(a) => colAligns.setAlign("from", a)} fill />
+              ) : null}
+              {vis.on.kind !== false ? (
+                <SortHeader label="Kind" column="kind" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.kind} onWidth={(n) => cols.setWidth("kind", n)} onFit={() => fit("kind", "Kind")} align={colAligns.aligns.kind ?? "center"} onAlign={(a) => colAligns.setAlign("kind", a)} />
+              ) : null}
+              {vis.on.amount !== false ? (
+                <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
+              ) : null}
+              {vis.on.status !== false ? (
+                <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
+              ) : null}
+              {vis.on.actions !== false ? (
+                <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {sort.sorted.length === 0 ? (
               <tr>
-                <td colSpan={dragEnabled ? 8 : 7} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={rcpColSpan} className="px-4 py-8 text-center text-muted-foreground">
                   {data.receipts.length === 0 ? "No receipts yet." : "No receipts match this search or filter."}
                 </td>
               </tr>
             ) : (
               <>
-              <VirtPad height={listVirt.padTop} colSpan={dragEnabled ? 8 : 7} />
+              <VirtPad height={listVirt.padTop} colSpan={rcpColSpan} />
               {listVirt.items.map((v) => {
                 const receipt = sort.sorted[v.index];
                 if (!receipt) return null;
@@ -420,13 +460,14 @@ function ReceiptsPage() {
                     toast.error(err instanceof Error ? err.message : "Could not update status.");
                   }
                 };
-                const rowActions = (
-                  <RowActions
-                    items={[
-                      { label: "Delete", danger: true, onSelect: () => setDeleting(receipt) },
-                    ]}
-                  />
-                );
+                const rowActions =
+                  receipt.recon === "reconciled" ? null : (
+                    <RowActions
+                      items={[
+                        { label: "Delete", danger: true, onSelect: () => setDeleting(receipt) },
+                      ]}
+                    />
+                  );
                 return (
                   <tr
                       key={receipt.id}
@@ -448,42 +489,57 @@ function ReceiptsPage() {
                             <DragHandle enabled={dragOn} />
                           </td>
                         ) : null}
-                        <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{receipt.number}</td>
-                        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatDate(receipt.date)}</td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.from ?? "center"))} data-col="from" data-align={colAligns.aligns.from ?? "center"}>
-                          <p>{receipt.receivedFrom}</p>
-                          <p className="text-xs text-muted-foreground">
-                            {`${bank?.nickname ?? ""}${receipt.checkNumber ? ` · Chk ${receipt.checkNumber}` : ""}`}
-                          </p>
-                        </td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.kind ?? "center"))} data-col="kind" data-align={colAligns.aligns.kind ?? "center"}>
-                          <ReceiptBadge status={receipt.status} kind={receipt.kind} method={receipt.method} />
-                        </td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                          <Money amount={receipt.amount} currency={data.settings.currency} />
-                        </td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"} onClick={(e) => e.stopPropagation()} onDoubleClick={stopOpen}>
-                          <ReceiptStatusControl
-                            status={receipt.status}
-                            recon={receipt.recon ?? "pending"}
-                            kind={receipt.kind}
-                            method={receipt.method}
-                            onAction={applyStatus}
-                          />
-                        </td>
-                        <td className="col-actions" data-col="actions" onDoubleClick={stopOpen}>
-                          {rowActions}
-                        </td>
+                        {vis.on.number !== false ? (
+                          <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{receipt.number}</td>
+                        ) : null}
+                        {vis.on.date !== false ? (
+                          <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatDate(receipt.date)}</td>
+                        ) : null}
+                        {vis.on.from !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.from ?? "center"))} data-col="from" data-align={colAligns.aligns.from ?? "center"}>
+                            <p>{receipt.receivedFrom}</p>
+                            <p className="text-xs text-muted-foreground">
+                              {`${bank?.nickname ?? ""}${receipt.checkNumber ? ` · ${receiptRefDisplay(receipt.method, receipt.checkNumber, "")}` : ""}`}
+                            </p>
+                          </td>
+                        ) : null}
+                        {vis.on.kind !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.kind ?? "center"))} data-col="kind" data-align={colAligns.aligns.kind ?? "center"}>
+                            <ReceiptBadge status={receipt.status} kind={receipt.kind} method={receipt.method} />
+                          </td>
+                        ) : null}
+                        {vis.on.amount !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                            <Money amount={receipt.amount} currency={data.settings.currency} />
+                          </td>
+                        ) : null}
+                        {vis.on.status !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"} onClick={(e) => e.stopPropagation()} onDoubleClick={stopOpen}>
+                            <ReceiptStatusControl
+                              status={receipt.status}
+                              recon={receipt.recon ?? "pending"}
+                              kind={receipt.kind}
+                              method={receipt.method}
+                              onAction={applyStatus}
+                            />
+                          </td>
+                        ) : null}
+                        {vis.on.actions !== false ? (
+                          <td className="col-actions" data-col="actions" onDoubleClick={stopOpen}>
+                            {rowActions}
+                          </td>
+                        ) : null}
                       </tr>
                 );
               })}
-              <VirtPad height={listVirt.padBottom} colSpan={dragEnabled ? 8 : 7} />
+              <VirtPad height={listVirt.padBottom} colSpan={rcpColSpan} />
               </>
             )}
           </tbody>
         </table>
       </ListCard>
-      )}
+        );
+      })()}
       <ListPrint
         title="Receipts"
         visible={vis.on}
@@ -499,7 +555,10 @@ function ReceiptsPage() {
           number: r.number,
           date: formatDate(r.date),
           from: r.receivedFrom,
-          kind: r.kind === "payment" ? "On account" : "Cash sale",
+          kind:
+            r.kind === "safekeep"
+              ? "Safekeep"
+              : cashLineTypeLabel({ kind: r.kind === "payment" ? "payment" : "receipt", method: r.method }),
           amount: formatMoney(r.amount, data.settings.currency),
           status: r.status,
         }))}
@@ -519,8 +578,10 @@ function ReceiptsPage() {
         ) : (
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{form.method === "check" ? "Cash sale by check" : "Cash sale"}</DialogTitle>
-            <DialogDescription>Named customer on file. Debits the bank, credits income.</DialogDescription>
+            <DialogTitle>
+              {cashLineTypeLabel({ kind: "receipt", method: form.method })}
+            </DialogTitle>
+            <DialogDescription>Named or walk-in sale. Debits the bank, credits income.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -540,11 +601,20 @@ function ReceiptsPage() {
               <PartyCombo
                 items={data.customers}
                 valueId={form.customerId}
-                valueName={data.customers.find((c) => c.id === form.customerId)?.name ?? ""}
+                valueName={data.customers.find((c) => c.id === form.customerId)?.name ?? form.receivedFrom}
                 label="Customer"
                 placeholder="Type a customer"
                 onChoose={(id, name) => setForm({ ...form, customerId: id, receivedFrom: name, invoiceId: "" })}
-                onName={(name) => setForm({ ...form, receivedFrom: name, customerId: form.customerId })}
+                onName={(name) =>
+                  setForm((prev) => {
+                    const curCust = data.customers.find((c) => c.id === prev.customerId);
+                    const keepId =
+                      curCust && curCust.name.trim().toLowerCase() === name.trim().toLowerCase()
+                        ? prev.customerId
+                        : "";
+                    return { ...prev, receivedFrom: name, customerId: keepId };
+                  })
+                }
                 onCreate={(name) => {
                   const id = newId();
                   addCustomer({ ...EMPTY_CUSTOMER, id, name });
@@ -606,27 +676,68 @@ function ReceiptsPage() {
           <DialogFooter>
             <Button
               onClick={() => {
-                try {
-                  createCashSale({
-                    date: form.date,
-                    bankId: form.bankId,
-                    customerId: form.customerId,
-                    receivedFrom: form.receivedFrom,
-                    notes: form.notes,
-                    taxRate: data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0,
-                    method: form.method,
-                    checkNumber: form.checkNumber,
-                    lines: form.lines.map((l) => ({
-                      description: l.description,
-                      quantity: Number(l.quantity) || 0,
-                      unitPrice: parseAmountToCents(l.unitPrice),
-                    })),
-                  });
-                  toast.success(form.method === "check" ? "Check receipt posted." : "Cash sale posted.");
-                  setCreateOpen(false);
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not post receipt.");
+                function commitSale(bypassDuplicate = false) {
+                  try {
+                    const parsedLines = form.lines.map((l) => {
+                      const p = parseStrictAmountCents(l.unitPrice);
+                      return {
+                        description: l.description,
+                        quantity: Number(l.quantity) || 0,
+                        unitPrice: p.ok ? p.cents : 0,
+                        valid: p.ok,
+                        err: p.ok ? "" : p.error,
+                      };
+                    });
+                    const bad = parsedLines.find((l) => !l.valid || l.quantity <= 0);
+                    if (bad) {
+                      toast.error(bad.err || "Enter valid quantities and amounts.");
+                      return;
+                    }
+                    const taxRate = data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0;
+                    const totalCents = receiptTotal(parsedLines, taxRate, taxRate > 0);
+                    const customerName = form.customerId ? data.customers.find((c) => c.id === form.customerId)?.name : "";
+                    const receivedFrom = form.receivedFrom.trim() || customerName || "";
+                    if (!bypassDuplicate) {
+                      const dup = detectPreSaveDuplicate(data, {
+                        bankId: form.bankId,
+                        date: form.date,
+                        amount: totalCents,
+                        direction: "in",
+                        party: receivedFrom || undefined,
+                        kind: "receipt",
+                        refKind: form.checkNumber.trim() ? "receipt" : undefined,
+                        refNumber: form.checkNumber.trim() || undefined,
+                      });
+                      if (dup) {
+                        setPendingDup(dup);
+                        return;
+                      }
+                    }
+                    createCashSale({
+                      date: form.date,
+                      bankId: form.bankId,
+                      customerId: form.customerId,
+                      receivedFrom: form.receivedFrom,
+                      notes: form.notes,
+                      taxRate,
+                      method: form.method,
+                      checkNumber: form.checkNumber,
+                      lines: parsedLines.map(({ description, quantity, unitPrice }) => ({
+                        description,
+                        quantity,
+                        unitPrice,
+                      })),
+                    });
+                    const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
+                    const label = cashLineTypeLabel({ kind: "receipt", method: form.method });
+                    const refBit = form.checkNumber.trim() ? ` (#${form.checkNumber.trim()})` : "";
+                    toast.success(`${label}${refBit} — ${formatMoney(totalCents, data.settings.currency)} deposited to ${bankName}.`);
+                    setCreateOpen(false);
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not post receipt.");
+                  }
                 }
+                commitSale(false);
               }}
             >
               Post receipt
@@ -635,6 +746,45 @@ function ReceiptsPage() {
         </DialogContent>
         )}
       </Dialog>
+
+      <DuplicateWarningDialog
+        match={pendingDup}
+        currency={data.settings.currency}
+        onCancel={() => setPendingDup(null)}
+        onConfirm={() => {
+          setPendingDup(null);
+          try {
+            const parsedLines = form.lines.map((l) => {
+              const p = parseStrictAmountCents(l.unitPrice);
+              return {
+                description: l.description,
+                quantity: Number(l.quantity) || 0,
+                unitPrice: p.ok ? p.cents : 0,
+              };
+            });
+            const taxRate = data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0;
+            const totalCents = receiptTotal(parsedLines, taxRate, taxRate > 0);
+            createCashSale({
+              date: form.date,
+              bankId: form.bankId,
+              customerId: form.customerId,
+              receivedFrom: form.receivedFrom,
+              notes: form.notes,
+              taxRate,
+              method: form.method,
+              checkNumber: form.checkNumber,
+              lines: parsedLines,
+            });
+            const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
+            const label = cashLineTypeLabel({ kind: "receipt", method: form.method });
+            const refBit = form.checkNumber.trim() ? ` (#${form.checkNumber.trim()})` : "";
+            toast.success(`${label}${refBit} — ${formatMoney(totalCents, data.settings.currency)} deposited to ${bankName}.`);
+            setCreateOpen(false);
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not post receipt.");
+          }
+        }}
+      />
 
       <ConfirmDelete
         open={Boolean(deleting)}

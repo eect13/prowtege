@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Edit, Trash2, Wallet } from "lucide-react";
+import { Copy, Edit, Printer, Trash2, Wallet } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
@@ -11,13 +11,16 @@ import { Field } from "@/components/field";
 import { BankCombo } from "@/components/bank-combo";
 import { CardGrid } from "@/components/doc-cards";
 import { CardMoreButton } from "@/components/card-actions";
+import { CsvButton } from "@/components/export-menu";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { useListView } from "@/components/view-toggle";
-import { FilterPills, ListToolbar } from "@/components/filter-pills";
+import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue } from "@/components/list-filters";
 import { useReportViewCount } from "@/components/status-bar";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
+import { ListPrint } from "@/components/list-print";
 import { Money } from "@/components/money";
+import { requestPrint } from "@/components/print-preview";
 import { ActionsHeader, SortHeader } from "@/components/sort-header";
 import { RowActions } from "@/components/row-actions";
 import { StatCard, StatStrip } from "@/components/stat-strip";
@@ -32,8 +35,9 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { employeeRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import { formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { computePhPayroll, employeePayAlreadyPosted, periodPayAmount, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "@/lib/finance/ph-payroll";
 import { useEntrySort } from "@/lib/finance/sort";
@@ -193,6 +197,7 @@ function EmployeesPage() {
     });
   }
   const activeCount = (data.employees ?? []).filter((e) => e.active).length;
+  const salariedActiveCount = (data.employees ?? []).filter((e) => e.active && e.payType === "salary").length;
 
   const [editId, setEditId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -235,6 +240,11 @@ function EmployeesPage() {
   }
 
   function saveEmployee() {
+    const parsedRate = parseStrictAmountCents(form.rate);
+    if (!parsedRate.ok) {
+      toast.error(parsedRate.error);
+      return;
+    }
     try {
       const payload = {
         name: form.name,
@@ -242,7 +252,7 @@ function EmployeesPage() {
         email: form.email,
         phone: form.phone,
         payType: form.payType,
-        rate: parseAmountToCents(form.rate),
+        rate: parsedRate.cents,
         bankId: form.bankId,
         hireDate: form.hireDate,
         payPeriod: form.payPeriod,
@@ -296,10 +306,15 @@ function EmployeesPage() {
 
   function runPay() {
     if (!payId) return;
+    const parsedPay = parseStrictAmountCents(payAmount);
+    if (!parsedPay.ok) {
+      toast.error(parsedPay.error);
+      return;
+    }
     try {
       payEmployee({
         employeeId: payId,
-        amount: parseAmountToCents(payAmount),
+        amount: parsedPay.cents,
         hours: payHours ? Number(payHours) : undefined,
         withholding: parseAmountToCents(payWithholding),
         date: payDate,
@@ -326,9 +341,13 @@ function EmployeesPage() {
         );
       }
       const extra = parts.length > 0 ? ` (${parts.join("; ")}.)` : "";
-      toast.success(
-        result.posted === 1 ? `1 paycheck posted.${extra}` : `${result.posted} paychecks posted.${extra}`,
-      );
+      if (result.posted === 0) {
+        toast.warning(`No salaried paychecks posted.${extra}`);
+      } else {
+        toast.success(
+          result.posted === 1 ? `1 paycheck posted.${extra}` : `${result.posted} paychecks posted.${extra}`,
+        );
+      }
       setRunOpen(false);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not post pay run.");
@@ -347,6 +366,15 @@ function EmployeesPage() {
       }
       actions={
         <>
+          <CsvButton
+            filename="employees.csv"
+            rows={employeeRows({ ...data, employees: sort.sorted })}
+            visible={vis.on}
+          />
+          <Button variant="outline" onClick={requestPrint}>
+            <Printer />
+            Print
+          </Button>
           <Button
             variant="outline"
             onClick={() => {
@@ -354,7 +382,8 @@ function EmployeesPage() {
               setRunBankId(banks[0]?.id ?? "");
               setRunOpen(true);
             }}
-            disabled={activeCount === 0}
+            disabled={salariedActiveCount === 0}
+            title={salariedActiveCount === 0 ? "No active salaried employees — pay hourly staff individually." : undefined}
           >
             Pay all active
           </Button>
@@ -374,29 +403,29 @@ function EmployeesPage() {
         placeholder="Search name, title, email, bank…"
         label="Search employees"
       >
-        <FilterPills
-          label="Status"
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={[
-            { id: "all", label: "All" },
-            { id: "active", label: "Active" },
-            { id: "inactive", label: "Inactive" },
-          ]}
-        />
-        <span aria-hidden className="hidden h-5 w-px bg-border sm:inline-block" />
-        <FilterPills
-          label="Pay type"
-          value={payTypeFilter}
-          onChange={setPayTypeFilter}
-          options={[
-            { id: "all", label: "Any pay" },
-            { id: "salary", label: "Salary" },
-            { id: "hourly", label: "Hourly" },
-          ]}
-        />
         <ListFilters
-          selects={[]}
+          selects={[
+            {
+              label: "Status",
+              value: statusFilter,
+              options: [
+                { value: "all", label: "All" },
+                { value: "active", label: "Active" },
+                { value: "inactive", label: "Inactive" },
+              ],
+              onChange: (v) => setStatusFilter(v as typeof statusFilter),
+            },
+            {
+              label: "Pay type",
+              value: payTypeFilter,
+              options: [
+                { value: "all", label: "Any pay" },
+                { value: "salary", label: "Salary" },
+                { value: "hourly", label: "Hourly" },
+              ],
+              onChange: (v) => setPayTypeFilter(v as typeof payTypeFilter),
+            },
+          ]}
           sortValue={`${sort.key}:${sort.dir}`}
           sortOptions={EMP_SORT}
           onSort={(v) => applySortValue(sort.set, v)}
@@ -413,6 +442,7 @@ function EmployeesPage() {
           hiddenCount={view === "list" ? vis.hiddenCount : undefined}
           extra={view === "list" ? viewColumnExtra(EMP_CHIPS, vis) : undefined}
           onFitAll={view === "list" ? fitAll : undefined}
+          onResetWidths={view === "list" ? cols.resetWidths : undefined}
         />
       </ListToolbar>
 
@@ -477,28 +507,43 @@ function EmployeesPage() {
             );
           }}
         </CardGrid>
-      ) : (
-      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none" {...vis.hideAttrs}>
+      ) : (() => {
+        const visibleEmpKeys = (Object.keys(EMP_COLS) as Array<keyof typeof EMP_COLS>).filter((id) => vis.on[id] !== false);
+        const empColSpan = Math.max(1, visibleEmpKeys.length);
+        return (
+      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none">
         <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
           <colgroup>
-            {(Object.keys(EMP_COLS) as Array<keyof typeof EMP_COLS>).map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], vis.on[id] !== false)} data-col={id} />
+            {visibleEmpKeys.map((id) => (
+              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
             ))}
           </colgroup>
           <thead>
             <tr className="border-b border-border text-muted-foreground">
-              <SortHeader label="Name" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Name")} align={colAligns.aligns.name ?? "left"} onAlign={(a) => colAligns.setAlign("name", a)} fill />
-              <SortHeader label="Title" column="title" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.title} onWidth={(n) => cols.setWidth("title", n)} onFit={() => fit("title", "Title")} align={colAligns.aligns.title ?? "center"} onAlign={(a) => colAligns.setAlign("title", a)} />
-              <SortHeader label="Pay" column="rate" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.rate} onWidth={(n) => cols.setWidth("rate", n)} onFit={() => fit("rate", "Pay")} align={colAligns.aligns.rate ?? "right"} onAlign={(a) => colAligns.setAlign("rate", a)} />
-              <SortHeader label="Bank" column="bank" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.bank} onWidth={(n) => cols.setWidth("bank", n)} onFit={() => fit("bank", "Bank")} align={colAligns.aligns.bank ?? "center"} onAlign={(a) => colAligns.setAlign("bank", a)} />
-              <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-              <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              {vis.on.name !== false ? (
+                <SortHeader label="Name" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Name")} align={colAligns.aligns.name ?? "left"} onAlign={(a) => colAligns.setAlign("name", a)} fill />
+              ) : null}
+              {vis.on.title !== false ? (
+                <SortHeader label="Title" column="title" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.title} onWidth={(n) => cols.setWidth("title", n)} onFit={() => fit("title", "Title")} align={colAligns.aligns.title ?? "center"} onAlign={(a) => colAligns.setAlign("title", a)} fill={vis.on.name === false} />
+              ) : null}
+              {vis.on.rate !== false ? (
+                <SortHeader label="Pay" column="rate" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.rate} onWidth={(n) => cols.setWidth("rate", n)} onFit={() => fit("rate", "Pay")} align={colAligns.aligns.rate ?? "right"} onAlign={(a) => colAligns.setAlign("rate", a)} />
+              ) : null}
+              {vis.on.bank !== false ? (
+                <SortHeader label="Bank" column="bank" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.bank} onWidth={(n) => cols.setWidth("bank", n)} onFit={() => fit("bank", "Bank")} align={colAligns.aligns.bank ?? "center"} onAlign={(a) => colAligns.setAlign("bank", a)} />
+              ) : null}
+              {vis.on.status !== false ? (
+                <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
+              ) : null}
+              {vis.on.actions !== false ? (
+                <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {sort.sorted.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-10 text-center text-muted-foreground">
+                <td colSpan={empColSpan} className="px-4 py-10 text-center text-muted-foreground">
                   {(data.employees ?? []).length === 0
                     ? "No employees yet. Add someone to start payroll checks."
                     : "No employees match this search or filter."}
@@ -506,7 +551,7 @@ function EmployeesPage() {
               </tr>
             ) : (
               <>
-              <VirtPad height={listVirt.padTop} colSpan={6} />
+              <VirtPad height={listVirt.padTop} colSpan={empColSpan} />
               {listVirt.items.map((v) => {
                 const e = sort.sorted[v.index];
                 if (!e) return null;
@@ -526,49 +571,80 @@ function EmployeesPage() {
                       employeeContextMenu(ev, e);
                     }}
                   >
-                    <td className={cn("px-4 py-3", alignClass(colAligns.aligns.name ?? "left"))} data-col="name" data-align={colAligns.aligns.name ?? "left"}>
-                      <button type="button" className="font-medium hover:underline" onClick={() => openEdit(e)}>
-                        {e.name}
-                      </button>
-                      {e.email ? <p className="max-w-full truncate text-xs text-muted-foreground" title={e.email}>{e.email}</p> : null}
-                    </td>
-                    <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.title ?? "center"))} data-col="title" data-align={colAligns.aligns.title ?? "center"}>{e.title || "—"}</td>
-                    <td className={cn("px-4 py-3", alignClass(colAligns.aligns.rate ?? "right"))} data-col="rate" data-align={colAligns.aligns.rate ?? "right"}>
-                      <Money amount={e.rate} currency={data.settings.currency} />
-                      <span className="ml-1 text-xs text-muted-foreground">{e.payType === "hourly" ? "/ hr" : "/ mo"}</span>
-                    </td>
-                    <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.bank ?? "center"))} data-col="bank" data-align={colAligns.aligns.bank ?? "center"}>{bank?.nickname ?? "—"}</td>
-                    <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
-                      <Badge variant={e.active ? "default" : "voided"}>{e.active ? "Active" : "Inactive"}</Badge>
-                    </td>
-                    <td className="col-actions" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
-                      <RowActions
-                        primary={
-                          <Button size="row" variant="outline" disabled={!e.active} onClick={() => openPay(e)}>
-                            Pay
-                          </Button>
-                        }
-                        primaryAsItem={
-                          e.active
-                            ? { label: "Pay", onSelect: () => openPay(e) }
-                            : undefined
-                        }
-                        items={[
-                          { label: "Edit", onSelect: () => openEdit(e) },
-                          { label: "Delete", onSelect: () => setDropId(e.id), danger: true },
-                        ]}
-                      />
-                    </td>
+                    {vis.on.name !== false ? (
+                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.name ?? "left"))} data-col="name" data-align={colAligns.aligns.name ?? "left"}>
+                        <button type="button" className="font-medium hover:underline" onClick={() => openEdit(e)}>
+                          {e.name}
+                        </button>
+                        {e.email ? <p className="max-w-full truncate text-xs text-muted-foreground" title={e.email}>{e.email}</p> : null}
+                      </td>
+                    ) : null}
+                    {vis.on.title !== false ? (
+                      <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.title ?? "center"))} data-col="title" data-align={colAligns.aligns.title ?? "center"}>{e.title || "—"}</td>
+                    ) : null}
+                    {vis.on.rate !== false ? (
+                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.rate ?? "right"))} data-col="rate" data-align={colAligns.aligns.rate ?? "right"}>
+                        <Money amount={e.rate} currency={data.settings.currency} />
+                        <span className="ml-1 text-xs text-muted-foreground">{e.payType === "hourly" ? "/ hr" : "/ mo"}</span>
+                      </td>
+                    ) : null}
+                    {vis.on.bank !== false ? (
+                      <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.bank ?? "center"))} data-col="bank" data-align={colAligns.aligns.bank ?? "center"}>{bank?.nickname ?? "—"}</td>
+                    ) : null}
+                    {vis.on.status !== false ? (
+                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
+                        <Badge variant={e.active ? "default" : "voided"}>{e.active ? "Active" : "Inactive"}</Badge>
+                      </td>
+                    ) : null}
+                    {vis.on.actions !== false ? (
+                      <td className="col-actions" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
+                        <RowActions
+                          primary={
+                            <Button size="row" variant="outline" disabled={!e.active} onClick={() => openPay(e)}>
+                              Pay
+                            </Button>
+                          }
+                          primaryAsItem={
+                            e.active
+                              ? { label: "Pay", onSelect: () => openPay(e) }
+                              : undefined
+                          }
+                          items={[
+                            { label: "Edit", onSelect: () => openEdit(e) },
+                            { label: "Delete", onSelect: () => setDropId(e.id), danger: true },
+                          ]}
+                        />
+                      </td>
+                    ) : null}
                   </tr>
                 );
               })}
-              <VirtPad height={listVirt.padBottom} colSpan={6} />
+              <VirtPad height={listVirt.padBottom} colSpan={empColSpan} />
               </>
             )}
           </tbody>
         </table>
       </ListCard>
-      )}
+        );
+      })()}
+      <ListPrint
+        title="Employees"
+        visible={vis.on}
+        columns={[
+          { key: "name", label: "Name" },
+          { key: "title", label: "Title" },
+          { key: "rate", label: "Pay", align: "right" },
+          { key: "bank", label: "Bank" },
+          { key: "status", label: "Status" },
+        ]}
+        rows={sort.sorted.map((e) => ({
+          name: e.name,
+          title: e.title || "—",
+          rate: `${formatMoney(e.rate, data.settings.currency)} ${e.payType === "hourly" ? "/ hr" : "/ mo"}`,
+          bank: (e.bankId ? idx.banksById.get(e.bankId)?.nickname : undefined) ?? "—",
+          status: e.active ? "Active" : "Inactive",
+        }))}
+      />
 
       <Dialog open={dialogOpen} onOpenChange={(on) => (!on ? closeDialog() : undefined)}>
         <DialogContent className="max-w-lg">
@@ -697,7 +773,9 @@ function EmployeesPage() {
                     const v = e.target.value;
                     setPayHours(v);
                     const h = Number(v);
-                    if (payingEmp.rate && Number.isFinite(h) && h > 0) {
+                    if (!v.trim() || !Number.isFinite(h) || h <= 0) {
+                      setPayAmount("");
+                    } else if (payingEmp.rate) {
                       setPayAmount(String((h * payingEmp.rate) / 100));
                     }
                   }}
@@ -744,9 +822,9 @@ function EmployeesPage() {
             <DialogTitle>Pay all active</DialogTitle>
             <DialogDescription>
               {lumpThisRun
-                ? "This month already has a Staff payroll vendor lump. Pay all would double the cash. Use Reports → Payroll for SSS / PhilHealth / Pag-IBIG / TRAIN. Hourly people still need a single slip with hours."
+                ? `Period ${runDate.slice(0, 7)} already has a Staff payroll vendor lump. Pay all would double the cash. Use Reports → Payroll for SSS / PhilHealth / Pag-IBIG / TRAIN. Hourly people still need a single slip with hours.`
                 : paidThisRun
-                  ? "This month already has paychecks for salaried staff. Pay all would post them again. A single slip is only for an extra payment. Hourly people still need hours."
+                  ? `Period ${runDate.slice(0, 7)} already has paychecks for salaried staff. Pay all would post them again. A single slip is only for an extra payment. Hourly people still need hours.`
                   : "Posts a period paycheck for each active salaried employee (weekly is 12/52 of monthly, twice a month is half). Hourly people need hours on a single slip."}
               {phPayroll ? " PH statutory is taken from each employee." : ""}
             </DialogDescription>
@@ -764,7 +842,7 @@ function EmployeesPage() {
               Cancel
             </Button>
             <Button onClick={runPayAll} disabled={runBlocked}>
-              {lumpThisRun ? "Lump already posted" : paidThisRun ? "Already paid this month" : "Post pay run"}
+              {lumpThisRun ? "Lump already posted" : paidThisRun ? `Already paid (${runDate.slice(0, 7)})` : "Post pay run"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -772,8 +850,16 @@ function EmployeesPage() {
 
       <ConfirmDelete
         open={Boolean(dropId)}
-        title="Delete this employee?"
-        body="Removes them from the roster. Past paychecks in the register stay."
+        title={
+          dropId && data.checks.some((c) => c.employeeId === dropId)
+            ? "Cannot delete employee with paychecks"
+            : "Delete this employee?"
+        }
+        body={
+          dropId && data.checks.some((c) => c.employeeId === dropId)
+            ? "Posted paychecks in the register still reference this employee. Deletion is blocked while paychecks exist — mark them Inactive in Edit instead so payroll history stays intact."
+            : "Removes this employee from the roster."
+        }
         confirmLabel="Delete"
         onClose={() => setDropId(null)}
         onConfirm={() => {

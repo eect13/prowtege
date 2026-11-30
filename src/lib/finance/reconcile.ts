@@ -44,6 +44,8 @@ export function lineOnFinishedRecon(
 
 export interface ReconcileSnapshot {
   beginning: number;
+  reconBeg: number;
+  drift: number;
   book: number;
   uncleared: CashLine[];
   /** Prior statement strictly before `statementDate` (used for Beginning balance). */
@@ -64,7 +66,7 @@ export function reconcileSnapshot(
   statementDate: string,
 ): ReconcileSnapshot {
   if (!bankId) {
-    return { beginning: 0, book: 0, uncleared: [], last: null, latest: null };
+    return { beginning: 0, reconBeg: 0, drift: 0, book: 0, uncleared: [], last: null, latest: null };
   }
   const last = lastReconBefore(data, bankId, statementDate);
   const latest = lastReconForBank(data, bankId);
@@ -106,6 +108,8 @@ export function reconcileSnapshot(
 
   return {
     beginning,
+    reconBeg,
+    drift: beginning - reconBeg,
     book,
     uncleared,
     last,
@@ -174,6 +178,7 @@ export function isReconAdj(line: CashLine): boolean {
   const hay = `${line.memo} ${line.party}`.toLowerCase();
   if (line.kind === "expense" && hay.includes("service charge")) return true;
   if (line.kind === "deposit" && hay.includes("interest")) return true;
+  if (hay.includes("reconciliation adjustment") || hay.includes("reconciliation discrepancy")) return true;
   return false;
 }
 
@@ -194,7 +199,7 @@ export function namedFromCash(lines: CashLine[], asOf: string): ReconNamedLine[]
     date: line.date,
     party: line.party,
     number: line.number,
-    amount: line.payment || line.deposit,
+    amount: line.deposit ? line.deposit : -line.payment,
     days: daysOutstanding(line.date, asOf),
     kind: line.kind,
     sourceId: line.sourceId,

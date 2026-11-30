@@ -28,8 +28,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
+import { ShopTick } from "@/components/shop-tick";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
-import { parseAmountToCents, todayIso, formatDate } from "@/lib/finance/format";
+import { formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso, formatDate } from "@/lib/finance/format";
 import { useEntrySort } from "@/lib/finance/sort";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import {
@@ -37,12 +39,15 @@ import {
   bankBookBalance,
   customerOpenBalance,
   invoiceBalance,
+  invoiceSubtotal,
+  invoiceTax,
   invoiceTotal,
   taxFieldVisible,
   vendorOpenBalance,
 } from "@/lib/finance/ledger";
 import type { OpenKind } from "@/lib/finance/open-record";
 import { customerHistory, vendorHistory } from "@/lib/finance/party-history";
+import { detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/register";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { cn } from "@/lib/utils";
 import { useNarrowUi } from "@/lib/phone-layout";
@@ -120,9 +125,32 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
   if (!invoice) return null;
 
   const customer = data.customers.find((c) => c.id === invoice.customerId);
-  const total = invoiceTotal(data, invoice.id);
   const due = invoiceBalance(data, invoice.id);
   const overdue = due > 0 && invoice.dueDate < todayIso() && invoice.status !== "void" && invoice.status !== "paid";
+  const showTax = taxFieldVisible(data.settings.taxEnabled, invoice.taxRate);
+  const draftTaxRate = showTax ? Math.max(0, Number(edit.taxRate) || 0) : invoice.taxRate;
+  const draftLines = edit.lines.map((line) => ({
+    description: line.description,
+    quantity: Number(line.quantity) || 0,
+    unitPrice: Math.max(0, parseAmountToCents(line.unitPrice)),
+  }));
+  const draftSub = invoiceSubtotal(draftLines);
+  const draftTax = invoiceTax(draftSub, draftTaxRate, data.settings.taxEnabled || invoice.taxRate > 0);
+  const liveTotal = draftLines.length > 0 ? draftSub + draftTax : invoiceTotal(data, invoice.id);
+  const paidTotal = invoice.payments.reduce((s, p) => s + p.amount, 0);
+  const liveDue = Math.max(0, liveTotal - paidTotal);
+
+  function buildLines() {
+    return edit.lines.map((line) => {
+      const unitPrice = parseAmountToCents(line.unitPrice);
+      if (unitPrice < 0) throw new Error("Line price cannot be negative.");
+      return {
+        description: line.description,
+        quantity: Number(line.quantity) || 0,
+        unitPrice,
+      };
+    });
+  }
 
   if (paying) {
     return <CustomerPayment invoiceId={id} onClose={onClose} onBack={() => setPaying(false)} />;
@@ -141,8 +169,12 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
         <span className="text-sm text-muted-foreground">Due {formatDate(invoice.dueDate)}</span>
       </div>
       {invoice.status === "void" ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+        <div className="rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
           This invoice is voided. Save keeps its reversal balanced, or click Restore &amp; Save to make it active again.
+        </div>
+      ) : invoice.status === "paid" || invoice.status === "partial" ? (
+        <div className="rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
+          CPA check: this invoice already has collected payments ({formatMoney(paidTotal, data.settings.currency)}). Editing lines or deleting will change AR balance and Audit history.
         </div>
       ) : null}
       <div className="grid gap-3 sm:grid-cols-2">
@@ -176,9 +208,13 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
         onChange={(lines) => setEdit({ ...edit, lines })}
         dragEnabled={data.settings.dragDropEnabled}
       />
-      <div className="grid grid-cols-3 gap-3 text-sm">
-        <Meta label="Total" value={<Money amount={total} currency={data.settings.currency} />} />
-        <Meta label="Balance" value={<Money amount={due} currency={data.settings.currency} />} />
+      <div className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+        <Meta label="Subtotal" value={<Money amount={draftSub} currency={data.settings.currency} />} />
+        {showTax || draftTax > 0 ? (
+          <Meta label={`Tax (${draftTaxRate}%)`} value={<Money amount={draftTax} currency={data.settings.currency} />} />
+        ) : null}
+        <Meta label="Total" value={<Money amount={liveTotal} currency={data.settings.currency} />} />
+        <Meta label="Balance" value={<Money amount={liveDue} currency={data.settings.currency} />} />
         <Meta label="Payments" value={String(invoice.payments.length)} />
       </div>
       <DialogFooter className="flex-wrap gap-2">
@@ -194,11 +230,7 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
                   taxRate: taxFieldVisible(data.settings.taxEnabled, invoice.taxRate)
                     ? Number(edit.taxRate) || 0
                     : invoice.taxRate,
-                  lines: edit.lines.map((line) => ({
-                    description: line.description,
-                    quantity: Number(line.quantity) || 0,
-                    unitPrice: parseAmountToCents(line.unitPrice),
-                  })),
+                  lines: buildLines(),
                   restore: true,
                 });
                 toast.success("Invoice restored and saved.");
@@ -221,11 +253,7 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
                 taxRate: taxFieldVisible(data.settings.taxEnabled, invoice.taxRate)
                   ? Number(edit.taxRate) || 0
                   : invoice.taxRate,
-                lines: edit.lines.map((line) => ({
-                  description: line.description,
-                  quantity: Number(line.quantity) || 0,
-                  unitPrice: parseAmountToCents(line.unitPrice),
-                })),
+                lines: buildLines(),
               });
               toast.success("Invoice updated.");
               onClose();
@@ -333,8 +361,12 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
         <span className="text-sm text-muted-foreground">Due {formatDate(bill.dueDate)}</span>
       </div>
       {bill.status === "void" ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+        <div className="rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
           This bill is voided. Save keeps its reversal balanced, or click Restore &amp; Save to re-activate it.
+        </div>
+      ) : bill.status === "paid" || bill.status === "partial" ? (
+        <div className="rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
+          CPA check: this bill already has recorded payments. Editing amount or deleting will affect Accounts Payable and Audit history.
         </div>
       ) : null}
       {bill.memo ? <p className="text-sm text-muted-foreground">{bill.memo}</p> : null}
@@ -362,7 +394,10 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
         <Meta label="Balance" value={<Money amount={due} currency={data.settings.currency} />} />
       </div>
       {paying ? (
-        <div className="grid gap-3 rounded-xl bg-muted/70 p-4 sm:grid-cols-2">
+        <div className="grid gap-3 rounded-xl bg-muted/70 p-4 sm:grid-cols-3">
+          <Field label="Payment date">
+            <DateInput value={payForm.date} onChange={(date) => setPayForm({ ...payForm, date })} />
+          </Field>
           <Field label="Bank">
             <BankCombo
               valueId={payForm.bankId}
@@ -379,17 +414,37 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
             />
           </Field>
           <Button
-            className="sm:col-span-2"
+            className="sm:col-span-3"
             onClick={() => {
+              const rawPay = payForm.amount.trim();
+              const parsed = rawPay
+                ? parseStrictAmountCents(rawPay)
+                : { ok: true as const, cents: due };
+              if (!parsed.ok) {
+                toast.error(parsed.error);
+                return;
+              }
+              if (parsed.cents > due) {
+                toast.error(`Payment exceeds remaining bill balance of ${formatMoney(due, data.settings.currency)}.`);
+                return;
+              }
               try {
+                const bankName = data.banks.find((b) => b.id === payForm.bankId)?.nickname ?? "bank";
                 payBill({
                   billId: bill.id,
                   date: payForm.date,
-                  amount: parseAmountToCents(payForm.amount) || due,
+                  amount: parsed.cents,
                   bankId: payForm.bankId,
                 });
+                const remaining = Math.max(0, due - parsed.cents);
+                const money = formatMoney(parsed.cents, data.settings.currency);
+                const remMoney = formatMoney(remaining, data.settings.currency);
                 setPaying(false);
-                toast.success("Bill paid.");
+                toast.success(
+                  remaining === 0
+                    ? `Bill ${bill.number} paid in full — ${money} from ${bankName}.`
+                    : `Partial payment on ${bill.number} — ${money} from ${bankName} (${remMoney} remaining).`,
+                );
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : "Could not pay bill.");
               }
@@ -497,6 +552,7 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
   const setCheckStatus = useFinanceStore((s) => s.setCheckStatus);
   const removeCheck = useFinanceStore((s) => s.removeCheck);
   const [deleting, setDeleting] = useState(false);
+  const [pendingDup, setPendingDup] = useState<{ match: DuplicateMatch; restore: boolean } | null>(null);
   const [form, setForm] = useState({
     payee: "",
     amount: "",
@@ -529,32 +585,58 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
   const bank = data.banks.find((b) => b.id === check.bankId);
   const isVoided = check.status === "voided" || check.status === "bounced";
   const isReconciled = check.recon === "reconciled";
+  const parsedAmount = parseStrictAmountCents(form.amount);
+  const nextAmount = parsedAmount.ok ? parsedAmount.cents : -1;
+  const nextPostDate = form.postDate || form.issueDate;
+  const isMemoOnly =
+    form.payee.trim() === check.payee.trim() &&
+    nextAmount === check.amount &&
+    form.issueDate === check.issueDate &&
+    nextPostDate === check.postDate &&
+    form.checkNumber.trim() === check.checkNumber.trim() &&
+    form.accountId === check.accountId &&
+    form.bankId === check.bankId;
 
   return (
     <>
       <DialogHeader>
-        <DialogTitle>Write check #{check.checkNumber}</DialogTitle>
+        <DialogTitle>Check #{check.checkNumber}</DialogTitle>
         <DialogDescription>
-          {bank?.nickname ?? "Bank"} · All fields unlocked.
+          {bank?.nickname ?? "Bank"} ·{" "}
+          {isReconciled
+            ? "Reconciled — only Memo is editable here; undo in Reconcile to unlock all fields."
+            : "All fields unlocked."}
         </DialogDescription>
       </DialogHeader>
       <CheckBadge status={check.status} />
       {isReconciled ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-          Reconciled on a bank statement — saving edits resets reconciliation status to Pending and logs to Audit.
+        <div className="rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
+          Reconciled on a bank statement — financial fields, bank, date, status, and delete are locked. Only Memo can
+          be edited without disturbing reconciliation; to change other fields, undo this period in Reconcile.
         </div>
       ) : null}
       {isVoided ? (
-        <div className="rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+        <div className="rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
           This check is voided/bounced. Save keeps its reversal balanced, or click Restore &amp; Save to mark Pending again.
         </div>
       ) : null}
       <div className="txn-context">
         <Field label="Date">
-          <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })} />
+          <DateInput
+            disabled={isReconciled}
+            value={form.issueDate}
+            onChange={(issueDate) =>
+              setForm({
+                ...form,
+                issueDate,
+                postDate: form.postDate === form.issueDate ? issueDate : form.postDate,
+              })
+            }
+          />
         </Field>
         <Field label="Bank">
           <BankCombo
+            disabled={isReconciled}
             valueId={form.bankId}
             onChoose={(id) => setForm({ ...form, bankId: id })}
             placeholder="Type a bank"
@@ -563,10 +645,19 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
       </div>
       <div className="grid gap-3">
         <Field label="Payee">
-          <Input value={form.payee} onChange={(e) => setForm({ ...form, payee: e.target.value })} />
+          <Input
+            disabled={isReconciled}
+            value={form.payee}
+            onChange={(e) => setForm({ ...form, payee: e.target.value })}
+          />
         </Field>
         <Field label="Amount">
-          <Input value={form.amount} inputMode="decimal" onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+          <Input
+            disabled={isReconciled}
+            value={form.amount}
+            inputMode="decimal"
+            onChange={(e) => setForm({ ...form, amount: e.target.value })}
+          />
         </Field>
         <Field label="Memo">
           <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
@@ -574,6 +665,7 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Check number">
             <Input
+              disabled={isReconciled}
               value={form.checkNumber}
               inputMode="text"
               autoCapitalize="characters"
@@ -582,6 +674,7 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
           </Field>
           <Field label="Account">
             <AccountCombo
+              disabled={isReconciled}
               valueId={form.accountId}
               onChoose={(id) => setForm({ ...form, accountId: id })}
               type={["expense", "asset", "liability", "equity"]}
@@ -591,83 +684,122 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
         </div>
       </div>
       <DialogFooter className="flex-wrap gap-2">
-        {isVoided ? (
-          <Button
-            variant="outline"
-            onClick={() => {
-              try {
-                updateCheck(check.id, {
-                  payee: form.payee,
-                  amount: parseAmountToCents(form.amount),
-                  issueDate: form.issueDate,
-                  postDate: form.issueDate,
-                  memo: form.memo,
-                  checkNumber: form.checkNumber,
-                  accountId: form.accountId,
-                  bankId: form.bankId,
-                  allowReconciled: true,
-                  restore: true,
-                });
-                toast.success("Check restored and saved.");
-                onClose();
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not save.");
+        {(() => {
+          function commitCheck(restore: boolean, bypassDuplicate = false) {
+            if (!check) return;
+            const parsed = parseStrictAmountCents(form.amount);
+            if (!parsed.ok) {
+              toast.error(parsed.error);
+              return;
+            }
+            const nextNum = form.checkNumber.trim() || check.checkNumber;
+            if (
+              !bypassDuplicate &&
+              nextNum.toLowerCase() !== check.checkNumber.trim().toLowerCase()
+            ) {
+              const dup = detectPreSaveDuplicate(data, {
+                bankId: form.bankId,
+                date: form.issueDate,
+                amount: parsed.cents,
+                direction: "out",
+                party: form.payee.trim(),
+                kind: "check",
+                refKind: "check",
+                refNumber: nextNum,
+                excludeSourceId: check.id,
+              });
+              if (dup) {
+                setPendingDup({ match: dup, restore });
+                return;
               }
-            }}
-          >
-            Restore &amp; Save
-          </Button>
-        ) : null}
-        <Button
-          onClick={() => {
+            }
+            const nextVendorId =
+              form.payee.trim() === check.payee.trim() ? check.vendorId : "";
             try {
               updateCheck(check.id, {
                 payee: form.payee,
-                amount: parseAmountToCents(form.amount),
+                vendorId: nextVendorId,
+                amount: parsed.cents,
                 issueDate: form.issueDate,
-                postDate: form.issueDate,
+                postDate: nextPostDate,
                 memo: form.memo,
-                checkNumber: form.checkNumber,
+                checkNumber: nextNum,
                 accountId: form.accountId,
                 bankId: form.bankId,
-                allowReconciled: true,
+                allowReconciled: restore ? false : isReconciled && isMemoOnly,
+                ...(restore ? { restore: true } : {}),
               });
-              toast.success("Check updated.");
+              toast.success(
+                restore
+                  ? "Check restored and saved."
+                  : isReconciled
+                    ? "Memo saved."
+                    : `Check #${nextNum} updated.`,
+              );
               onClose();
             } catch (err) {
               toast.error(err instanceof Error ? err.message : "Could not save.");
             }
-          }}
-        >
-          {isVoided ? "Save (keep void)" : "Save"}
-        </Button>
-        {check.status === "pending" || check.status === "cleared" ? (
-          <>
-            {checkStatusMenuItems(check.status, (next) => {
-              try {
-                setCheckStatus(check.id, next);
-                if (next === "voided") toast.success("Check voided.");
-                else if (next === "bounced") toast.success("Marked bounced.");
-                else if (next === "cleared") toast.success("Cleared.");
-                else toast.success("Pending.");
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not update status.");
-              }
-            }).map((item) => (
-              <Button
-                key={item.label}
-                variant={item.label === "Cleared" || item.label === "Pending" ? "outline" : "ghost"}
-                className={item.danger ? "text-destructive" : undefined}
-                onClick={item.onSelect}
-              >
-                {item.label === "Cleared" ? "Clear" : item.label === "Pending" ? "Pending" : item.label}
+          }
+          return (
+            <>
+              {isVoided && !isReconciled ? (
+                <Button variant="outline" onClick={() => commitCheck(true, false)}>
+                  Restore &amp; Save
+                </Button>
+              ) : null}
+              <Button onClick={() => commitCheck(false, false)}>
+                {isVoided ? "Save (keep void)" : "Save"}
               </Button>
-            ))}
-          </>
-        ) : null}
-        <Button variant="ghost" onClick={() => setDeleting(true)}>
-          Delete
-        </Button>
+              {!isReconciled && (check.status === "pending" || check.status === "cleared") ? (
+                <>
+                  {checkStatusMenuItems(check.status, (next) => {
+                    try {
+                      setCheckStatus(check.id, next);
+                      if (next === "voided") toast.success("Check voided.");
+                      else if (next === "bounced") toast.success("Marked bounced.");
+                      else if (next === "cleared") toast.success("Cleared.");
+                      else toast.success("Pending.");
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not update status.");
+                    }
+                  }).map((item) => (
+                    <Button
+                      key={item.label}
+                      variant={item.label === "Cleared" || item.label === "Pending" ? "outline" : "ghost"}
+                      className={item.danger ? "text-destructive" : undefined}
+                      onClick={item.onSelect}
+                    >
+                      {item.label === "Cleared" ? "Clear" : item.label === "Pending" ? "Pending" : item.label}
+                    </Button>
+                  ))}
+                </>
+              ) : null}
+              <Button
+                variant="ghost"
+                disabled={isReconciled}
+                title={isReconciled ? "Undo reconciliation in Reconcile first" : undefined}
+                onClick={() => setDeleting(true)}
+              >
+                Delete
+              </Button>
+              <DuplicateWarningDialog
+                match={pendingDup?.match ?? null}
+                currency={data.settings.currency}
+                onCancel={() => setPendingDup(null)}
+                onUseNextNumber={(nextNum) => {
+                  setForm((prev) => ({ ...prev, checkNumber: nextNum }));
+                  setPendingDup(null);
+                }}
+                onConfirm={() => {
+                  const next = pendingDup;
+                  setPendingDup(null);
+                  if (next) commitCheck(next.restore, true);
+                }}
+              />
+            </>
+          );
+        })()}
       </DialogFooter>
       <ConfirmDelete
         open={deleting}
@@ -891,24 +1023,23 @@ function BankBody({ id, onClose }: { id: string; onClose: () => void }) {
         <Field label="Account number">
           <Input value={form.accountNumber} onChange={(e) => setForm({ ...form, accountNumber: e.target.value })} />
         </Field>
-        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2 text-sm">
           <div>
             <p className="font-medium">Safekeeping (-SK) holding account</p>
             <p className="text-xs text-muted-foreground">Separate from spendable cash until transferred.</p>
           </div>
-          <input
-            type="checkbox"
+          <ShopTick
             checked={form.isSafekeeping}
-            onChange={(e) =>
+            label="Safekeeping (-SK) holding account"
+            onChange={(checked) =>
               setForm({
                 ...form,
-                isSafekeeping: e.target.checked,
-                parentBankId: e.target.checked ? form.parentBankId : "",
+                isSafekeeping: checked,
+                parentBankId: checked ? form.parentBankId : "",
               })
             }
-            className="size-4 accent-primary"
           />
-        </label>
+        </div>
         {form.isSafekeeping && parentCandidates.length > 0 ? (
           <Field label="Linked parent bank (deposit target)">
             <Select
@@ -971,6 +1102,19 @@ function BankBody({ id, onClose }: { id: string; onClose: () => void }) {
   );
 }
 
+function journalDisplayAmountCents(
+  entry: { sourceType: string; lines: Array<{ accountId: string; debit: number; credit: number }> },
+  accounts: Array<{ id: string; bankId?: string }>,
+): number {
+  const bankAccts = new Set(accounts.filter((a) => Boolean(a.bankId)).map((a) => a.id));
+  let bankNet = 0;
+  for (const l of entry.lines) {
+    if (bankAccts.has(l.accountId)) bankNet += l.debit - l.credit;
+  }
+  const debitSum = entry.lines.reduce((s, l) => s + l.debit, 0);
+  return entry.sourceType !== "transfer" && bankNet !== 0 ? Math.abs(bankNet) : debitSum;
+}
+
 function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
   const data = useFinanceData();
   const entry = data.journals.find((j) => j.id === id);
@@ -985,9 +1129,9 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
     setForm({
       date: entry.date,
       description: entry.description,
-      amount: String(entry.lines.reduce((s, l) => s + l.debit, 0) / 100),
+      amount: String(journalDisplayAmountCents(entry, data.accounts) / 100),
     });
-  }, [entry, onClose]);
+  }, [entry, data.accounts, onClose]);
   if (!entry) return null;
 
   const canEdit =
@@ -995,6 +1139,13 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
   const isReconciled =
     entry.recon === "reconciled" ||
     Boolean(entry.reconByBank && Object.values(entry.reconByBank).some((v) => v === "reconciled"));
+  const displayAmountCents = journalDisplayAmountCents(entry, data.accounts);
+  const isMultiLine = entry.lines.length > 2;
+  const parsedJournalAmt = isMultiLine ? null : parseStrictAmountCents(form.amount);
+  const nextAmount = isMultiLine ? undefined : parsedJournalAmt?.ok ? parsedJournalAmt.cents : -1;
+  const isMemoOnly =
+    form.date === entry.date &&
+    (nextAmount === undefined || nextAmount === displayAmountCents);
 
   return (
     <>
@@ -1005,21 +1156,33 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
         </DialogDescription>
       </DialogHeader>
       {isReconciled ? (
-        <div className="mb-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-          Reconciled on a bank statement — saving edits resets reconciliation status to Pending and logs to Audit.
+        <div className="mb-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
+          Reconciled on a bank statement — Date and Amount are locked. Only Description is editable without disturbing
+          reconciliation; to change other fields, undo this period in Reconcile.
         </div>
       ) : null}
       {canEdit ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Date">
-            <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
+            <DateInput disabled={isReconciled} value={form.date} onChange={(date) => setForm({ ...form, date })} />
           </Field>
           <Field label="Amount">
-            <Input value={form.amount} inputMode="decimal" onChange={(e) => setForm({ ...form, amount: e.target.value })} />
+            <Input
+              disabled={isReconciled || isMultiLine}
+              value={form.amount}
+              inputMode="decimal"
+              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+            />
           </Field>
           <Field label="Description">
             <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
           </Field>
+          {isMultiLine ? (
+            <p className="text-xs text-muted-foreground sm:col-span-2">
+              Multi-line split journal — amount shows net bank cash flow and is read-only here; Date and Description
+              remain editable.
+            </p>
+          ) : null}
         </div>
       ) : null}
       <JournalLineTable entry={entry} currency={data.settings.currency} />
@@ -1031,10 +1194,10 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
                 updateJournalEntry(entry.id, {
                   date: form.date,
                   description: form.description,
-                  amount: parseAmountToCents(form.amount),
-                  allowReconciled: true,
+                  ...(isMultiLine ? {} : { amount: nextAmount }),
+                  allowReconciled: isReconciled && isMemoOnly,
                 });
-                toast.success("Entry updated.");
+                toast.success(isReconciled ? "Description saved." : "Entry updated.");
                 onClose();
               } catch (err) {
                 toast.error(err instanceof Error ? err.message : "Could not save.");
@@ -1091,9 +1254,37 @@ function JournalLineTable({
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
   }
   const narrow = useNarrowUi();
-  const tableStyle = narrow
-    ? ({ width: "100%", minWidth: "100%", tableLayout: "fixed" } as const)
-    : listTableStyle(cols.tableWidth);
+  if (narrow) {
+    return (
+      <div className="grid gap-2">
+        {sort.sorted.map((line) => {
+          const account = idx.accountsById.get(line.accountId);
+          return (
+            <div key={line.id} className="rounded-xl border border-border/60 bg-muted/25 px-3 py-2.5 text-sm">
+              <p className="font-medium break-words text-foreground">
+                {account ? `${account.code} ${account.name}` : line.accountId}
+              </p>
+              <div className="mt-1.5 grid grid-cols-2 gap-2 border-t border-border/50 pt-1.5 text-xs tabular-nums">
+                <div>
+                  <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Debit</span>
+                  <span className="font-medium text-foreground">
+                    {line.debit ? <Money amount={line.debit} currency={currency} /> : "—"}
+                  </span>
+                </div>
+                <div className="text-right">
+                  <span className="block text-[10px] uppercase tracking-wider text-muted-foreground">Credit</span>
+                  <span className="font-medium text-foreground">
+                    {line.credit ? <Money amount={line.credit} currency={currency} /> : "—"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+  const tableStyle = listTableStyle(cols.tableWidth);
   return (
     <div
       ref={wrapRef}
@@ -1105,21 +1296,15 @@ function JournalLineTable({
             <col
               key={id}
               className={listColClass(id)}
-              style={
-                narrow
-                  ? id === "account"
-                    ? { width: "auto", minWidth: 0 }
-                    : { width: "8rem", minWidth: "7.5rem", maxWidth: "8.5rem" }
-                  : listColWidthStyle(id, cols.widths[id])
-              }
+              style={listColWidthStyle(id, cols.widths[id])}
             />
           ))}
         </colgroup>
         <thead>
           <tr className="border-b border-border text-muted-foreground">
-            <SortHeader compact label="Account" column="account" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={narrow ? undefined : cols.widths.account} onWidth={narrow ? undefined : (n) => cols.setWidth("account", n)} onFit={narrow ? undefined : () => fit("account", "Account")} align={colAligns.aligns.account ?? "center"} onAlign={(a) => colAligns.setAlign("account", a)} fill />
-            <SortHeader compact label="Debit" column="debit" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={narrow ? undefined : cols.widths.debit} onWidth={narrow ? undefined : (n) => cols.setWidth("debit", n)} onFit={narrow ? undefined : () => fit("debit", "Debit")} align={colAligns.aligns.debit ?? "right"} onAlign={(a) => colAligns.setAlign("debit", a)} />
-            <SortHeader compact label="Credit" column="credit" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={narrow ? undefined : cols.widths.credit} onWidth={narrow ? undefined : (n) => cols.setWidth("credit", n)} onFit={narrow ? undefined : () => fit("credit", "Credit")} align={colAligns.aligns.credit ?? "right"} onAlign={(a) => colAligns.setAlign("credit", a)} />
+            <SortHeader compact label="Account" column="account" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.account} onWidth={(n) => cols.setWidth("account", n)} onFit={() => fit("account", "Account")} align={colAligns.aligns.account ?? "center"} onAlign={(a) => colAligns.setAlign("account", a)} fill />
+            <SortHeader compact label="Debit" column="debit" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.debit} onWidth={(n) => cols.setWidth("debit", n)} onFit={() => fit("debit", "Debit")} align={colAligns.aligns.debit ?? "right"} onAlign={(a) => colAligns.setAlign("debit", a)} />
+            <SortHeader compact label="Credit" column="credit" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.credit} onWidth={(n) => cols.setWidth("credit", n)} onFit={() => fit("credit", "Credit")} align={colAligns.aligns.credit ?? "right"} onAlign={(a) => colAligns.setAlign("credit", a)} />
           </tr>
         </thead>
         <tbody>
@@ -1127,7 +1312,7 @@ function JournalLineTable({
             const account = idx.accountsById.get(line.accountId);
             return (
               <tr key={line.id} className="border-b border-border/70 last:border-0">
-                <td className={cn("py-2 text-muted-foreground", alignClass(colAligns.aligns.account ?? "center"), narrow && "break-words [overflow-wrap:anywhere]")} data-col="account" data-align={colAligns.aligns.account ?? "center"}>{account ? `${account.code} ${account.name}` : line.accountId}</td>
+                <td className={cn("py-2 text-muted-foreground", alignClass(colAligns.aligns.account ?? "center"))} data-col="account" data-align={colAligns.aligns.account ?? "center"}>{account ? `${account.code} ${account.name}` : line.accountId}</td>
                 <td className={cn("py-2 whitespace-nowrap tabular-nums", alignClass(colAligns.aligns.debit ?? "right"))} data-col="debit" data-align={colAligns.aligns.debit ?? "right"}>{line.debit ? <Money amount={line.debit} currency={currency} /> : "—"}</td>
                 <td className={cn("py-2 whitespace-nowrap tabular-nums", alignClass(colAligns.aligns.credit ?? "right"))} data-col="credit" data-align={colAligns.aligns.credit ?? "right"}>{line.credit ? <Money amount={line.credit} currency={currency} /> : "—"}</td>
               </tr>

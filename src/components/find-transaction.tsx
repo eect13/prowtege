@@ -16,9 +16,9 @@ import { formatDate } from "@/lib/finance/format";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { nativeSearchFts } from "@/lib/finance/native-db";
 import {
+  cashLineTypeLabel,
   cashRegisterLines,
   filterCashLines,
-  KIND_LABEL,
   TYPE_FILTERS,
   type CashLine,
   type CashTypeFilter,
@@ -112,7 +112,7 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
       if (bankId !== "all" && line.bankId !== bankId) return false;
       if (ftsIds?.has(`${line.kind}:${line.sourceId}`)) return true;
       const bank = idx.banksById.get(line.bankId)?.nickname ?? "";
-      const hay = `${line.party} ${line.memo} ${line.number} ${KIND_LABEL[line.kind]} ${bank} ${line.date}`.toLowerCase();
+      const hay = `${line.party} ${line.memo} ${line.number} ${cashLineTypeLabel(line)} ${bank} ${line.date}`.toLowerCase();
       const cents = line.payment || line.deposit;
       return hay.includes(lower) || String(cents / 100).includes(amountNeedle) || byFieldsSet.has(line);
     });
@@ -223,7 +223,7 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{line.party}</span>
                       <span className="block truncate text-xs text-muted-foreground">
-                        {KIND_LABEL[line.kind]} {line.number} {bank ? `· ${bank.nickname}` : ""}
+                        {cashLineTypeLabel(line)} {line.number} {bank ? `· ${bank.nickname}` : ""}
                       </span>
                     </span>
                     <span className="shrink-0 text-sm">

@@ -31,10 +31,10 @@ export function listColWidthStyle(_id: string, width: number, visible = true): C
   return { width, minWidth: width };
 }
 
-/** Table is the sum of columns — leftover is empty paper, not dumped into a neighbor. */
+/** Table stretches to at least card width while side-scrolling if columns overflow. */
 export function listTableStyle(tableWidth: number): CSSProperties {
   const w = Math.max(tableWidth, 1);
-  return { width: w, minWidth: w };
+  return { width: `max(100%, ${w}px)`, minWidth: "100%" };
 }
 
 export function listFlexMinStyle(id: string): CSSProperties | undefined {

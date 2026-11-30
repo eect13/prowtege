@@ -38,9 +38,28 @@ export function ColResize({
     <Tip label={coarse ? "Tap to auto-fit column" : "Drag to resize · double-click to auto-fit"}>
       <span
         role="separator"
+        tabIndex={0}
         aria-orientation="vertical"
-        aria-label={coarse ? "Auto-fit column" : "Resize column"}
+        aria-label={coarse ? "Auto-fit column" : "Resize column (ArrowLeft/ArrowRight, Enter to auto-fit)"}
+        aria-valuenow={Math.round(width)}
+        aria-valuemin={40}
+        aria-valuemax={600}
         className="col-resize-handle no-print"
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft") {
+            e.preventDefault();
+            e.stopPropagation();
+            onWidth(width - 16);
+          } else if (e.key === "ArrowRight") {
+            e.preventDefault();
+            e.stopPropagation();
+            onWidth(width + 16);
+          } else if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            e.stopPropagation();
+            onFit?.();
+          }
+        }}
         onDoubleClick={(e) => {
           e.preventDefault();
           e.stopPropagation();

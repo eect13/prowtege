@@ -16,7 +16,7 @@ import {
   checkRegisterRows,
   customerRows,
   employeeRows,
-  exportCsv,
+  exportCsvWithOutcome,
   invoiceRows,
   ledgerRows,
   receiptRows,
@@ -50,17 +50,19 @@ async function saveCsv(
   rowsOrBuild: Array<Record<string, string | number>> | (() => Array<Record<string, string | number>>),
 ) {
   try {
-    const saved = await withBusyStatus(
+    const outcome = await withBusyStatus(
       "Preparing CSV…",
       async (report) => {
         report(25, "Building rows…");
         const rows = typeof rowsOrBuild === "function" ? rowsOrBuild() : rowsOrBuild;
         report(75, `Writing ${rows.length.toLocaleString()} rows…`);
-        return await exportCsv(filename, rows);
+        return await exportCsvWithOutcome(filename, rows);
       },
       { initialProgress: 10 },
     );
-    if (saved) toast.success("Downloaded CSV.");
+    if (outcome === "saved") toast.success(`Saved ${filename}.`);
+    else if (outcome === "shared") toast.success(`Shared ${filename}.`);
+    else if (outcome === "downloaded") toast.success(`Downloaded ${filename}.`);
   } catch (err) {
     toast.error(err instanceof Error ? err.message : "Could not export CSV.");
   }

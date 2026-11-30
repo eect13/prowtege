@@ -25,7 +25,7 @@ export function ListToolbar({
         className="register-toolbar-search h-11 min-h-11"
         aria-label={label}
       />
-      <div className="register-toolbar-actions">{children}</div>
+      {children ? <div className="register-toolbar-actions">{children}</div> : null}
     </div>
   );
 }
@@ -57,7 +57,7 @@ export function FilterPills<T extends string>({
           key={opt.id}
           type="button"
           size="sm"
-          className="min-h-11 shrink-0 md:min-h-9"
+          className="min-h-11 shrink-0 rounded-full md:min-h-9"
           variant={value === opt.id ? "default" : "ghost"}
           aria-pressed={value === opt.id}
           onClick={() => onChange(opt.id)}

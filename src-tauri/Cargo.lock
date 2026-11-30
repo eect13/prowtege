@@ -2720,7 +2720,7 @@ dependencies = [
 
 [[package]]
 name = "prowtege"
-version = "5.6.0"
+version = "5.8.0"
 dependencies = [
  "rusqlite",
  "serde",

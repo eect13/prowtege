@@ -164,6 +164,7 @@ export function NewCompanyDialog({
 }) {
   const [name, setName] = useState("");
   function create() {
+    if (!name.trim()) return;
     const id = onCreate(name);
     if (id) toast.success("Blank books. Add a bank to begin.");
     setName("");

@@ -68,8 +68,8 @@ const DEEP_DIVE_STEPS: TutorialStep[] = [
   },
   {
     id: "reconcile",
-    title: "Bank Reconciliation",
-    body: "Match your bank statement date & ending balance, tick cleared lines (Space), and finish. Finished statements lock automatically against duplicate re-reconciliation, and edits log cleanly to Audit.",
+    title: "Bank Reconciliation (Step-by-Step)",
+    body: "1) Pick a Bank & Statement date (Beginning pulls from the prior finished statement). 2) Enter your bank's Statement ending balance — or click Fill from Cleared / Match book. 3) Click Tick cleared (or press Space) for cleared deposits/payments and post any bank fee/interest below. 4) When Cleared & Explained differences both reach 0.00, click Finish statement — if blocked, use the live blocker banner next to Finish for one-click unblock actions.",
     route: "/reconcile",
     actionLabel: "Open Reconcile",
   },
@@ -105,6 +105,9 @@ const DEEP_DIVE_STEPS: TutorialStep[] = [
 ];
 
 const FULL_STEPS: TutorialStep[] = [...QUICK_STEPS, ...DEEP_DIVE_STEPS];
+
+export const QUICK_STEP_COUNT = QUICK_STEPS.length;
+export const FULL_STEP_COUNT = FULL_STEPS.length;
 
 const SEEN_KEY = "prowtege-tutorial-seen-v1";
 
@@ -292,6 +295,7 @@ export function AppTutorial() {
             type="button"
             size="icon"
             variant="ghost"
+            data-coach-btn
             className="size-7"
             aria-label="Minimize Coach Dock"
             onClick={() => setCoachState((prev) => ({ ...prev, collapsed: true }))}
@@ -303,6 +307,7 @@ export function AppTutorial() {
             type="button"
             size="icon"
             variant="ghost"
+            data-coach-btn
             className="size-7"
             aria-label="Close Coach Dock"
             onClick={closeDock}

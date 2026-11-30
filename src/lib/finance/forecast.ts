@@ -1,5 +1,5 @@
 import { addDaysIso, todayIso } from "./format";
-import { billBalance, invoiceBalance, openPayables, totalCash } from "./ledger";
+import { billBalance, invoiceBalance, invoiceTotal, openPayables, spendableCash, totalCash } from "./ledger";
 import { cashDailyDeltasByBank } from "./register";
 import type { BudgetItem, FinanceData } from "./types";
 
@@ -82,7 +82,7 @@ function slotsFor(data: FinanceData, month: string, cache: Map<string, CoverSlot
   const hit = cache.get(month);
   if (hit) return hit;
   const slots = data.budgetItems
-    .filter((item) => item.startMonth <= month && item.amount > 0)
+    .filter((item) => item.startMonth.trim().length > 0 && item.startMonth <= month && item.amount > 0)
     .map((item) => ({ item, covered: 0, words: nameWords(item.name) }));
   cache.set(month, slots);
   return slots;
@@ -143,11 +143,31 @@ function coverByMonth(data: FinanceData, fromMonth: string): Map<string, CoverSl
     claim(slots, "outflow", bill.amount, "", bill.memo ?? "", bill.accountId ?? "", false);
   }
   for (const inv of data.invoices) {
-    if (inv.status !== "sent" && inv.status !== "partial") continue;
+    if (inv.status !== "sent" && inv.status !== "partial" && inv.status !== "paid") continue;
     const month = monthOf(inv.dueDate || inv.date);
     const slots = take(month);
     if (!slots) continue;
-    claim(slots, "inflow", invoiceBalance(data, inv.id), "", "", "", true);
+    const amt = inv.status === "paid" ? inv.payments.reduce((s, p) => s + p.amount, 0) : invoiceTotal(data, inv.id);
+    claim(slots, "inflow", amt, "", "", "", true);
+  }
+  for (const r of data.receipts) {
+    if (r.kind !== "cash-sale" || r.status !== "posted") continue;
+    const slots = take(monthOf(r.date));
+    if (!slots) continue;
+    claim(slots, "inflow", r.amount, r.receivedFrom ?? "", r.memo ?? "", "", true);
+  }
+  for (const j of data.journals) {
+    if (j.sourceType !== "expense" && j.sourceType !== "deposit") continue;
+    const slots = take(monthOf(j.date));
+    if (!slots) continue;
+    const kind = j.sourceType === "deposit" ? "inflow" : "outflow";
+    for (const line of j.lines) {
+      const bankAccount = data.accounts.find((a) => a.id === line.accountId && a.bankId);
+      if (bankAccount) continue;
+      const amt = kind === "inflow" ? line.credit : line.debit;
+      if (amt <= 0) continue;
+      claim(slots, kind, amt, "", `${j.description} ${line.memo}`, line.accountId, kind === "inflow");
+    }
   }
   return cache;
 }
@@ -182,16 +202,17 @@ export function budgetItemCovered(data: FinanceData, item: BudgetItem, month: st
 }
 
 export function cashForecast(data: FinanceData, days = 90, asOf = forecastAsOf(data)): ForecastPoint[] {
+  const dayCount = Math.max(1, Math.min(1825, Math.round(Number.isFinite(days) ? days : 90)));
   const start = asOf;
   const thisMonth = start.slice(0, 7);
-  const activeBanks = new Set(data.banks.filter((b) => !b.archived).map((b) => b.id));
+  const activeBanks = new Set(data.banks.filter((b) => !b.archived && !b.isSafekeeping).map((b) => b.id));
   let futurePending = 0;
   for (const chk of data.checks) {
     if (chk.status !== "pending") continue;
     if (!activeBanks.has(chk.bankId)) continue;
     if ((chk.postDate || chk.issueDate) >= start) futurePending += chk.amount;
   }
-  let cash = totalCash(data) + futurePending;
+  let cash = spendableCash(data, addDaysIso(start, -1)) + futurePending;
   const points: ForecastPoint[] = [];
   const inByDate = new Map<string, number>();
   const outByDate = new Map<string, number>();
@@ -204,6 +225,7 @@ export function cashForecast(data: FinanceData, days = 90, asOf = forecastAsOf(d
   }
   for (const chk of data.checks) {
     if (chk.status !== "pending") continue;
+    if (!activeBanks.has(chk.bankId)) continue;
     const when = chk.postDate || chk.issueDate;
     if (when >= start) bump(outByDate, when, chk.amount);
   }
@@ -213,7 +235,7 @@ export function cashForecast(data: FinanceData, days = 90, asOf = forecastAsOf(d
     bump(outByDate, due < start ? start : due, billBalance(bill));
   }
 
-  for (let i = 0; i < days; i += 1) {
+  for (let i = 0; i < dayCount; i += 1) {
     const date = addDaysIso(start, i);
     let inflows = inByDate.get(date) ?? 0;
     let outflows = outByDate.get(date) ?? 0;
@@ -243,7 +265,7 @@ export function projectedCash(data: FinanceData): number {
 }
 
 /**
- * Strict bank-assigned daily ending balance matrix across `days` (1–365).
+ * Strict bank-assigned daily ending balance matrix across `days` (1–1,825).
  * Accumulates opening balance before `asOf` plus daily dated inflows/outflows (including pending/PDCs and transfers)
  * for each active bank so every row shows that day's ending balance per bank and combined Total.
  */
@@ -253,7 +275,7 @@ export function bankDailyBalanceForecast(
   asOf = todayIso(),
   opts?: { includeSafekeeping?: boolean },
 ): BankDailyMatrix {
-  const dayCount = Math.max(1, Math.min(365, Math.round(Number.isFinite(days) ? days : 30)));
+  const dayCount = Math.max(1, Math.min(1825, Math.round(Number.isFinite(days) ? days : 30)));
   const start = asOf;
   const endDate = addDaysIso(start, dayCount - 1);
   const includeSk = opts?.includeSafekeeping !== false;

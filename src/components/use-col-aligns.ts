@@ -124,23 +124,28 @@ export function useColAligns<K extends string>(
     } catch {
       useSaved = false;
     }
+    let next = buildDefaults();
     try {
       const raw = useSaved && alignMode === "smart" ? readStoragePref(storageKey) : null;
       if (raw) {
         const saved = JSON.parse(raw) as Record<string, unknown>;
-        const next = buildDefaults();
         for (const id of ids) {
           const v = saved[id];
           if (v === "left" || v === "center" || v === "right") next[id] = v;
         }
-        setAligns(next);
-      } else {
-        setAligns(buildDefaults());
       }
     } catch {
-      setAligns(buildDefaults());
+      next = buildDefaults();
     }
-    setHydrated(true);
+    setAligns((prev) => {
+      const prevKeys = Object.keys(prev) as K[];
+      const nextKeys = Object.keys(next) as K[];
+      if (prevKeys.length === nextKeys.length && nextKeys.every((k) => prev[k] === next[k])) {
+        return prev;
+      }
+      return next;
+    });
+    setHydrated((prev) => (prev ? prev : true));
   }, [storageKey, ids, buildDefaults, alignMode]);
 
   useEffect(() => {

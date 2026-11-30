@@ -32,7 +32,7 @@ export function customerStatement(data: FinanceData, customerId: string, asOf: s
   const lines: StatementLine[] = [];
   for (const inv of data.invoices) {
     if (inv.customerId !== customerId) continue;
-    if (inv.status === "void") continue;
+    if (inv.status === "draft") continue;
     if (inv.date > asOf) continue;
     const open = invoiceBalance(data, inv.id, asOf);
     if (open <= 0) continue;

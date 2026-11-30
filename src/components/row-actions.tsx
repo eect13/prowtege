@@ -38,6 +38,7 @@ function MoreMenu({ items }: { items: RowMenuItem[] }) {
           <Button
             size="row"
             variant="outline"
+            data-row-action-btn
             aria-label="More actions"
             className="size-8 min-h-8 min-w-8 shrink-0 px-0 text-muted-foreground hover:text-foreground"
           >

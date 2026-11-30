@@ -92,7 +92,7 @@ export function fxDocumentRows(data: FinanceData, asOf?: string): FxDocRow[] {
   const rows: FxDocRow[] = [];
   const push = (kind: string, number: string, date: string, party: string, homeCents: number) => {
     if (asOf && date && date > asOf) return;
-    const conv = convertCents(homeCents, home, secondary, rates, asOf || date);
+    const conv = convertCents(homeCents, home, secondary, rates, date || asOf);
     rows.push({
       kind,
       number,
@@ -105,7 +105,7 @@ export function fxDocumentRows(data: FinanceData, asOf?: string): FxDocRow[] {
     });
   };
   for (const inv of data.invoices ?? []) {
-    if (inv.status === "void") continue;
+    if (inv.status === "void" || inv.status === "draft") continue;
     const sub = invoiceSubtotal(inv.lines);
     push("Invoice", inv.number, inv.date, cust.get(inv.customerId) || "", sub + invoiceTax(sub, inv.taxRate, inv.taxRate > 0));
   }
@@ -114,7 +114,7 @@ export function fxDocumentRows(data: FinanceData, asOf?: string): FxDocRow[] {
     push("Bill", bill.number, bill.date, vend.get(bill.vendorId) || "", bill.amount);
   }
   for (const rec of data.receipts ?? []) {
-    if (rec.status === "void") continue;
+    if (rec.status === "void" || rec.status === "held") continue;
     push("Receipt", rec.number, rec.date, rec.receivedFrom || cust.get(rec.customerId || "") || "", rec.amount);
   }
   for (const chk of data.checks ?? []) {
@@ -133,7 +133,7 @@ export function fxDocumentCsvRows(data: FinanceData, asOf?: string): Array<Recor
     Date: r.date,
     Party: r.party,
     [`${home} amount`]: r.homeCents / 100,
-    [`${secondary} amount`]: r.secondaryCents / 100,
+    [`${secondary} amount`]: r.found ? r.secondaryCents / 100 : "",
     Rate: r.found ? r.rate : "",
     Converted: r.found ? "yes" : "no rate",
     Note: FX_BOOKS_DISCLAIMER,

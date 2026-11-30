@@ -10,6 +10,7 @@ export interface PersistStatusState {
   busySince: number | null;
   progress: number | null;
   saveLabel: string;
+  savePending: boolean;
   engine: StorageEngineKind;
   dbPath: string;
   dbSizeBytes: number;
@@ -49,6 +50,7 @@ export const usePersistStatus = create<PersistStatusState>((set) => ({
   busySince: Date.now(),
   progress: 15,
   saveLabel: "",
+  savePending: false,
   engine: "indexeddb",
   dbPath: "",
   dbSizeBytes: 0,
@@ -73,6 +75,7 @@ export const usePersistStatus = create<PersistStatusState>((set) => ({
     set((s) => ({
       phase: s.busyCount > 0 ? "busy" : s.phase === "saving" ? "saving" : "pending",
       saveLabel: label,
+      savePending: true,
       progress: s.busyCount > 0 ? s.progress : s.phase === "saving" ? s.progress : 20,
       errorMessage: null,
     })),
@@ -81,6 +84,7 @@ export const usePersistStatus = create<PersistStatusState>((set) => ({
     set((s) => ({
       phase: s.busyCount > 0 ? "busy" : "saving",
       saveLabel: label,
+      savePending: true,
       busySince: s.busySince ?? Date.now(),
       progress: s.busyCount > 0 ? s.progress : clampProgress(progress),
       errorMessage: null,
@@ -90,6 +94,7 @@ export const usePersistStatus = create<PersistStatusState>((set) => ({
     set((s) => ({
       phase: s.busyCount > 0 ? "busy" : "saved",
       saveLabel: "",
+      savePending: false,
       busySince: s.busyCount > 0 ? s.busySince : null,
       progress: s.busyCount > 0 ? s.progress : null,
       lastSavedAt: Date.now(),
@@ -103,6 +108,7 @@ export const usePersistStatus = create<PersistStatusState>((set) => ({
       phase: "error",
       busySince: null,
       progress: null,
+      savePending: false,
       errorMessage: message,
     }),
 
@@ -126,12 +132,24 @@ export const usePersistStatus = create<PersistStatusState>((set) => ({
   endBusy: () =>
     set((s) => {
       const next = Math.max(0, s.busyCount - 1);
+      const nextPhase: PersistPhase =
+        next > 0
+          ? "busy"
+          : s.errorMessage
+            ? "error"
+            : s.savePending
+              ? s.saveLabel.toLowerCase().includes("saving")
+                ? "saving"
+                : "pending"
+              : s.lastSavedAt
+                ? "saved"
+                : "idle";
       return {
         busyCount: next,
         busyLabel: next === 0 ? "" : s.busyLabel,
         busySince: next === 0 ? null : s.busySince,
         progress: next === 0 ? null : s.progress,
-        phase: next > 0 ? "busy" : s.errorMessage ? "error" : s.lastSavedAt ? "saved" : "idle",
+        phase: nextPhase,
       };
     }),
 

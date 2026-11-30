@@ -96,7 +96,7 @@ const ZERO_PARTS: StatutoryParts = { gross: 0, sssEeEr: 0, phil: 0, pag: 0, wht:
 /** Gross basic + statutory line credits on one posted employee paycheck. */
 export function paycheckStatutoryParts(
   data: FinanceData,
-  check: { id: string; journalId: string; employeeId?: string },
+  check: { id: string; journalId: string; employeeId?: string; amount?: number },
   opts?: { codes?: Map<string, string>; journalsById?: Map<string, JournalEntry> },
 ): StatutoryParts {
   const journal = paycheckJournal(data, check.id, check.journalId, opts?.journalsById);
@@ -110,6 +110,7 @@ export function paycheckStatutoryParts(
   const otherId = codes.get(PH_PAYROLL_CODES.other);
   const erId = codes.get(PH_PAYROLL_CODES.employer);
   let gross = 0;
+  let fallbackExpense = 0;
   let sssEeEr = 0;
   let phil = 0;
   let pag = 0;
@@ -118,6 +119,7 @@ export function paycheckStatutoryParts(
   let employer = 0;
   for (const line of journal.lines) {
     if (payrollId && line.accountId === payrollId) gross += line.debit;
+    if (line.debit > 0 && (!erId || line.accountId !== erId)) fallbackExpense += line.debit;
     if (sssId && line.accountId === sssId) sssEeEr += line.credit;
     if (philId && line.accountId === philId) phil += line.credit;
     if (pagId && line.accountId === pagId) pag += line.credit;
@@ -125,6 +127,7 @@ export function paycheckStatutoryParts(
     if (otherId && line.accountId === otherId) other += line.credit;
     if (erId && line.accountId === erId) employer += line.debit;
   }
+  if (gross === 0) gross = fallbackExpense || (check.amount ?? 0);
   return { gross, sssEeEr, phil, pag, wht, other, employer };
 }
 
@@ -266,18 +269,30 @@ export function withholding1601cRows(
   const codes = accountIdsByCode(data);
   const journalsById = new Map(data.journals.map((j) => [j.id, j]));
   const empById = new Map((data.employees ?? []).map((e) => [e.id, e]));
+  const revDates = new Map<string, string>();
+  for (const j of data.journals) {
+    if (j.sourceType === "reversal" && j.sourceId) revDates.set(j.sourceId, j.date);
+  }
   const checks = [...(data.checks ?? [])]
     .filter((c) => c.employeeId)
     .filter((c) => {
-      const date = c.postDate || c.issueDate;
-      return date && date >= from && date <= to && c.status !== "voided" && c.status !== "bounced";
+      const date = c.issueDate;
+      if (!date || date < from || date > to) return false;
+      if (c.status === "voided" || c.status === "bounced") {
+        const revDate =
+          (c.reversalJournalId && journalsById.get(c.reversalJournalId)?.date) ||
+          revDates.get(c.journalId) ||
+          "";
+        if (!revDate || revDate <= to) return false;
+      }
+      return true;
     })
-    .sort((a, b) => (a.postDate || a.issueDate).localeCompare(b.postDate || b.issueDate) || a.id.localeCompare(b.id));
+    .sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.id.localeCompare(b.id));
 
   for (const check of checks) {
     const emp = check.employeeId ? empById.get(check.employeeId) : undefined;
     const parts = paycheckStatutoryParts(data, check, { codes, journalsById });
-    const date = check.postDate || check.issueDate;
+    const date = check.issueDate;
     const period = date.slice(0, 7);
     rows.push({
       Period: period,

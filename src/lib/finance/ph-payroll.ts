@@ -100,15 +100,21 @@ function pagMonthly(monthlyCents: number): { ee: number; er: number } {
   return { ee: share, er: share };
 }
 
-/** TRAIN monthly withholding on taxable compensation (cents) — BIR RR 11-2018 Annex E (2023–2026). */
+/** TRAIN annual tax due on annual taxable compensation (cents) — RA 10963 graduated table (2023–2026). */
+export function birAnnualCents(annualTaxableCents: number): number {
+  const a = Math.max(0, Math.round(annualTaxableCents));
+  if (a <= 25_000_000) return 0;
+  if (a <= 40_000_000) return Math.round((a - 25_000_000) * 0.15);
+  if (a <= 80_000_000) return 2_250_000 + Math.round((a - 40_000_000) * 0.2);
+  if (a <= 200_000_000) return 10_250_000 + Math.round((a - 80_000_000) * 0.25);
+  if (a <= 800_000_000) return 40_250_000 + Math.round((a - 200_000_000) * 0.3);
+  return 220_250_000 + Math.round((a - 800_000_000) * 0.35);
+}
+
+/** TRAIN monthly withholding on taxable compensation (cents) via exact annualized brackets (2023–2026). */
 export function birMonthlyCents(taxableCents: number): number {
   const t = Math.max(0, Math.round(taxableCents));
-  if (t <= 2_083_300) return 0;
-  if (t <= 3_333_300) return Math.round((t - 2_083_300) * 0.15);
-  if (t <= 6_666_700) return 187_500 + Math.round((t - 3_333_300) * 0.2);
-  if (t <= 16_666_700) return 854_167 + Math.round((t - 6_666_700) * 0.25);
-  if (t <= 66_666_700) return 3_354_167 + Math.round((t - 16_666_700) * 0.3);
-  return 18_354_167 + Math.round((t - 66_666_700) * 0.35);
+  return Math.round(birAnnualCents(t * 12) / 12);
 }
 
 function share(monthly: number, period: PayPeriod): number {
@@ -128,8 +134,9 @@ export function computePhPayroll(input: {
     return { ...ZERO };
   }
   if (!input.statutory) {
+    const monthlyGross = monthlyFromPeriod(gross, period);
     const net = gross - extra;
-    return { ...ZERO, extra, net, employeeDeduct: extra };
+    return { ...ZERO, monthlyGross, extra, net, employeeDeduct: extra };
   }
   const monthlyGross = monthlyFromPeriod(gross, period);
   const sss = sssMonthly(monthlyGross);

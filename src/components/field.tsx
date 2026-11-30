@@ -10,21 +10,29 @@ function existingId(node: ReactNode): string | undefined {
 export function Field({
   label,
   htmlFor,
+  error,
   children,
 }: {
   label: string;
   htmlFor?: string;
+  error?: string;
   children: ReactNode;
 }) {
   const autoId = useId();
+  const errId = useId();
   const kids = Children.toArray(children);
   const first = kids[0];
   const given = htmlFor || existingId(first);
   const id = given || autoId;
-  const wired =
-    !given && isValidElement(first)
-      ? [cloneElement(first as ReactElement<{ id?: string }>, { id }), ...kids.slice(1)]
-      : children;
+  const wired = isValidElement(first)
+    ? [
+        cloneElement(first as ReactElement<{ id?: string; "aria-invalid"?: boolean; "aria-describedby"?: string }>, {
+          ...(!given ? { id } : {}),
+          ...(error ? { "aria-invalid": true, "aria-describedby": errId } : {}),
+        }),
+        ...kids.slice(1),
+      ]
+    : children;
 
   return (
     <div className="flex flex-col gap-2">
@@ -42,6 +50,11 @@ export function Field({
         {label}
       </Label>
       {wired}
+      {error ? (
+        <p id={errId} role="alert" className="text-xs font-medium text-debit">
+          {error}
+        </p>
+      ) : null}
     </div>
   );
 }

@@ -35,7 +35,7 @@ export function DisplayZoomHeaderControl({ className }: { className?: string }) 
       <Tip label={`Display zoom ${percent}% — click to reset`}>
         <button
           type="button"
-          className="ui-zoom-pct min-w-[2.75rem] px-0.5 text-center text-[11px] font-medium tabular-nums text-muted-foreground hover:text-foreground"
+          className="ui-zoom-pct min-h-6 min-w-[2.75rem] px-0.5 text-center text-[11px] font-medium tabular-nums text-muted-foreground hover:text-foreground"
           aria-label={`Display zoom ${percent} percent. Tap to reset`}
           onClick={reset}
         >
@@ -115,9 +115,33 @@ export function ListTypeSettings() {
             Body text in every register and list. Default 12px. Same slider as Register / Reconcile View.
           </p>
         </div>
-        <span className="min-w-[3.25rem] text-center text-sm font-medium tabular-nums" aria-live="polite">
-          {font}px
-        </span>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-8"
+            aria-label="Smaller list type"
+            disabled={font <= 10}
+            onClick={() => updateSettings({ registerFontSize: Math.max(10, font - 1) })}
+          >
+            <Minus className="size-3.5" />
+          </Button>
+          <span className="min-w-[3.25rem] text-center text-sm font-medium tabular-nums" aria-live="polite">
+            {font}px
+          </span>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            className="size-8"
+            aria-label="Larger list type"
+            disabled={font >= 18}
+            onClick={() => updateSettings({ registerFontSize: Math.min(18, font + 1) })}
+          >
+            <Plus className="size-3.5" />
+          </Button>
+        </div>
       </div>
       <input
         type="range"
@@ -142,7 +166,7 @@ export function DateFormatSettings() {
       <div className="min-w-0">
         <p className="text-sm font-medium">Date format</p>
         <p className="text-xs text-muted-foreground">
-          Lists, desk, Close, and print. Typed dates stay MM/DD/YYYY.
+          Applies to lists, Desk, Close, print, and date entry.
         </p>
       </div>
       <div className="flex flex-wrap gap-2" role="group" aria-label="Date format">

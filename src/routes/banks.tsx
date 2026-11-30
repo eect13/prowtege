@@ -43,10 +43,12 @@ import { CardGrid } from "@/components/doc-cards";
 import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 import { bankRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import { formatMoney, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { bookByBankId, pendingByBankId, safekeepingCash, spendableCash } from "@/lib/finance/ledger";
-import { openPostDialog } from "@/components/register-post";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
+import { detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/register";
+import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
+import { ShopTick } from "@/components/shop-tick";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import type { Bank } from "@/lib/finance/types";
@@ -95,6 +97,10 @@ function BanksPage() {
 
   const [dialog, setDialog] = useState<"bank" | "money" | "transfer" | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [pendingDup, setPendingDup] = useState<{
+    match: DuplicateMatch;
+    mode: "money" | "transfer";
+  } | null>(null);
   const [view, setView] = useListView("banks");
   const [query, setQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "active" | "closed">("all");
@@ -170,69 +176,168 @@ function BanksPage() {
     if (!table) return;
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
   }
+  const firstSkEligibleId = useMemo(
+    () => sorted.find((b) => !b.archived && !b.isSafekeeping && !skByParent.has(b.id))?.id ?? "",
+    [sorted, skByParent],
+  );
+  const defaultActiveBankId = useMemo(
+    () => banks.find((b) => !b.archived && !b.isSafekeeping)?.id ?? banks.find((b) => !b.archived)?.id ?? "",
+    [banks],
+  );
+  function commitMoney(bypassDuplicate = false) {
+    if (!moneyForm.bankId) return toast.error("Select a bank.");
+    const parsed = parseStrictAmountCents(moneyForm.amount);
+    if (!parsed.ok) return toast.error(parsed.error);
+    if (moneyForm.kind === "expense" && !moneyForm.accountId) return toast.error("Pick an expense account.");
+    const bankName = banks.find((b) => b.id === moneyForm.bankId)?.nickname ?? "bank";
+    try {
+      if (!bypassDuplicate) {
+        const dup = detectPreSaveDuplicate(data, {
+          bankId: moneyForm.bankId,
+          date: moneyForm.date,
+          amount: parsed.cents,
+          direction: moneyForm.kind === "deposit" ? "in" : "out",
+          kind: moneyForm.kind,
+        });
+        if (dup) {
+          setPendingDup({ match: dup, mode: "money" });
+          return;
+        }
+      }
+      const money = formatMoney(parsed.cents, settings.currency);
+      if (moneyForm.kind === "deposit") {
+        addDeposit({
+          bankId: moneyForm.bankId,
+          date: moneyForm.date,
+          amount: parsed.cents,
+          memo: moneyForm.memo,
+          accountId: moneyForm.accountId || undefined,
+        });
+        toast.success(`Deposit — ${money} to ${bankName}.`);
+      } else {
+        addExpense({
+          bankId: moneyForm.bankId,
+          date: moneyForm.date,
+          amount: parsed.cents,
+          memo: moneyForm.memo,
+          accountId: moneyForm.accountId,
+        });
+        toast.success(`Expense — ${money} paid from ${bankName}.`);
+      }
+      setDialog(null);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not post.");
+    }
+  }
+  function commitTransfer(bypassDuplicate = false) {
+    if (!transferForm.fromId || !transferForm.toId) return toast.error("Pick both source and destination banks.");
+    if (transferForm.fromId === transferForm.toId) return toast.error("Choose two different banks.");
+    const parsed = parseStrictAmountCents(transferForm.amount);
+    if (!parsed.ok) return toast.error(parsed.error);
+    const fromName = banks.find((b) => b.id === transferForm.fromId)?.nickname ?? "bank";
+    const toName = banks.find((b) => b.id === transferForm.toId)?.nickname ?? "bank";
+    try {
+      if (!bypassDuplicate) {
+        const dup = detectPreSaveDuplicate(data, {
+          bankId: transferForm.fromId,
+          date: transferForm.date,
+          amount: parsed.cents,
+          direction: "out",
+          kind: "transfer",
+        });
+        if (dup) {
+          setPendingDup({ match: dup, mode: "transfer" });
+          return;
+        }
+      }
+      transferBanks({
+        fromId: transferForm.fromId,
+        toId: transferForm.toId,
+        date: transferForm.date,
+        amount: parsed.cents,
+        memo: transferForm.memo,
+      });
+      setDialog(null);
+      toast.success(`Transfer — ${formatMoney(parsed.cents, settings.currency)} moved from ${fromName} to ${toName}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not transfer.");
+    }
+  }
+  function openBankDialog() {
+    setBankForm({
+      name: "",
+      nickname: "",
+      accountNumber: "",
+      opening: "",
+      isSafekeeping: false,
+      parentBankId: "",
+    });
+    setDialog("bank");
+  }
+  function openMoneyDialog(presetBankId?: string, kind: "deposit" | "expense" = "deposit") {
+    setPendingDup(null);
+    setMoneyForm({
+      bankId: presetBankId ?? defaultActiveBankId,
+      kind,
+      amount: "",
+      date: todayIso(),
+      memo: "",
+      accountId: "",
+    });
+    setDialog("money");
+  }
+  function openTransferDialog(opts?: { fromId?: string; toId?: string; amount?: string; memo?: string }) {
+    setPendingDup(null);
+    setTransferForm({
+      fromId: opts?.fromId ?? defaultActiveBankId,
+      toId: opts?.toId ?? "",
+      amount: opts?.amount ?? "",
+      date: todayIso(),
+      memo: opts?.memo ?? "",
+    });
+    setDialog("transfer");
+  }
+
   function bankContextMenu(e: React.MouseEvent, bank: Bank) {
     const book = books[bank.id] ?? 0;
-    const parent = bank.parentBankId ? banks.find((b) => b.id === bank.parentBankId && !b.archived) : undefined;
     const hasSkChild = Boolean(skByParent.get(bank.id));
     const items: ContextMenuEntry[] = [
       { label: "Edit bank details", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bank", bank.id) },
       { label: "View bank register", onSelect: () => void navigate({ to: "/register", search: { bank: bank.id } }) },
       { label: "Reconcile", onSelect: () => void navigate({ to: "/reconcile", search: { bank: bank.id } }) },
-      ...(bank.isSafekeeping && parent
+      ...(!bank.archived && !bank.isSafekeeping && !hasSkChild
         ? [
             {
-              label: `Deposit to ${parent.nickname}…`,
-              icon: <ArrowLeftRight className="size-3.5" />,
+              label: `+ Add ${bank.nickname}-SK safekeeping`,
+              icon: <Plus className="size-3.5" />,
               onSelect: () => {
-                setTransferForm({
-                  fromId: bank.id,
-                  toId: parent.id,
-                  amount: book > 0 ? String(book / 100) : "",
-                  date: todayIso(),
-                  memo: `Deposit ${bank.nickname} → ${parent.nickname}`,
-                });
-                setDialog("transfer");
+                try {
+                  addSafekeepingForBank(bank.id);
+                  toast.success(`Added ${bank.nickname}-SK.`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not add safekeeping.");
+                }
               },
             },
           ]
-        : !bank.archived && !bank.isSafekeeping && !hasSkChild
-          ? [
-              {
-                label: `+ Add ${bank.nickname}-SK safekeeping`,
-                icon: <Plus className="size-3.5" />,
-                onSelect: () => {
-                  try {
-                    addSafekeepingForBank(bank.id);
-                    toast.success(`Added ${bank.nickname}-SK.`);
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Could not add safekeeping.");
-                  }
-                },
-              },
-            ]
-          : []),
-      "separator",
-      {
-        label: "Record deposit…",
-        onSelect: () => {
-          setMoneyForm({ bankId: bank.id, kind: "deposit", amount: "", date: todayIso(), memo: "", accountId: "" });
-          setDialog("money");
-        },
-      },
-      {
-        label: "Record expense…",
-        onSelect: () => {
-          setMoneyForm({ bankId: bank.id, kind: "expense", amount: "", date: todayIso(), memo: "", accountId: "" });
-          setDialog("money");
-        },
-      },
-      {
-        label: "Transfer from this bank…",
-        onSelect: () => {
-          setTransferForm({ fromId: bank.id, toId: "", amount: "", date: todayIso(), memo: "" });
-          setDialog("transfer");
-        },
-      },
+        : []),
+      ...(!bank.archived
+        ? [
+            "separator" as const,
+            {
+              label: "Record deposit…",
+              onSelect: () => openMoneyDialog(bank.id, "deposit"),
+            },
+            {
+              label: "Record expense…",
+              onSelect: () => openMoneyDialog(bank.id, "expense"),
+            },
+            {
+              label: "Transfer from this bank…",
+              onSelect: () => openTransferDialog({ fromId: bank.id }),
+            },
+          ]
+        : ["separator" as const]),
       {
         label: bank.archived ? "Reopen bank" : "Archive (close) bank",
         onSelect: () => {
@@ -274,7 +379,7 @@ function BanksPage() {
       wide
       actions={
         <>
-          <CsvButton filename="banks.csv" rows={bankRows(data)} visible={vis.on} />
+          <CsvButton filename="banks.csv" rows={bankRows({ ...data, banks: sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -282,14 +387,17 @@ function BanksPage() {
           <Button asChild variant="outline">
             <Link to="/reconcile">Reconcile</Link>
           </Button>
-          <Button variant="outline" onClick={() => setDialog("transfer")}>
+          <Button variant="outline" onClick={() => openTransferDialog()}>
             <ArrowLeftRight />
             Transfer
           </Button>
-          <Button variant="outline" onClick={() => setDialog("money")}>
+          <Button variant="outline" onClick={() => openMoneyDialog()}>
             Record
           </Button>
-          <Button onClick={() => setDialog("bank")}>
+          <Button
+            data-coach={!sorted.some((b) => !b.archived && !b.isSafekeeping && !skByParent.has(b.id)) ? "banks-add-sk" : undefined}
+            onClick={openBankDialog}
+          >
             <Plus />
             Add bank
           </Button>
@@ -335,9 +443,10 @@ function BanksPage() {
         <ListViewMenu
           layout={view}
           onLayout={setView}
-          hiddenCount={vis.hiddenCount}
-          extra={viewColumnExtra(BANK_CHIPS, vis)}
-          onFitAll={fitAll}
+          hiddenCount={view === "list" ? vis.hiddenCount : undefined}
+          extra={view === "list" ? viewColumnExtra(BANK_CHIPS, vis) : undefined}
+          onFitAll={view === "list" ? fitAll : undefined}
+          onResetWidths={view === "list" ? cols.resetWidths : undefined}
         />
       </ListToolbar>
       {view === "grid" ? (
@@ -345,9 +454,12 @@ function BanksPage() {
         {(bank) => {
             const book = books[bank.id] ?? 0;
             const pending = pendingMap[bank.id] ?? 0;
+            const coachSkEligible = !bank.archived && !bank.isSafekeeping && !skByParent.has(bank.id);
+            const firstSkEligibleId = sorted.find((b) => !b.archived && !b.isSafekeeping && !skByParent.has(b.id))?.id;
             return (
               <div
-                className="item-card cursor-pointer text-left"
+                data-coach={coachSkEligible && bank.id === firstSkEligibleId ? "banks-add-sk" : undefined}
+                className={cn("item-card cursor-pointer text-left", bank.archived && "bg-muted/35")}
                 {...openProps("bank", bank.id, { click: true })}
                 onContextMenu={(e) => bankContextMenu(e, bank)}
               >
@@ -388,44 +500,62 @@ function BanksPage() {
             );
           }}
       </CardGrid>
-      ) : (
-        <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none" {...vis.hideAttrs}>
+      ) : (() => {
+        const visibleBankKeys = (Object.keys(BANK_COLS) as Array<keyof typeof BANK_COLS>).filter((id) => vis.on[id] !== false);
+        const bankColSpan = Math.max(1, visibleBankKeys.length);
+        return (
+        <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none">
           <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
             <colgroup>
-              {(Object.keys(BANK_COLS) as Array<keyof typeof BANK_COLS>).map((id) => (
-                <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], vis.on[id] !== false)} data-col={id} />
+              {visibleBankKeys.map((id) => (
+                <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
               ))}
             </colgroup>
             <thead>
               <tr className="border-b border-border text-muted-foreground">
-                <SortHeader label="Nickname" column="nickname" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.nickname} onWidth={(n) => cols.setWidth("nickname", n)} onFit={() => fit("nickname", "Nickname")}  align={colAligns.aligns.nickname ?? "center"} onAlign={(a) => colAligns.setAlign("nickname", a)} />
-                <SortHeader label="Bank" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Bank")} align={colAligns.aligns.name ?? "center"} onAlign={(a) => colAligns.setAlign("name", a)} fill />
-                <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} />
-                <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-                <SortHeader label="Book" column="book" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.book} onWidth={(n) => cols.setWidth("book", n)} onFit={() => fit("book", "Book")} align={colAligns.aligns.book ?? "center"} onAlign={(a) => colAligns.setAlign("book", a)} />
-                <SortHeader label="Pending" column="pending" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.pending} onWidth={(n) => cols.setWidth("pending", n)} onFit={() => fit("pending", "Pending")} align={colAligns.aligns.pending ?? "center"} onAlign={(a) => colAligns.setAlign("pending", a)} />
-                <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+                {vis.on.nickname !== false ? (
+                  <SortHeader label="Nickname" column="nickname" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.nickname} onWidth={(n) => cols.setWidth("nickname", n)} onFit={() => fit("nickname", "Nickname")} align={colAligns.aligns.nickname ?? "center"} onAlign={(a) => colAligns.setAlign("nickname", a)} fill={vis.on.name === false} />
+                ) : null}
+                {vis.on.name !== false ? (
+                  <SortHeader label="Bank" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Bank")} align={colAligns.aligns.name ?? "center"} onAlign={(a) => colAligns.setAlign("name", a)} fill />
+                ) : null}
+                {vis.on.number !== false ? (
+                  <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} />
+                ) : null}
+                {vis.on.status !== false ? (
+                  <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
+                ) : null}
+                {vis.on.book !== false ? (
+                  <SortHeader label="Book" column="book" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.book} onWidth={(n) => cols.setWidth("book", n)} onFit={() => fit("book", "Book")} align={colAligns.aligns.book ?? "center"} onAlign={(a) => colAligns.setAlign("book", a)} />
+                ) : null}
+                {vis.on.pending !== false ? (
+                  <SortHeader label="Pending" column="pending" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.pending} onWidth={(n) => cols.setWidth("pending", n)} onFit={() => fit("pending", "Pending")} align={colAligns.aligns.pending ?? "center"} onAlign={(a) => colAligns.setAlign("pending", a)} />
+                ) : null}
+                {vis.on.actions !== false ? (
+                  <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+                ) : null}
               </tr>
             </thead>
             <tbody>
               {sorted.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                  <td colSpan={bankColSpan} className="px-4 py-8 text-center text-muted-foreground">
                     {banks.length === 0 ? "No banks yet." : "No banks match this search or filter."}
                   </td>
                 </tr>
               ) : (
                 <>
-                  <VirtPad height={listVirt.padTop} colSpan={7} />
+                  <VirtPad height={listVirt.padTop} colSpan={bankColSpan} />
                   {listVirt.items.map((v) => {
                     const bank = sorted[v.index];
                     if (!bank) return null;
                     const book = books[bank.id] ?? 0;
                     const pending = pendingMap[bank.id] ?? 0;
+                    const firstSkEligibleId = sorted.find((b) => !b.archived && !b.isSafekeeping && !skByParent.has(b.id))?.id;
                     return (
                       <tr
                         key={bank.id}
-                        className="border-b border-border/70 last:border-0"
+                        className={cn("border-b border-border/70 last:border-0", bank.archived && "bg-muted/35")}
                         data-focused={pointer.activeId === bank.id ? "true" : undefined}
                         data-row-id={bank.id}
                         aria-current={pointer.activeId === bank.id ? "true" : undefined}
@@ -435,83 +565,85 @@ function BanksPage() {
                           pointer.setActiveId(bank.id);
                           bankContextMenu(e, bank);
                         }}
-                        style={bank.archived ? { opacity: 0.55 } : undefined}
                       >
-                        <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.nickname ?? "center"))} data-col="nickname" data-align={colAligns.aligns.nickname ?? "center"}>
-                          <span className="inline-flex items-center gap-1.5">
-                            <span>{bank.nickname}</span>
-                            {bank.isSafekeeping ? (
-                              <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">SK</span>
-                            ) : null}
-                          </span>
-                        </td>
-                        <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{bank.name}</td>
-                        <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{bank.accountNumber}</td>
-                        <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>{bank.archived ? "Closed" : "Active"}</td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.book ?? "center"))} data-col="book" data-align={colAligns.aligns.book ?? "center"}><Money amount={book} currency={settings.currency} /></td>
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.pending ?? "center"))} data-col="pending" data-align={colAligns.aligns.pending ?? "center"}><Money amount={pending} currency={settings.currency} /></td>
-                        <td className="col-actions" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
-                          <RowActions
-                            primary={
-                              <Button asChild variant="outline" size="row">
-                                <Link to="/register" search={{ bank: bank.id }}>
-                                  Register
-                                </Link>
-                              </Button>
-                            }
-                            items={[
-                              ...(!bank.archived && !bank.isSafekeeping && !skByParent.has(bank.id)
-                                ? [
-                                    {
-                                      label: "+ Add -SK",
-                                      onSelect: () => {
-                                        try {
-                                          addSafekeepingForBank(bank.id);
-                                          toast.success(`Added ${bank.nickname}-SK safekeeping.`);
-                                        } catch (err) {
-                                          toast.error(err instanceof Error ? err.message : "Could not create -SK.");
-                                        }
+                        {vis.on.nickname !== false ? (
+                          <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.nickname ?? "center"))} data-col="nickname" data-align={colAligns.aligns.nickname ?? "center"}>
+                            <span className="inline-flex items-center gap-1.5">
+                              <span>{bank.nickname}</span>
+                              {bank.isSafekeeping ? (
+                                <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">SK</span>
+                              ) : null}
+                            </span>
+                          </td>
+                        ) : null}
+                        {vis.on.name !== false ? (
+                          <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{bank.name}</td>
+                        ) : null}
+                        {vis.on.number !== false ? (
+                          <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{bank.accountNumber}</td>
+                        ) : null}
+                        {vis.on.status !== false ? (
+                          <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>{bank.archived ? "Closed" : "Active"}</td>
+                        ) : null}
+                        {vis.on.book !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.book ?? "center"))} data-col="book" data-align={colAligns.aligns.book ?? "center"}><Money amount={book} currency={settings.currency} /></td>
+                        ) : null}
+                        {vis.on.pending !== false ? (
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.pending ?? "center"))} data-col="pending" data-align={colAligns.aligns.pending ?? "center"}><Money amount={pending} currency={settings.currency} /></td>
+                        ) : null}
+                        {vis.on.actions !== false ? (
+                          <td
+                            className="col-actions"
+                            data-col="actions"
+                            data-coach={!bank.archived && !bank.isSafekeeping && !skByParent.has(bank.id) && bank.id === firstSkEligibleId ? "banks-add-sk" : undefined}
+                            onClick={stopOpen}
+                            onDoubleClick={stopOpen}
+                            onPointerDown={stopOpen}
+                          >
+                            <RowActions
+                              primary={
+                                <Button asChild variant="outline" size="row">
+                                  <Link to="/register" search={{ bank: bank.id }}>
+                                    Register
+                                  </Link>
+                                </Button>
+                              }
+                              items={[
+                                ...(!bank.archived && !bank.isSafekeeping && !skByParent.has(bank.id)
+                                  ? [
+                                      {
+                                        label: "+ Add -SK",
+                                        onSelect: () => {
+                                          try {
+                                            addSafekeepingForBank(bank.id);
+                                            toast.success(`Added ${bank.nickname}-SK safekeeping.`);
+                                          } catch (err) {
+                                            toast.error(err instanceof Error ? err.message : "Could not create -SK.");
+                                          }
+                                        },
                                       },
-                                    },
-                                  ]
-                                : []),
-                              ...(bank.isSafekeeping && bank.parentBankId
-                                ? [
-                                    {
-                                      label: "Deposit",
-                                      onSelect: () => {
-                                        const parent = banks.find((b) => b.id === bank.parentBankId);
-                                        if (!parent) return;
-                                        openPostDialog({
-                                          tab: "transfer",
-                                          bankId: bank.id,
-                                          toBankId: parent.id,
-                                          amountCents: book > 0 ? book : undefined,
-                                          memo: `Deposit ${bank.nickname} → ${parent.nickname}`,
-                                        });
-                                        void navigate({ to: "/register" });
-                                      },
-                                    },
-                                  ]
-                                : []),
-                              {
-                                label: "Delete",
-                                danger: true,
-                                onSelect: () => setDeletingId(bank.id),
-                              },
-                            ]}
-                          />
-                        </td>
+                                    ]
+                                  : []),
+                                {
+                                  label: "Delete",
+                                  danger: true,
+                                  onSelect: () => setDeletingId(bank.id),
+                                },
+                              ]}
+                            />
+                          </td>
+                        ) : null}
                       </tr>
                     );
                   })}
-                  <VirtPad height={listVirt.padBottom} colSpan={7} />
+                  <VirtPad height={listVirt.padBottom} colSpan={bankColSpan} />
                 </>
               )}
             </tbody>
           </table>
         </ListCard>
-      )}
+        );
+      })()}
       <ListPrint
         title="Banks"
         visible={vis.on}
@@ -545,24 +677,23 @@ function BanksPage() {
             <Field label={`Opening balance (${settings.currency})`}>
               <Input value={bankForm.opening} onChange={(e) => setBankForm({ ...bankForm, opening: e.target.value })} inputMode="decimal" placeholder="0.00" />
             </Field>
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2.5 text-sm">
+            <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2 text-sm">
               <div>
                 <p className="font-medium">Safekeeping (-SK) holding account</p>
                 <p className="text-xs text-muted-foreground">Separate from spendable cash until transferred.</p>
               </div>
-              <input
-                type="checkbox"
+              <ShopTick
                 checked={bankForm.isSafekeeping}
-                onChange={(e) =>
+                label="Safekeeping (-SK) holding account"
+                onChange={(checked) =>
                   setBankForm({
                     ...bankForm,
-                    isSafekeeping: e.target.checked,
-                    parentBankId: e.target.checked ? bankForm.parentBankId : "",
+                    isSafekeeping: checked,
+                    parentBankId: checked ? bankForm.parentBankId : "",
                   })
                 }
-                className="size-4 accent-primary"
               />
-            </label>
+            </div>
             {bankForm.isSafekeeping ? (
               <Field label="Linked parent bank (deposit target)">
                 <Select
@@ -587,21 +718,29 @@ function BanksPage() {
             ) : null}
           </div>
           <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setDialog(null)}>
+              Cancel
+            </Button>
             <Button
               onClick={() => {
                 if (!bankForm.name.trim()) return toast.error("Name the bank.");
+                const openRaw = bankForm.opening.trim();
+                const parsedOpening = openRaw
+                  ? parseStrictAmountCents(openRaw, { allowZero: true, allowNegative: true })
+                  : { ok: true as const, cents: 0 };
+                if (!parsedOpening.ok) return toast.error(parsedOpening.error);
                 try {
                   addBank({
                     name: bankForm.name.trim(),
                     nickname: bankForm.nickname.trim() || bankForm.name.trim(),
                     accountNumber: bankForm.accountNumber.trim() || (bankForm.isSafekeeping ? "Safekeeping" : "—"),
-                    openingBalance: parseAmountToCents(bankForm.opening),
+                    openingBalance: parsedOpening.cents,
                     isSafekeeping: bankForm.isSafekeeping,
                     parentBankId: bankForm.isSafekeeping && bankForm.parentBankId ? bankForm.parentBankId : undefined,
                   });
                   setBankForm({ name: "", nickname: "", accountNumber: "", opening: "", isSafekeeping: false, parentBankId: "" });
                   setDialog(null);
-                  toast.success("Bank added.");
+                  toast.success(`Added ${bankForm.nickname.trim() || bankForm.name.trim()}.`);
                 } catch (err) {
                   toast.error(err instanceof Error ? err.message : "Could not add bank.");
                 }
@@ -661,36 +800,10 @@ function BanksPage() {
             </Field>
           </div>
           <DialogFooter>
-            <Button
-              onClick={() => {
-                const amount = parseAmountToCents(moneyForm.amount);
-                if (!moneyForm.bankId || amount <= 0) return toast.error("Bank and amount are required.");
-                try {
-                  if (moneyForm.kind === "deposit") {
-                    addDeposit({
-                      bankId: moneyForm.bankId,
-                      date: moneyForm.date,
-                      amount,
-                      memo: moneyForm.memo,
-                      accountId: moneyForm.accountId || undefined,
-                    });
-                  } else {
-                    if (!moneyForm.accountId) return toast.error("Pick an expense account.");
-                    addExpense({
-                      bankId: moneyForm.bankId,
-                      date: moneyForm.date,
-                      amount,
-                      memo: moneyForm.memo,
-                      accountId: moneyForm.accountId,
-                    });
-                  }
-                  setDialog(null);
-                  toast.success("Posted to the books.");
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not post.");
-                }
-              }}
-            >
+            <Button type="button" variant="outline" onClick={() => setDialog(null)}>
+              Cancel
+            </Button>
+            <Button onClick={() => commitMoney(false)}>
               Post
             </Button>
           </DialogFooter>
@@ -733,28 +846,27 @@ function BanksPage() {
             </Field>
           </div>
           <DialogFooter>
-            <Button
-              onClick={() => {
-                try {
-                  transferBanks({
-                    fromId: transferForm.fromId,
-                    toId: transferForm.toId,
-                    date: transferForm.date,
-                    amount: parseAmountToCents(transferForm.amount),
-                    memo: transferForm.memo,
-                  });
-                  setDialog(null);
-                  toast.success("Transfer posted.");
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not transfer.");
-                }
-              }}
-            >
+            <Button type="button" variant="outline" onClick={() => setDialog(null)}>
+              Cancel
+            </Button>
+            <Button onClick={() => commitTransfer(false)}>
               Transfer
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DuplicateWarningDialog
+        match={pendingDup?.match ?? null}
+        currency={settings.currency}
+        onCancel={() => setPendingDup(null)}
+        onConfirm={() => {
+          const mode = pendingDup?.mode;
+          setPendingDup(null);
+          if (mode === "money") commitMoney(true);
+          else if (mode === "transfer") commitTransfer(true);
+        }}
+      />
 
       <ConfirmDelete
         open={Boolean(deletingId)}

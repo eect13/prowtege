@@ -33,6 +33,7 @@ export function StatStrip({
       className={cn(
         "mb-4 grid gap-2.5 sm:gap-3",
         gridClass,
+        columns === 3 && !compactMobile && "[&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1",
         className,
       )}
     >

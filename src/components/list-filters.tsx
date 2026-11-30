@@ -1,8 +1,8 @@
 import { type ReactNode } from "react";
 import { Filter } from "lucide-react";
+import { DateInput } from "@/components/date-input";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
-import { Input } from "@/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useGlobalPeriod } from "@/lib/period-store";
@@ -15,6 +15,7 @@ import { PhoneFiltersSheet } from "@/components/phone-filters-sheet";
 export type FilterSelect = {
   label: string;
   value: string;
+  defaultValue?: string;
   options: Array<{ value: string; label: string }>;
   onChange: (value: string) => void;
 };
@@ -41,7 +42,7 @@ export function listFiltersActiveCount({
   defaultPreset: DatePreset;
   selects: FilterSelect[];
 }) {
-  return (dateOn && datePreset !== defaultPreset ? 1 : 0) + selects.filter((select) => select.value !== "all").length;
+  return (dateOn && datePreset !== defaultPreset ? 1 : 0) + selects.filter((select) => select.value !== (select.defaultValue ?? "all")).length;
 }
 
 /** Filter controls only — used inside a phone bottom sheet or a desktop popover body. */
@@ -126,27 +127,27 @@ export function ListFiltersPanel({
               All dates
             </Button>
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="grid gap-1">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            <div className="grid gap-1">
               <span className="text-[0.65rem] font-medium text-muted-foreground">Start</span>
-              <Input
-                type="date"
+              <DateInput
+                allowEmpty
                 value={dateFrom ?? ""}
-                onChange={(e) => onDateFrom?.(e.target.value)}
+                onChange={(iso) => onDateFrom?.(iso)}
                 aria-label="From date"
                 className="h-11 min-h-11"
               />
-            </label>
-            <label className="grid gap-1">
+            </div>
+            <div className="grid gap-1">
               <span className="text-[0.65rem] font-medium text-muted-foreground">End</span>
-              <Input
-                type="date"
+              <DateInput
+                allowEmpty
                 value={dateTo ?? ""}
-                onChange={(e) => onDateTo?.(e.target.value)}
+                onChange={(iso) => onDateTo?.(iso)}
                 aria-label="To date"
                 className="h-11 min-h-11"
               />
-            </label>
+            </div>
           </div>
         </div>
       ) : null}
@@ -285,22 +286,7 @@ export function ListFilters({
           </Button>
         </PopoverTrigger>
       </Tip>
-      <PopoverContent
-        className="w-80"
-        align="end"
-        onPointerDownOutside={(event) => {
-          const el = event.target as HTMLElement | null;
-          if (el?.closest("[data-radix-select-content]")) event.preventDefault();
-        }}
-        onInteractOutside={(event) => {
-          const el = event.target as HTMLElement | null;
-          if (el?.closest("[data-radix-select-content]")) event.preventDefault();
-        }}
-        onFocusOutside={(event) => {
-          const el = event.target as HTMLElement | null;
-          if (el?.closest("[data-radix-select-content]")) event.preventDefault();
-        }}
-      >
+      <PopoverContent className="w-[min(22rem,calc(100vw-16px))]" align="end">
         <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Filters</p>
         {panel}
       </PopoverContent>

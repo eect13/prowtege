@@ -1,6 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import * as React from "react";
+import { keepFloatingPickerOutside } from "@/lib/place-fixed";
 import { cn } from "@/lib/utils";
 
 export const Dialog = DialogPrimitive.Root;
@@ -38,11 +39,6 @@ export function DialogContent({ ref, className, overlayClassName, children, onPo
   const dragCleanupRef = React.useRef<(() => void) | null>(null);
 
   React.useEffect(() => () => dragCleanupRef.current?.(), []);
-
-  function keepDateCal(event: { target: EventTarget | null; preventDefault: () => void }) {
-    const node = event.target;
-    if (node instanceof Element && node.closest("[data-date-cal], [data-party-list]")) event.preventDefault();
-  }
 
   function startDrag(event: React.PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
@@ -98,21 +94,21 @@ export function DialogContent({ ref, className, overlayClassName, children, onPo
           onPointerDown?.(event);
         }}
         onPointerDownOutside={(event) => {
-          keepDateCal(event);
+          keepFloatingPickerOutside(event);
           onPointerDownOutside?.(event);
         }}
         onInteractOutside={(event) => {
-          keepDateCal(event);
+          keepFloatingPickerOutside(event);
           onInteractOutside?.(event);
         }}
         onFocusOutside={(event) => {
-          keepDateCal(event);
+          keepFloatingPickerOutside(event);
           onFocusOutside?.(event);
         }}
         {...props}
       >
         {children}
-        <DialogPrimitive.Close className="absolute top-4 right-4 rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground">
+        <DialogPrimitive.Close className="dialog-close-btn absolute top-4 right-4 rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground">
           <X className="size-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>

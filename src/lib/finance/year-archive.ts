@@ -8,6 +8,7 @@ export interface YearArchive {
   kind: typeof YEAR_ARCHIVE_KIND;
   version: 1;
   through: string;
+  condensedJournalId?: string;
   savedAt: string;
   companyName: string;
   invoices: Invoice[];
@@ -86,11 +87,31 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
   const mustKeepForRecon = (bankId: string, recon?: string) =>
     reconciledBanks.has(bankId) && recon !== "reconciled";
 
+  const keptStatementLines = new Set<string>();
+  for (const rec of data.reconHistory ?? []) {
+    if ((rec.statementDate || "") > throughDate) {
+      for (const l of rec.lines ?? []) keptStatementLines.add(`${l.kind}:${l.sourceId}`);
+    }
+  }
+
+  const reversalDateBySource = new Map<string, string>();
+  for (const j of data.journals) {
+    if (j.sourceType === "reversal" && j.sourceId) {
+      const prev = reversalDateBySource.get(j.sourceId);
+      if (!prev || j.date > prev) reversalDateBySource.set(j.sourceId, j.date);
+    }
+  }
+  const revWithin = (sourceId?: string) => {
+    if (!sourceId) return true;
+    const revDate = reversalDateBySource.get(sourceId);
+    return !revDate || revDate <= throughDate;
+  };
+
   const dropInvoices = new Set(
     data.invoices
       .filter((i) => {
         if ((i.status !== "paid" && i.status !== "void") || i.date > throughDate) return false;
-        if (i.payments.some((p) => p.date > throughDate || !jWithin(p.journalId))) return false;
+        if (i.payments.some((p) => p.date > throughDate || !jWithin(p.journalId) || !revWithin(p.journalId))) return false;
         const linked = receiptsByInvoice.get(i.id) ?? [];
         if (
           linked.some(
@@ -99,12 +120,13 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
               r.date > throughDate ||
               !jWithin(r.journalId) ||
               !jWithin(r.reversalJournalId) ||
+              keptStatementLines.has(`${r.kind === "payment" ? "payment" : "receipt"}:${r.id}`) ||
               (r.status !== "void" && mustKeepForRecon(r.bankId, r.recon)),
           )
         ) {
           return false;
         }
-        return jWithin(i.journalId);
+        return jWithin(i.journalId) && revWithin(i.journalId);
       })
       .map((i) => i.id),
   );
@@ -112,11 +134,13 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
     data.receipts
       .filter((r) => {
         if (r.status === "held") return false;
+        if (keptStatementLines.has(`${r.kind === "payment" ? "payment" : "receipt"}:${r.id}`)) return false;
         // Keep unreconciled posted receipts live on reconciled banks so deposits in transit still clear.
         if (r.status !== "void" && mustKeepForRecon(r.bankId, r.recon)) return false;
         if (r.invoiceId) return dropInvoices.has(r.invoiceId);
         if (r.date > throughDate || !jWithin(r.journalId) || !jWithin(r.reversalJournalId)) return false;
         if (r.kind === "cash-sale") return true;
+        if (r.kind === "safekeep" && (r.status === "posted" || r.status === "void")) return true;
         if (r.kind === "payment" && r.status === "void") return true;
         return false;
       })
@@ -126,10 +150,11 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
     data.bills
       .filter((b) => {
         if ((b.status !== "paid" && b.status !== "void") || b.date > throughDate) return false;
-        if (b.payments.some((p) => p.date > throughDate || !jWithin(p.journalId))) return false;
+        if (b.payments.some((p) => p.date > throughDate || !jWithin(p.journalId) || !revWithin(p.journalId))) return false;
+        if (b.payments.some((p) => keptStatementLines.has(`bill-payment:${p.id}`))) return false;
         // Keep bills with any unreconciled cash payment on reconciled banks live so they clear on future statements.
         if (b.status !== "void" && b.payments.some((p) => mustKeepForRecon(p.bankId, p.recon))) return false;
-        return jWithin(b.journalId);
+        return jWithin(b.journalId) && revWithin(b.journalId);
       })
       .map((b) => b.id),
   );
@@ -138,6 +163,7 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
       .filter(
         (c) =>
           c.status !== "pending" &&
+          !keptStatementLines.has(`check:${c.id}`) &&
           (c.status === "voided" || c.status === "bounced" || !mustKeepForRecon(c.bankId, c.recon)) &&
           c.issueDate <= throughDate &&
           jWithin(c.journalId) &&
@@ -192,9 +218,10 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
 
   const dropJournalIds = new Set<string>();
   for (const journal of data.journals) {
-    if (journal.sourceType === "condensed" || journal.sourceType === "opening") continue;
+    if (journal.sourceType === "condensed" || journal.sourceType === "opening" || journal.sourceType === "close") continue;
     if (journal.date > throughDate) continue;
     if (keepJournalIds.has(journal.id)) continue;
+    if (keptStatementLines.has(`${journal.sourceType}:${journal.id}`)) continue;
     if (hasUnreconciledBankLeg(journal)) continue;
     dropJournalIds.add(journal.id);
   }
@@ -214,10 +241,29 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
   if (removed === 0) throw new Error("Nothing closed on or before that date.");
 
   const beforeBytes = utf8Size(data);
+  let journals = data.journals.filter((j) => !dropJournalIds.has(j.id));
+  const nets = netsOf(droppedJournals);
+  let condensedJournalId: string | undefined;
+  if (nets.size > 0) {
+    const lines = [...nets.entries()].map(([accountId, net]) =>
+      net > 0 ? { accountId, debit: net, credit: 0 } : { accountId, debit: 0, credit: -net },
+    );
+    const condensed = makeJournal({
+      date: throughDate,
+      description: `Condensed books through ${throughDate}`,
+      sourceType: "condensed",
+      sourceId: throughDate,
+      lines,
+    });
+    condensedJournalId = condensed.id;
+    journals = [condensed, ...journals];
+  }
+
   const archive: YearArchive = {
     kind: YEAR_ARCHIVE_KIND,
     version: 1,
     through: throughDate,
+    ...(condensedJournalId ? { condensedJournalId } : {}),
     savedAt: new Date().toISOString(),
     companyName: data.settings.companyName ?? "",
     invoices: data.invoices.filter((i) => dropInvoices.has(i.id)),
@@ -227,24 +273,6 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
     journals: droppedJournals,
     reconHistory: (data.reconHistory ?? []).filter((r) => (r.statementDate || "") <= throughDate),
   };
-
-  let journals = data.journals.filter((j) => !dropJournalIds.has(j.id));
-  const nets = netsOf(droppedJournals);
-  if (nets.size > 0) {
-    const lines = [...nets.entries()].map(([accountId, net]) =>
-      net > 0 ? { accountId, debit: net, credit: 0 } : { accountId, debit: 0, credit: -net },
-    );
-    journals = [
-      makeJournal({
-        date: throughDate,
-        description: `Condensed books through ${throughDate}`,
-        sourceType: "condensed",
-        sourceId: throughDate,
-        lines,
-      }),
-      ...journals,
-    ];
-  }
 
   const next: FinanceData = {
     ...data,
@@ -307,6 +335,9 @@ export function parseYearArchive(raw: string): YearArchive {
     kind: YEAR_ARCHIVE_KIND,
     version: 1,
     through: o.through,
+    ...(typeof o.condensedJournalId === "string" && o.condensedJournalId
+      ? { condensedJournalId: o.condensedJournalId }
+      : {}),
     savedAt: typeof o.savedAt === "string" ? o.savedAt : "",
     companyName: typeof o.companyName === "string" ? o.companyName : "",
     invoices: list(o.invoices),
@@ -328,8 +359,18 @@ export function restoreClosedYear(data: FinanceData, archive: YearArchive): Fina
   if (archive.journals.some((j) => already.has(j.id))) {
     throw new Error("This year is already in the open file.");
   }
-  const condensed = data.journals.find((j) => j.sourceType === "condensed" && j.sourceId === archive.through);
   const archivedNets = netsOf(archive.journals);
+  const condensed =
+    (archive.condensedJournalId
+      ? data.journals.find((j) => j.sourceType === "condensed" && j.id === archive.condensedJournalId)
+      : undefined) ??
+    data.journals.find(
+      (j) =>
+        j.sourceType === "condensed" &&
+        j.sourceId === archive.through &&
+        sameNets(archivedNets, journalNets(j)),
+    ) ??
+    data.journals.find((j) => j.sourceType === "condensed" && j.sourceId === archive.through);
   if (archivedNets.size === 0) {
     if (condensed) throw new Error("This year file does not match the summary in the open file.");
   } else if (!condensed || !sameNets(archivedNets, journalNets(condensed))) {

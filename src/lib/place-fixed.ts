@@ -51,3 +51,17 @@ export function onViewportChange(fn: () => void): () => void {
     vv?.removeEventListener("scroll", fn);
   };
 }
+
+/** Prevent Radix Dialog/Sheet/Popover from closing when interacting with portaled pickers. */
+export function keepFloatingPickerOutside(event: {
+  target: EventTarget | null;
+  preventDefault: () => void;
+}): void {
+  const node = event.target;
+  if (
+    node instanceof Element &&
+    node.closest("[data-date-cal], [data-party-list], [data-radix-select-content]")
+  ) {
+    event.preventDefault();
+  }
+}

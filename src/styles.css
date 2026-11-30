@@ -18,19 +18,19 @@
   --color-secondary: #e7e2d6;
   --color-secondary-foreground: #243542;
   --color-muted: #ebe6da;
-  --color-muted-foreground: #6a665c;
+  --color-muted-foreground: #555148;
   --color-accent: #e4dfd2;
   --color-accent-foreground: #1a1916;
   --color-destructive: #9b3a2f;
   --color-destructive-foreground: #fbfaf6;
-  --color-border: #968f7f;
-  --color-input: #8f8879;
+  --color-border: #857e6e;
+  --color-input: #7f7868;
   --color-ring: #243542;
   --color-sidebar: #ebe6db;
   --color-sidebar-foreground: #1a1916;
   --color-credit: #2c5a45;
   --color-debit: #9b3a2f;
-  --color-warning: #8a5a24;
+  --color-warning: #7a4d1a;
 
   --radius-xs: 0.125rem;
   --radius-sm: 0.375rem;
@@ -44,6 +44,18 @@
     0px 0px 0px 1px rgb(26 25 22 / 0.06),
     0px 1px 2px -1px rgb(26 25 22 / 0.06),
     0px 2px 4px 0px rgb(26 25 22 / 0.04);
+}
+
+@layer base {
+  input[type="number"]::-webkit-outer-spin-button,
+  input[type="number"]::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+  input[type="number"] {
+    -moz-appearance: textfield;
+    appearance: textfield;
+  }
 }
 
 :root {
@@ -100,8 +112,8 @@
   --color-accent-foreground: #ece8df;
   --color-destructive: #e09288;
   --color-destructive-foreground: #1a1916;
-  --color-border: #6f6a5e;
-  --color-input: #757063;
+  --color-border: #7d776a;
+  --color-input: #847e70;
   --color-ring: #d6cfc0;
   --color-sidebar: #191816;
   --color-sidebar-foreground: #ece8df;
@@ -372,17 +384,10 @@
     flex: 0 0 auto;
   }
 
-  @media (max-width: 639px) {
+  @media (max-width: 767px) {
     .page-actions {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      -webkit-overflow-scrolling: touch;
-      scrollbar-width: none;
-      padding-bottom: 0.15rem;
-    }
-
-    .page-actions::-webkit-scrollbar {
-      display: none;
+      flex-wrap: wrap;
+      overflow-x: visible;
     }
   }
 
@@ -656,7 +661,6 @@
   .list-grid thead th {
     position: relative;
     overflow: visible;
-    pointer-events: none;
     background: var(--color-muted);
     font-weight: 500;
     border-bottom: 1px solid var(--color-border);
@@ -668,15 +672,6 @@
 
   .list-grid tbody tr:last-child td {
     border-bottom: 0;
-  }
-
-  .register-matrix thead th {
-    pointer-events: none;
-  }
-
-  .list-grid thead th > *,
-  .register-matrix thead th > * {
-    pointer-events: auto;
   }
 
   .list-grid thead th:not(:last-child):not(.col-fill):has(.col-resize-handle) > button,
@@ -737,12 +732,12 @@
 
   /* Actions resizes like other cols (v3.62.67). */
 
-  .list-grid thead th.col-fill,
-  .register-matrix thead th.col-fill,
-  .list-grid tbody td.col-fill,
-  .register-matrix tbody td.col-fill,
   .register-matrix.hide-status .col-balance,
-  .register-matrix[data-hide-status] .col-balance {
+  .register-matrix[data-hide-status] .col-balance,
+  .list-grid thead th:last-child,
+  .register-matrix thead th:last-child,
+  .list-grid tbody td:last-child,
+  .register-matrix tbody td:last-child {
     box-shadow: none;
   }
 
@@ -1316,7 +1311,7 @@
     }
 
     .register-toolbar {
-      grid-template-columns: minmax(12rem, 1fr) auto;
+      grid-template-columns: minmax(14rem, 1fr) auto;
     }
 
     .register-toolbar-search {
@@ -1382,7 +1377,7 @@
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-x: contain;
     padding: 0.25rem;
-    border-radius: var(--radius-xl);
+    border-radius: 9999px;
     background: var(--color-muted);
   }
 
@@ -1397,7 +1392,7 @@
     min-height: 2.75rem;
     height: 2.75rem;
     padding: 0 0.75rem;
-    border-radius: var(--radius-lg);
+    border-radius: 9999px;
     font-size: 0.875rem;
     font-weight: 500;
     color: var(--color-muted-foreground);
@@ -1406,8 +1401,9 @@
 
   .register-bank-tabs button.is-on,
   .register-bank-tabs button[aria-selected="true"] {
-    background: var(--color-card);
-    color: var(--color-card-foreground);
+    background: var(--color-primary);
+    color: var(--color-primary-foreground);
+    font-weight: 600;
     box-shadow: var(--shadow-elevation);
   }
 
@@ -2980,6 +2976,7 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
 .date-cal-pop {
   position: fixed;
   z-index: 5000;
+  pointer-events: auto;
   isolation: isolate;
   border-radius: 0.75rem;
   border: 1px solid var(--color-border);
@@ -3007,7 +3004,8 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
   border-radius: 0.5rem;
 }
 .date-cal-head button:hover {
-  background: var(--color-muted);
+  background: var(--color-accent);
+  color: var(--color-foreground);
 }
 .date-cal-week,
 .date-cal-grid {
@@ -3022,15 +3020,18 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
   color: var(--color-muted-foreground);
 }
 .date-cal-grid button {
+  min-width: 2rem;
+  min-height: 2rem;
   aspect-ratio: 1;
   border-radius: 0.5rem;
   font-size: 0.85rem;
 }
 .date-cal-grid button:hover {
-  background: var(--color-muted);
+  background: var(--color-accent);
+  color: var(--color-foreground);
 }
 .date-cal-grid button[data-outside="true"] {
-  opacity: 0.35;
+  color: var(--color-muted-foreground);
 }
 .date-cal-grid button[data-today="true"] {
   box-shadow: inset 0 0 0 1px var(--color-border);
@@ -3462,10 +3463,11 @@ html.tauri-android .app-header-inner {
   .register-matrix thead .col-check {
     z-index: 3;
   }
-  /* Page actions wrap on narrow phones */
+  /* Page actions wrap cleanly on narrow phones */
   .page-actions {
     display: flex;
     flex-wrap: wrap;
+    overflow-x: visible;
     gap: 0.4rem;
   }
 }
@@ -3777,25 +3779,6 @@ html.tauri-android .app-header-inner {
   display: block;
 }
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
-  .options-jump-chip {
-    flex: 0 0 auto;
-    display: inline-flex;
-    align-items: center;
-    min-height: 2.25rem;
-    padding: 0 0.85rem;
-    border-radius: 999px;
-    border: 1px solid var(--color-border);
-    background: var(--color-card);
-    font-size: 0.78rem;
-    font-weight: 500;
-    color: var(--color-foreground);
-    text-decoration: none;
-    white-space: nowrap;
-    -webkit-tap-highlight-color: transparent;
-  }
-  .options-jump-chip:active {
-    background: var(--color-accent);
-  }
   .options-desktop-only {
     display: none !important;
   }
@@ -4133,7 +4116,7 @@ body.is-phone-move-dragging {
   -webkit-user-select: none;
   cursor: grabbing;
 }
-/* Desk + phone Grid virt uls: outer inset from token; inter-card gap from cardVirtGapPx only (not CSS gap). */
+/* Desk + phone Grid virt uls: outer inset and card gap inside li padding so measureElement matches flow height. */
 .register-phone-list:not(.is-list) > ul,
 .recon-phone-list:not(.is-list) > ul,
 .register-desk-grid[data-layout="grid"] > ul {
@@ -4151,6 +4134,11 @@ body.is-phone-move-dragging {
 .recon-phone-list:not(.is-list) > ul > li {
   min-width: 0;
   margin: 0;
+}
+.register-desk-grid[data-layout="grid"] > ul > li:not(.register-virt-pad),
+.register-phone-list:not(.is-list) > ul > li:not(.register-virt-pad),
+.recon-phone-list:not(.is-list) > ul > li:not(.register-virt-pad) {
+  padding-bottom: var(--list-card-gap);
 }
 .register-desk-grid .register-phone-card {
   height: 100%;
@@ -4251,7 +4239,7 @@ body.is-phone-move-dragging {
   box-shadow: 0 0 0 1px color-mix(in oklab, var(--color-primary) 80%, transparent);
 }
 
-/* v3.62.59: select/focus — soft background tint only (no ring, border, outline, or left bar) */
+/* v5.8.0: select/focus — keep gridline dividers & visible keyboard focus */
 .list-grid tbody tr[data-focused="true"] td,
 .register-matrix tbody tr[data-focused="true"] td,
 .list-grid tbody tr[aria-current="true"] td,
@@ -4261,9 +4249,6 @@ body.is-phone-move-dragging {
 .recon-table-card tbody tr[data-focused="true"] td,
 .recon-table-card tbody tr[aria-current="true"] td {
   background: color-mix(in oklab, var(--color-primary) 11%, var(--color-card));
-  box-shadow: none;
-  outline: none;
-  border-color: transparent;
 }
 .dark .list-grid tbody tr[data-focused="true"] td,
 .dark .register-matrix tbody tr[data-focused="true"] td,
@@ -4274,29 +4259,17 @@ body.is-phone-move-dragging {
 .dark .recon-table-card tbody tr[data-focused="true"] td,
 .dark .recon-table-card tbody tr[aria-current="true"] td {
   background: color-mix(in oklab, var(--color-primary) 20%, var(--color-card));
-  box-shadow: none;
-}
-.list-grid tbody tr[data-selected="true"] td,
-.register-matrix tbody tr[data-selected="true"] td,
-.recon-table-card tbody tr[data-selected="true"] td {
-  box-shadow: none !important;
-  outline: none;
 }
 .list-grid tbody tr[data-focused="true"][data-selected="true"] td,
 .register-matrix tbody tr[data-focused="true"][data-selected="true"] td,
 .recon-table-card tbody tr[data-focused="true"][data-selected="true"] td {
   background: color-mix(in oklab, var(--color-primary) 20%, var(--color-card));
-  box-shadow: none !important;
 }
 .register-phone-card[data-focused="true"],
 .recon-phone-card[data-focused="true"],
 [data-list-card][data-focused="true"],
 .register-phone-card[data-selected="true"],
 .recon-phone-card[data-selected="true"] {
-  outline: none !important;
-  box-shadow: none !important;
-  border-color: transparent !important;
-  --tw-ring-shadow: 0 0 #0000 !important;
   background: color-mix(in oklab, var(--color-primary) 9%, var(--color-card));
 }
 .dark .register-phone-card[data-focused="true"],
@@ -4305,29 +4278,19 @@ body.is-phone-move-dragging {
 .dark .register-phone-card[data-selected="true"],
 .dark .recon-phone-card[data-selected="true"] {
   background: color-mix(in oklab, var(--color-primary) 16%, var(--color-card));
-  box-shadow: none !important;
-  border-color: transparent !important;
 }
-/* Soft highlight for Options shortcut rows if they receive focus */
+/* Visible keyboard focus indicator for Options shortcut rows and table containers */
 .options-shortcut-row:focus-visible {
-  outline: none;
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
   background: color-mix(in oklab, var(--color-primary) 8%, transparent);
-  box-shadow: none;
   border-radius: 0.35rem;
 }
-.list-card.list-grid:focus,
 .list-card.list-grid:focus-visible,
-.register-matrix:focus,
 .register-matrix:focus-visible,
-.party-dir-table:focus,
 .party-dir-table:focus-visible {
-  outline: none;
-}
-/* No container ring — avoids double box with row focus */
-.list-card.list-grid:focus-visible,
-.register-card:has(.register-matrix:focus-visible),
-.party-dir-table:focus-visible {
-  box-shadow: none;
+  outline: 2px solid var(--color-ring);
+  outline-offset: -2px;
 }
 
 /* v3.62.54: Register check col — match Reconcile tick spacing (tighter) */
@@ -4686,20 +4649,11 @@ body.is-phone-move-dragging {
 }
 
 
-/* v3.62.59: selected rows/cards — highlight bg only, never a dark border/ring */
-.register-matrix tr[data-selected="true"] td,
-.recon-table-card tr[data-selected="true"] td,
-.list-grid tbody tr[data-selected="true"] td {
-  box-shadow: none !important;
-  outline: none !important;
-}
 .register-phone-card.border-primary,
 .recon-phone-card.border-primary,
 .register-phone-card.ring-1,
 .recon-phone-card.ring-1 {
-  border-color: transparent !important;
-  box-shadow: none !important;
-  --tw-ring-shadow: 0 0 #0000 !important;
+  border-color: var(--color-primary) !important;
 }
 
 /* v3.62.60: Close checklist — Status fits "Status"/"Blocked" */
@@ -4908,15 +4862,8 @@ body.is-phone-move-dragging {
   max-height: min(42rem, calc(100dvh - 13rem));
 }
 
-/* Actions bar: do not stretch Filters/View (that shifted the right toggle). */
+/* Actions bar: let mobile wrap cleanly without stretching individual buttons awkwardly. */
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
-  .register-toolbar-actions {
-    flex-wrap: nowrap;
-    justify-content: flex-start;
-  }
-  .register-toolbar-actions > * {
-    flex: 0 0 auto !important;
-  }
   .register-card,
   .recon-table-card,
   .list-card {
@@ -5100,7 +5047,6 @@ body.is-phone-move-dragging {
   }
 }
 
-.page-actions,
 .page-actions .button,
 .page-actions button {
   text-align: center;
@@ -5121,16 +5067,7 @@ body.is-phone-move-dragging {
    v3.62.83 — nav groups, edge-to-edge last col, sticky ticks, close, party pane
    ============================================================================= */
 
-/* Close: a 6-row checklist must not inherit list-card max-height + its scrollbar.
-   overflow:auto !important lives in @layer utilities — unlayered !important loses. */
 @layer utilities {
-  .close-page .list-card.list-grid {
-    max-height: none !important;
-    overflow: visible !important;
-    overflow-x: visible !important;
-    overflow-y: visible !important;
-  }
-
   .register-matrix .col-check,
   .recon-table-card .col-check,
   .register-matrix .register-check-cell,
@@ -5537,7 +5474,6 @@ body.is-phone-move-dragging {
   z-index: auto;
   background: transparent;
   background-color: transparent;
-  box-shadow: none !important;
 }
 
 .hide-check .col-date,
@@ -5992,15 +5928,16 @@ body.is-phone-move-dragging {
 .register-matrix tbody tr[data-opening="true"] td.col-date,
 .register-matrix tbody tr[data-opening="true"]:hover td,
 .register-matrix tbody tr[data-opening="true"]:hover td.col-check,
+.register-matrix tbody tr[data-opening="true"]:hover td.col-date,
 .register-phone-table tbody tr[data-opening="true"] td,
 .register-phone-table tbody tr[data-opening="true"]:hover td,
 .list-grid tbody tr[data-opening="true"] td,
 .list-grid tbody tr[data-opening="true"]:hover td {
-  background: var(--color-table) !important;
-  background-color: var(--color-table) !important;
+  background: color-mix(in oklab, var(--color-muted) 55%, var(--color-table)) !important;
+  background-color: color-mix(in oklab, var(--color-muted) 55%, var(--color-table)) !important;
+  box-shadow: none !important;
 }
 
-.register-matrix tbody tr[data-opening="true"] td.col-check,
 .register-phone-table tbody tr[data-opening="true"] td:first-child {
   box-shadow: 1px 0 0 color-mix(in oklab, var(--color-border) 80%, transparent) !important;
 }
@@ -6461,10 +6398,19 @@ thead button.sort-header-label:hover {
    handles even on hybrid/touch laptops.
    ============================================================================= */
 
+.party-dir-table thead th:not(:last-child) {
+  box-shadow:
+    inset -1px 0 0 var(--color-table-divider),
+    0 1px 0 var(--color-table-divider, var(--color-border));
+}
 .party-dir-table thead th,
-.party-dir-table thead th:not(:last-child),
 .party-dir-table thead th[data-col="name"] {
   box-shadow: 0 1px 0 var(--color-table-divider, var(--color-border));
+}
+.party-dir-table thead th[data-col="name"]:not(:last-child) {
+  box-shadow:
+    inset -1px 0 0 var(--color-table-divider),
+    0 1px 0 var(--color-table-divider, var(--color-border));
 }
 
 .party-dir-table thead th[data-col="name"] {
@@ -6935,17 +6881,6 @@ button.party-card-row {
 .party-center[data-view="grid"] .item-cards-virt {
   margin: 0 !important;
 }
-.close-page .list-card {
-  overflow: visible !important;
-  max-height: none !important;
-}
-.close-page .list-grid {
-  width: 100% !important;
-  min-width: 0 !important;
-  max-width: 100%;
-  overflow-x: auto;
-  overflow-y: visible !important;
-}
 @media (max-width: 767px) {
   .close-meta {
     grid-template-columns: 1fr 1fr;
@@ -7037,9 +6972,9 @@ button.party-card-row {
     display: flex !important;
     flex-wrap: wrap !important;
     align-items: center;
-    justify-content: center;
+    justify-content: flex-start;
     width: 100%;
-    gap: 0.5rem;
+    gap: 0.45rem;
   }
   .register-toolbar-actions > span[aria-hidden] {
     display: none !important;
@@ -7048,18 +6983,18 @@ button.party-card-row {
     flex: 1 0 100% !important;
     max-width: none !important;
     width: 100%;
-    justify-content: center;
+    justify-content: safe center;
     flex-wrap: nowrap !important;
     overflow-x: auto;
   }
   .register-toolbar-actions > :not(.filter-pills) {
-    flex: 1 1 calc(50% - 0.25rem) !important;
-    max-width: none !important;
+    flex: 0 1 auto !important;
+    max-width: 100% !important;
     min-width: 0;
   }
   .filter-pills {
     flex-wrap: nowrap;
-    justify-content: center;
+    justify-content: safe center;
     width: 100%;
     overflow-x: auto;
   }
@@ -7080,15 +7015,15 @@ button.party-card-row {
   .list-grid td.col-actions a,
   .list-grid td[data-col="actions"] button,
   .list-grid td[data-col="actions"] a {
-    height: 2rem !important;
-    min-height: 2rem !important;
-    padding-left: 0.5rem !important;
-    padding-right: 0.5rem !important;
+    height: auto !important;
+    min-height: 2.75rem !important;
+    padding-left: 0.625rem !important;
+    padding-right: 0.625rem !important;
   }
   .list-grid td.col-actions button.size-8,
   .list-grid td.col-actions button.px-0 {
-    width: 2rem !important;
-    min-width: 2rem !important;
+    width: 2.75rem !important;
+    min-width: 2.75rem !important;
     padding-left: 0 !important;
     padding-right: 0 !important;
   }
@@ -7110,28 +7045,27 @@ button.party-card-row {
 }
 @media (max-width: 767px) {
   .dialog-sheet .journal-line-grid {
-    overflow-x: visible;
+    overflow-x: auto;
   }
   .dialog-sheet .journal-line-grid table {
     width: 100% !important;
-    min-width: 0 !important;
-    table-layout: fixed !important;
+    min-width: 23rem !important;
+    table-layout: auto !important;
   }
   .dialog-sheet .journal-line-grid td[data-col="account"],
   .dialog-sheet .journal-line-grid th[data-col="account"] {
+    min-width: 10.5rem;
     white-space: normal !important;
-    overflow-wrap: anywhere;
-    word-break: break-word;
-    overflow: hidden;
+    overflow-wrap: break-word;
+    word-break: normal;
   }
   .dialog-sheet .journal-line-grid td[data-col="debit"],
   .dialog-sheet .journal-line-grid td[data-col="credit"],
   .dialog-sheet .journal-line-grid th[data-col="debit"],
   .dialog-sheet .journal-line-grid th[data-col="credit"] {
-    /* B1 / v3.63.25 — floor for ₱1,000,000.00 without clipping Account */
-    width: 8rem;
-    min-width: 7.5rem;
-    max-width: 8.5rem;
+    width: auto;
+    min-width: 6rem;
+    max-width: none;
     white-space: nowrap !important;
     overflow: visible !important;
   }
@@ -7269,6 +7203,40 @@ html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
   display: none;
 }
 
+.options-jump-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0 0.85rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-card);
+  font-size: 0.78rem;
+  font-weight: 500;
+  color: var(--color-foreground);
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.options-jump-chip:hover {
+  background: var(--color-muted);
+  border-color: var(--color-border);
+}
+.options-jump-chip:active {
+  background: var(--color-accent);
+}
+.options-jump-chip[aria-current="page"],
+.options-jump-chip[aria-current="page"]:hover {
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  border-color: var(--color-primary);
+  font-weight: 600;
+}
+
 .options-nav-desktop {
   display: none;
 }
@@ -7299,7 +7267,7 @@ html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
   padding: 0.6rem 0.8rem;
   font-size: 0.875rem;
   font-weight: 500;
-  color: var(--color-muted-foreground);
+  color: var(--color-foreground);
   text-align: left;
   transition: background-color 140ms ease, color 140ms ease;
 }
@@ -7308,8 +7276,8 @@ html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
   color: var(--color-foreground);
 }
 .options-nav-btn[aria-current="page"] {
-  background: color-mix(in oklab, var(--color-primary) 12%, var(--color-card));
-  color: var(--color-primary);
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
   font-weight: 600;
 }
 
@@ -7349,4 +7317,195 @@ html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
   outline-offset: 2px;
   border-radius: 0.75rem;
   animation: coachSpotlightPulse 1.6s ease-in-out infinite;
+}
+
+/* =============================================================================
+   v5.8.0 — WCAG 2.2 AA & Unified Table Gridlines
+   ============================================================================= */
+
+/* 2.4.1 Skip to main content link */
+.skip-link {
+  position: fixed;
+  top: -120px;
+  left: 0.75rem;
+  z-index: 200;
+  border-radius: 0.5rem;
+  background: var(--color-primary);
+  color: var(--color-primary-foreground);
+  padding: 0.55rem 0.95rem;
+  font-size: 0.875rem;
+  font-weight: 600;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.25);
+  transition: top 120ms ease;
+}
+.skip-link:focus,
+.skip-link:focus-visible {
+  top: 0.75rem;
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+/* Unified vertical + header + footer column dividers across every table & row state */
+.list-grid thead th:not(:last-child),
+.register-matrix thead th:not(:last-child),
+.recon-table-card thead th:not(:last-child),
+.party-txn-table thead th:not(:last-child),
+.party-dir-table thead th:not(:last-child) {
+  box-shadow:
+    inset -1px 0 0 var(--color-table-divider),
+    0 1px 0 var(--color-table-divider, var(--color-border)) !important;
+}
+
+.list-grid tbody td:not(:last-child),
+.register-matrix tbody td:not(:last-child),
+.recon-table-card tbody td:not(:last-child),
+.party-txn-table tbody td:not(:last-child),
+.party-dir-table tbody td:not(:last-child) {
+  box-shadow: inset -1px 0 0 var(--color-table-divider) !important;
+}
+
+.list-grid tbody tr[data-opening] td,
+.list-grid tbody tr[data-opening] td.col-check,
+.register-matrix tbody tr[data-opening] td,
+.register-matrix tbody tr[data-opening] td.col-check,
+.register-matrix tbody tr[data-opening] td.col-date,
+.register-matrix tbody tr[data-opening="true"] td.col-date,
+.register-matrix tbody tr[data-opening]:hover td.col-date,
+.list-grid tfoot td,
+.list-grid tfoot td.col-check,
+.register-matrix tfoot td,
+.register-matrix tfoot td.col-check,
+.recon-table-card tfoot td,
+.recon-table-card tfoot td.col-check,
+.party-txn-table tfoot td {
+  box-shadow: none !important;
+  background: color-mix(in oklab, var(--color-muted) 55%, var(--color-table)) !important;
+  background-color: color-mix(in oklab, var(--color-muted) 55%, var(--color-table)) !important;
+}
+
+.list-grid tbody tr[data-opening] td,
+.register-matrix tbody tr[data-opening] td {
+  border-bottom: 1px solid var(--color-table-divider, var(--color-border)) !important;
+}
+
+.list-grid tfoot td,
+.register-matrix tfoot td,
+.recon-table-card tfoot td,
+.party-txn-table tfoot td {
+  border-top: 1px solid var(--color-table-divider, var(--color-border)) !important;
+  border-bottom: 0 !important;
+}
+
+.list-card,
+.register-card,
+.recon-table-card,
+.party-dir-table,
+.party-txn-table,
+.list-grid.table-paper {
+  border-radius: var(--radius-2xl) !important;
+}
+
+.list-card thead tr:first-child th:first-child,
+.register-card thead tr:first-child th:first-child,
+.recon-table-card thead tr:first-child th:first-child,
+.party-dir-table thead tr:first-child th:first-child,
+.party-txn-table thead tr:first-child th:first-child,
+.list-grid.table-paper thead tr:first-child th:first-child {
+  border-top-left-radius: var(--radius-2xl);
+}
+
+.list-card thead tr:first-child th:last-child,
+.register-card thead tr:first-child th:last-child,
+.recon-table-card thead tr:first-child th:last-child,
+.party-dir-table thead tr:first-child th:last-child,
+.party-txn-table thead tr:first-child th:last-child,
+.list-grid.table-paper thead tr:first-child th:last-child {
+  border-top-right-radius: var(--radius-2xl);
+}
+
+.list-grid tbody tr[data-selected="true"] td.col-check,
+.register-matrix tbody tr[data-selected="true"] td.col-check,
+.recon-table-card tbody tr[data-selected="true"] td.col-check {
+  box-shadow: inset -1px 0 0 var(--color-table-divider) !important;
+}
+
+/* 2.4.7 / 2.4.13 High-contrast keyboard focus appearance (skip controls drawing Tailwind focus-visible:ring) */
+a:focus-visible:not([class*="focus-visible:ring-"]),
+button:focus-visible:not([class*="focus-visible:ring-"]),
+[role="button"]:focus-visible:not([class*="focus-visible:ring-"]),
+[role="tab"]:focus-visible:not([class*="focus-visible:ring-"]),
+[role="menuitem"]:focus-visible:not([class*="focus-visible:ring-"]),
+summary:focus-visible:not([class*="focus-visible:ring-"]),
+input:focus-visible:not([class*="focus-visible:ring-"]),
+select:focus-visible:not([class*="focus-visible:ring-"]),
+textarea:focus-visible:not([class*="focus-visible:ring-"]) {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+.item-card:focus-visible,
+.party-card-row:focus-visible,
+[data-focused="true"]:focus-visible,
+.list-grid tbody tr:focus-visible,
+.register-matrix tbody tr:focus-visible,
+.recon-table-card tbody tr:focus-visible,
+.party-dir-table tbody tr:focus-visible,
+.party-txn-table tbody tr:focus-visible {
+  outline: 2px solid var(--color-ring) !important;
+  outline-offset: -2px;
+}
+
+/* 2.4.11 Focus Not Obscured: clear sticky table headers & bottom action bars */
+[data-workspace-scroll] :focus-visible,
+.list-scroll :focus-visible,
+.register-card :focus-visible,
+.list-grid tbody tr[data-focused="true"],
+.register-matrix tbody tr[data-focused="true"],
+.recon-table-card tbody tr[data-focused="true"],
+.party-dir-table tbody tr[data-focused="true"] {
+  scroll-margin-top: 5.5rem;
+  scroll-margin-bottom: 5.5rem;
+}
+
+/* 2.5.8 Target Size (Minimum >= 24x24px on desktop, >= 44x44px on mobile/touch) */
+.status-bar button,
+.status-bar a,
+[data-status-bar] button,
+[data-status-bar] a {
+  display: inline-flex;
+  align-items: center;
+  line-height: 1;
+  min-height: 1.5rem;
+  min-width: 1.5rem;
+  padding-inline: 0.375rem;
+}
+
+.col-resize-handle {
+  min-width: 14px;
+}
+
+@media (max-width: 767px), (pointer: coarse) {
+  .date-cal-head button,
+  .date-cal-head select,
+  .date-cal-grid button,
+  .date-cal-today,
+  .dialog-close-btn,
+  .sheet-close-btn,
+  [data-row-action-btn],
+  [data-card-more-btn],
+  [data-coach-btn],
+  [data-period-mobile-trigger],
+  [data-phone-layout-btn],
+  .col-move-grip {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .date-cal-head select {
+    padding-inline: 0.5rem;
+  }
+
+  [role="switch"] {
+    min-height: 28px;
+  }
 }

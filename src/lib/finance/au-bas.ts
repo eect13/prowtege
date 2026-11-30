@@ -57,6 +57,7 @@ export type AuBasSummary = {
   gstOnSales: number;
   gstOnPurchases: number;
   netGst: number;
+  grossWagesAnnual: number;
   paygEstimate: number;
   superEstimate: number;
   postedWithholdings: number;
@@ -67,6 +68,7 @@ export type AuBasSummary = {
 export function auBasSummary(data: FinanceData, year: number, asOf?: string): AuBasSummary {
   const vat = vatBalances(data, asOf);
   const employees = auPaygRows(data, year, asOf);
+  const grossWagesAnnual = employees.reduce((s, r) => s + r.annual, 0);
   const paygEstimate = employees.reduce((s, r) => s + r.totalWithheld, 0);
   const superEstimate = employees.reduce((s, r) => s + r.superGuarantee, 0);
   const postedWithholdings = accountBalanceByCode(data, "2210", asOf);
@@ -74,10 +76,11 @@ export function auBasSummary(data: FinanceData, year: number, asOf?: string): Au
     gstOnSales: vat.output,
     gstOnPurchases: vat.input,
     netGst: vat.netPayable,
+    grossWagesAnnual,
     paygEstimate,
     superEstimate,
     postedWithholdings,
-    remittance: vat.netPayable + paygEstimate,
+    remittance: vat.netPayable + postedWithholdings,
     employees,
   };
 }
@@ -102,14 +105,21 @@ export function auBasCsvRows(data: FinanceData, year: number, asOf?: string): Ar
     {
       Year: year,
       Section: "BAS",
-      Item: "Net GST",
+      Item: "Net GST (1A − 1B)",
       Amount: s.netGst / 100,
       Note: AU_BOOKS_DISCLAIMER,
     },
     {
       Year: year,
       Section: "BAS",
-      Item: "PAYG withheld estimate (W1-style)",
+      Item: "Total wages basis (W1-style, annualized)",
+      Amount: s.grossWagesAnnual / 100,
+      Note: AU_BOOKS_DISCLAIMER,
+    },
+    {
+      Year: year,
+      Section: "BAS",
+      Item: "PAYG withheld + Medicare est. (W2-style, annualized)",
       Amount: s.paygEstimate / 100,
       Note: AU_BOOKS_DISCLAIMER,
     },
@@ -123,7 +133,7 @@ export function auBasCsvRows(data: FinanceData, year: number, asOf?: string): Ar
     {
       Year: year,
       Section: "BAS",
-      Item: "Suggested remittance (net GST + PAYG estimate)",
+      Item: "Posted BAS remittance (net GST + 2210)",
       Amount: s.remittance / 100,
       Note: AU_BOOKS_DISCLAIMER,
     },

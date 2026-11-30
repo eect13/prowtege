@@ -7,6 +7,16 @@ import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
 
 const GLOBAL_PERIOD_KEY = "prowtege-global-period";
 
+export const PERIOD_BAR_ROUTES = new Set([
+  "/register",
+  "/invoices",
+  "/bills",
+  "/checks",
+  "/receipts",
+  "/ledger",
+  "/reports",
+]);
+
 type SavedPeriod = {
   preset?: DatePreset;
   from?: string;

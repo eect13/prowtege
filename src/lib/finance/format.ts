@@ -255,6 +255,50 @@ export function parseAmountToCents(raw: string | null | undefined): number {
   return neg ? -cents : cents;
 }
 
+export type StrictAmountResult =
+  | { ok: true; cents: number }
+  | { ok: false; error: string };
+
+/** Strict money parser that rejects empty strings, invalid text, and disallowed signs/zero. */
+export function parseStrictAmountCents(
+  raw: string | null | undefined,
+  opts?: { allowZero?: boolean; allowNegative?: boolean },
+): StrictAmountResult {
+  let cleaned = String(raw ?? "").trim();
+  if (!cleaned) return { ok: false, error: "Enter an amount." };
+  cleaned = cleaned.replace(/[\s\u00a0]/g, "");
+  cleaned = cleaned.replace(/[₱$€£¥]/g, "");
+  let neg = false;
+  if (cleaned.startsWith("(") && cleaned.endsWith(")")) {
+    neg = true;
+    cleaned = cleaned.slice(1, -1);
+  }
+  if (cleaned.endsWith("-")) {
+    neg = true;
+    cleaned = cleaned.slice(0, -1);
+  }
+  if (cleaned.startsWith("-")) {
+    neg = true;
+    cleaned = cleaned.slice(1);
+  }
+  if (cleaned.startsWith("+")) cleaned = cleaned.slice(1);
+  cleaned = cleaned.replace(/,/g, "");
+  if (!cleaned) return { ok: false, error: "Enter a valid number." };
+  const match = /^(\d+)(?:\.(\d*))?$|^()\.(\d+)$/.exec(cleaned);
+  if (!match) return { ok: false, error: "Enter a valid number." };
+  const whole = Number((match[1] ?? "0") || "0");
+  const rawFrac = match[2] ?? match[4] ?? "";
+  if (!Number.isSafeInteger(whole)) return { ok: false, error: "Amount is too large." };
+  const frac2 = rawFrac.padEnd(2, "0").slice(0, 2);
+  const carry = rawFrac.length >= 3 && rawFrac[2] >= "5" ? 1 : 0;
+  let cents = whole * 100 + Number(frac2) + carry;
+  if (!Number.isSafeInteger(cents)) return { ok: false, error: "Amount is too large." };
+  if (neg && cents > 0) cents = -cents;
+  if (cents < 0 && !opts?.allowNegative) return { ok: false, error: "Amount cannot be negative." };
+  if (cents === 0 && !opts?.allowZero) return { ok: false, error: "Amount must be greater than zero." };
+  return { ok: true, cents };
+}
+
 export function titleCase(value: string): string {
   return String(value ?? "")
     .split(/[\s_-]+/)

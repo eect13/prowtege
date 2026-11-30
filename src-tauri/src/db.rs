@@ -491,20 +491,25 @@ fn insert_fts_journal(
     let desc = str_field(j, "description");
     let mut bank_id = String::new();
     let mut amt: i64 = 0;
+    let mut bank_net: i64 = 0;
     if let Some(lines) = j.get("lines").and_then(|v| v.as_array()) {
         for l in lines {
             let d = i64_field(l, "debit");
             let c = i64_field(l, "credit");
             amt += d;
             let aid = str_field(l, "accountId");
-            if bank_id.is_empty() {
-                if let Some(found) = lookups.bank_by_account.get(&aid) {
-                    if (stype == "transfer" && c > 0) || stype != "transfer" {
-                        bank_id = found.clone();
-                    }
+            if let Some(found) = lookups.bank_by_account.get(&aid) {
+                if bank_id.is_empty() && ((stype == "transfer" && c > 0) || stype != "transfer") {
+                    bank_id = found.clone();
+                }
+                if stype != "transfer" {
+                    bank_net += d - c;
                 }
             }
         }
+    }
+    if stype != "transfer" && bank_net != 0 {
+        amt = bank_net.abs();
     }
     let bname = lookups
         .bank_names
@@ -634,8 +639,15 @@ fn verify_journal_balance(j: &Value) -> Result<(), String> {
     let mut debit_sum: i64 = 0;
     let mut credit_sum: i64 = 0;
     for line in lines {
-        debit_sum = debit_sum.saturating_add(i64_field(line, "debit"));
-        credit_sum = credit_sum.saturating_add(i64_field(line, "credit"));
+        let debit = i64_field(line, "debit");
+        let credit = i64_field(line, "credit");
+        if debit < 0 || credit < 0 {
+            return Err(format!(
+                "Negative journal amount in {j_id}: debit {debit}, credit {credit}"
+            ));
+        }
+        debit_sum = debit_sum.saturating_add(debit);
+        credit_sum = credit_sum.saturating_add(credit);
     }
     if debit_sum != credit_sum {
         return Err(format!(

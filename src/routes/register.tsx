@@ -12,13 +12,14 @@ import { DragHandle } from "@/components/drag-handle";
 import { usePhoneMoveDrag } from "@/components/use-phone-move-drag";
 import {
   REGISTER_PHONE_LAYOUT_KEY,
-  isNarrowUi,
-  isPhoneUi,
   readPhoneLayout,
   writePhoneLayout,
   type PhoneLayout,
+  isPhoneUi,
+  useNarrowUi,
+  usePhoneUi,
 } from "@/lib/phone-layout";
-import { cardEstimateSize, cardVirtGapPx, listRowEstimateSize } from "@/components/use-list-virtualizer";
+import { cardEstimateSize, listRowEstimateSize, observeNonZeroElementRect } from "@/components/use-list-virtualizer";
 import { CsvButton } from "@/components/export-menu";
 import { ListFilters } from "@/components/list-filters";
 import { Money } from "@/components/money";
@@ -40,7 +41,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { cashRegisterRows } from "@/lib/finance/export";
+import { cashRegisterRowsFromLines } from "@/lib/finance/export";
 import { packedThrough } from "@/lib/finance/year-archive";
 import { FIT_MARK, FIT_VERSION } from "@/lib/finance/col-fit-mark";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
@@ -50,11 +51,11 @@ import { openCashLine, stopOpen } from "@/lib/finance/open-record";
 import {
   type ArrangePlace,
   cashBook,
+  cashLineTypeLabel,
   deletableLines,
   filterCashLines,
   filterDirection,
   isTransferMate,
-  KIND_LABEL,
   movableLines,
   openingForBanks,
   rescheduleKind,
@@ -181,6 +182,19 @@ const COL_LABELS: Record<RegisterColId, string> = {
   status: "Status",
 };
 
+const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
+  date: 98,
+  type: 78,
+  number: 88,
+  payee: 138,
+  memo: 116,
+  bank: 98,
+  payment: 102,
+  deposit: 102,
+  balance: 114,
+  status: 88,
+};
+
 function RegisterPage() {
   const { bank: routeBankParam } = Route.useSearch();
   const data = useFinanceData();
@@ -230,6 +244,10 @@ function RegisterPage() {
   }, [bankFilter]);
 
   const [needFit, setNeedFit] = useState(false);
+  const fitAllRef = useRef<(() => void) | null>(null);
+  const resetRegisterWidths = () => {
+    setColWidths(defaultColWidths());
+  };
   const fontSize = data.settings.registerFontSize ?? 12;
   const cols = data.settings.registerColumns ?? DEFAULT_REGISTER_COLS;
   const dataRef = useRef(data);
@@ -319,8 +337,10 @@ function RegisterPage() {
     return filterDirection(withBal, direction) as BalancedCashLine[];
   }, [searching, filtered, opening, asOf, windowBalanced, direction]);
   const balanced = tableSource;
-  useReportViewCount("lines", balanced.length);
-  const stats = useMemo(() => totals(raw), [raw]);
+  const openingRow = useMemo(() => balanced.find((l) => l.kind === "opening"), [balanced]);
+  const dataRows = useMemo(() => balanced.filter((l) => l.kind !== "opening"), [balanced]);
+  useReportViewCount("lines", dataRows.length);
+  const stats = useMemo(() => totals(dataRows), [dataRows]);
   const ending = windowBalanced.at(-1)?.balance ?? opening;
   const deletable = useMemo(() => deletableLines(balanced), [balanced]);
   const movable = useMemo(() => movableLines(balanced), [balanced]);
@@ -336,12 +356,10 @@ function RegisterPage() {
   const selectedOn = useMemo(() => new Set(selectedIds), [selectedIds]);
   const allOn = keepIds.size > 0 && [...keepIds].every((id) => selectedOn.has(id));
   const someOn = selectedIds.length > 0 && !allOn;
-  const openingRow = useMemo(() => balanced.find((l) => l.kind === "opening"), [balanced]);
-  const dataRows = useMemo(() => balanced.filter((l) => l.kind !== "opening"), [balanced]);
   const getters = useMemo(
     () => ({
       date: (l: BalancedCashLine) => l.date,
-      type: (l: BalancedCashLine) => KIND_LABEL[l.kind],
+      type: (l: BalancedCashLine) => cashLineTypeLabel(l),
       number: (l: BalancedCashLine) => l.number,
       payee: (l: BalancedCashLine) => l.party,
       memo: (l: BalancedCashLine) => l.memo,
@@ -399,10 +417,10 @@ function RegisterPage() {
         }
         if (meta.dateChanged && meta.orderChanged) {
           if (line.kind === "transfer") toast.success(`Transfer moved to ${formatDate(target.date)} — both banks.`);
-          else toast.success(`${line.number || KIND_LABEL[line.kind]} moved to ${formatDate(target.date)}.`);
+          else toast.success(`${line.number || cashLineTypeLabel(line)} moved to ${formatDate(target.date)}.`);
         } else if (meta.dateChanged) {
           if (line.kind === "transfer") toast.success(`Transfer moved to ${formatDate(target.date)} — both banks.`);
-          else toast.success(`${line.number || KIND_LABEL[line.kind]} moved to ${formatDate(target.date)}.`);
+          else toast.success(`${line.number || cashLineTypeLabel(line)} moved to ${formatDate(target.date)}.`);
         } else {
           toast.success("Passbook order updated.");
         }
@@ -589,8 +607,8 @@ function RegisterPage() {
       description="Inflows and outflows across every bank. Track held checks in -SK safekeeping accounts and transfer when deposited."
       wide
       actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <CsvButton filename="bank-register.csv" rows={cashRegisterRows(data, bankId)} visible={cols} />
+        <>
+          <CsvButton filename="bank-register.csv" rows={cashRegisterRowsFromLines(data, display)} visible={cols} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -629,13 +647,15 @@ function RegisterPage() {
             );
           })()}
           <RegisterPost defaultBankId={bankId} edit={editLine} onClearEdit={() => setEditLine(null)} />
-        </div>
+        </>
       }
     >
       {phoneMove.ghost}
       {data.settings.closedThrough ? (
         <p className="no-print mb-3 text-center text-xs text-muted-foreground">
-          Closed through {formatDate(data.settings.closedThrough)}. Posting on or before that date is blocked.
+          {data.settings.allowEditClosedPeriods
+            ? `Closed through ${formatDate(data.settings.closedThrough)} — closed-period override is ON in Options (edits on or before that date are allowed and logged to Audit).`
+            : `Closed through ${formatDate(data.settings.closedThrough)}. Posting or editing on or before that date is blocked.`}
         </p>
       ) : null}
       {packedThrough(data) ? (
@@ -684,7 +704,7 @@ function RegisterPage() {
           Last balance <Money amount={ending} currency={data.settings.currency} className="font-medium" />
         </span>
         <span className="text-muted-foreground tabular-nums">
-          {balanced.length} {balanced.length === 1 ? "line" : "lines"}
+          {dataRows.length} {dataRows.length === 1 ? "line" : "lines"}
         </span>
         {dateFrom || dateTo ? (
           <span className="text-muted-foreground">
@@ -736,7 +756,7 @@ function RegisterPage() {
               setPhoneLayout(next);
               writePhoneLayout(REGISTER_PHONE_LAYOUT_KEY, next);
             }}
-            hiddenCount={REGISTER_COLS.filter((col) => !cols[col.id]).length}
+            hiddenCount={phoneLayout !== "grid" ? REGISTER_COLS.filter((col) => !cols[col.id]).length : undefined}
             lead={
               <div className="mb-3 flex min-h-10 items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -766,17 +786,21 @@ function RegisterPage() {
               </div>
             }
             extra={
-              <>
-                <ColumnChips
-                  cols={cols}
-                  onToggle={(id) => setRegisterCols((current) => toggleRegisterCol(current, id as typeof REGISTER_COLS[number]["id"]))}
-                  onShowAll={() => setRegisterCols(() => ({ ...DEFAULT_REGISTER_COLS }))}
-                />
-                <p className="mt-2 text-[0.7rem] text-muted-foreground">
-                  Right-click or long-press a column header: align left / center / right. Smart Gestalt defaults apply; prefs persist.
-                </p>
-              </>
+              phoneLayout !== "grid" ? (
+                <>
+                  <ColumnChips
+                    cols={cols}
+                    onToggle={(id) => setRegisterCols((current) => toggleRegisterCol(current, id as typeof REGISTER_COLS[number]["id"]))}
+                    onShowAll={() => setRegisterCols(() => ({ ...DEFAULT_REGISTER_COLS }))}
+                  />
+                  <p className="mt-2 text-[0.7rem] text-muted-foreground">
+                    Right-click or long-press a column header: align left / center / right. Smart Gestalt defaults apply; prefs persist.
+                  </p>
+                </>
+              ) : undefined
             }
+            onFitAll={phoneLayout !== "grid" ? () => fitAllRef.current?.() : undefined}
+            onResetWidths={phoneLayout !== "grid" ? resetRegisterWidths : undefined}
           />
         </div>
       </div>
@@ -842,6 +866,9 @@ function RegisterPage() {
             }))
           }
           onFitted={onFitted}
+          onRegisterFit={(fn) => {
+            fitAllRef.current = fn;
+          }}
           onToggle={toggleOne}
           onToggleAll={toggleAll}
           onOpen={handleOpen}
@@ -856,6 +883,7 @@ function RegisterPage() {
           }}
           onSwap={swapBank}
           onFilterPayee={(payee) => setNameFilter(payee)}
+          onArrange={arrangeLine}
           onPhoneMoveGrip={phoneMove.onGripPointerDown}
         />
       </div>
@@ -984,24 +1012,34 @@ function RegisterBankTabs({
         >
           All banks
         </button>
-        {liveBanks.map((b) => (
-          <button
-            key={b.id}
-            type="button"
-            role="tab"
-            aria-selected={bankFilter === b.id}
-            className={cn(bankFilter === b.id && "is-on", "inline-flex items-center gap-1.5")}
-            onClick={() => onSelectBank(b.id)}
-            onContextMenu={(e) => openBankTabMenu(e, b)}
-          >
-            <span>{b.nickname}</span>
-            {b.isSafekeeping ? (
-              <span className="rounded-full bg-primary/15 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-primary">
-                SK
-              </span>
-            ) : null}
-          </button>
-        ))}
+        {liveBanks.map((b) => {
+          const active = bankFilter === b.id;
+          return (
+            <button
+              key={b.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              className={cn(active && "is-on", "inline-flex items-center gap-1.5")}
+              onClick={() => onSelectBank(b.id)}
+              onContextMenu={(e) => openBankTabMenu(e, b)}
+            >
+              <span>{b.nickname}</span>
+              {b.isSafekeeping ? (
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 py-0.5 text-[10px] font-semibold leading-none",
+                    active
+                      ? "bg-primary-foreground/20 text-primary-foreground"
+                      : "bg-primary/15 text-primary",
+                  )}
+                >
+                  SK
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
       </div>
     </ScrollableTabStrip>
   );
@@ -1095,6 +1133,7 @@ function RegisterTable({
   onSort,
   onColWidth,
   onFitted,
+  onRegisterFit,
   onToggle,
   onToggleAll,
   onOpen,
@@ -1106,6 +1145,7 @@ function RegisterTable({
   onAskDelete,
   onSwap,
   onFilterPayee,
+  onArrange,
   onPhoneMoveGrip,
 }: {
   lines: BalancedCashLine[];
@@ -1134,6 +1174,7 @@ function RegisterTable({
   onSort: (column: string) => void;
   onColWidth: (id: keyof ColWidths, next: number) => void;
   onFitted: (next: ColWidths) => void;
+  onRegisterFit?: (fn: () => void) => void;
   onToggle: (id: string) => void;
   onToggleAll: (on: boolean) => void;
   onOpen: (line: CashLine) => void;
@@ -1145,6 +1186,7 @@ function RegisterTable({
   onAskDelete: (id: string) => void;
   onSwap: (line: CashLine, bankId: string) => void;
   onFilterPayee?: (payee: string) => void;
+  onArrange: (line: CashLine, target: CashLine, place: ArrangePlace) => void;
   onPhoneMoveGrip: (lineId: string, e: ReactPointerEvent) => void;
 }) {
   const { openMenu } = useContextMenu();
@@ -1153,15 +1195,19 @@ function RegisterTable({
   const [scrollMargin, setScrollMargin] = useState(0);
   const colAlignIds = useMemo(() => REGISTER_COLS.map((c) => c.id) as Array<(typeof REGISTER_COLS)[number]["id"]>, []);
   const colAligns = useColAligns("prowtege-register-col-aligns", colAlignIds);
-  const phone = isPhoneUi();
-  const narrow = isNarrowUi();
+  const phone = usePhoneUi();
+  const narrow = useNarrowUi();
   const cardMode = phoneLayout === "grid";
   const rowEstimate = cardMode
-    ? cardEstimateSize(narrow ? 168 : 148)
+    ? cardEstimateSize(narrow ? 132 : 148)
     : listRowEstimateSize(narrow);
-  const cardGap = cardMode ? cardVirtGapPx() : 0;
+  const keyRef = useRef<(i: number) => string | number>((i) => lines[i]?.id ?? i);
+  keyRef.current = (i) => lines[i]?.id ?? i;
+  const sizeRef = useRef(rowEstimate);
+  sizeRef.current = rowEstimate;
+  const stableEstimateSize = useCallback(() => sizeRef.current, []);
+  const stableItemKey = useCallback((index: number) => keyRef.current(index), []);
   useLayoutEffect(() => {
-    const node = wrapRef.current;
     const scroller = getWorkspaceScrollElement();
     const measureMargin = () => {
       const target = wrapRef.current;
@@ -1171,7 +1217,6 @@ function RegisterTable({
     measureMargin();
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureMargin) : null;
     if (scroller) ro?.observe(scroller);
-    if (node) ro?.observe(node);
     window.addEventListener("resize", measureMargin);
     return () => {
       ro?.disconnect();
@@ -1185,15 +1230,41 @@ function RegisterTable({
     }
     onSort(column);
   }
+  const getScrollElement = useCallback(() => getWorkspaceScrollElement(), []);
   const virtualizer = useVirtualizer({
     count: lines.length,
-    getScrollElement: () => getWorkspaceScrollElement(),
-    estimateSize: () => rowEstimate,
+    getScrollElement,
+    initialRect: { width: 1200, height: 640 },
+    observeElementRect: observeNonZeroElementRect,
+    estimateSize: stableEstimateSize,
     overscan: cardMode ? 8 : 12,
-    getItemKey: (index) => lines[index]?.id ?? index,
-    gap: cardGap,
+    getItemKey: stableItemKey,
+    gap: 0,
     scrollMargin,
+    useFlushSync: false,
   });
+
+  const moveLineStep = useCallback(
+    (line: BalancedCashLine, dir: -1 | 1) => {
+      if (line.kind === "opening" || line.recon === "reconciled" || !line.reschedulable) {
+        toast.error("This line can't move (reconciled or locked).");
+        return;
+      }
+      if (sortKey !== "passbook") {
+        toast.message("Switch Sort to Passbook order to move entries up or down.");
+        return;
+      }
+      const pos = lines.findIndex((l) => l.id === line.id);
+      if (pos < 0) return;
+      const target = lines[pos + dir];
+      if (!target || target.kind === "opening") {
+        toast.message(dir < 0 ? "Already at top." : "Already at bottom.");
+        return;
+      }
+      onArrange(line, target, dir < 0 ? "before" : "after");
+    },
+    [lines, onArrange, sortKey],
+  );
 
   const openLineMenu = useCallback(
     (e: React.MouseEvent, line: BalancedCashLine) => {
@@ -1269,7 +1340,7 @@ function RegisterTable({
           ? [
               {
                 id: "void-receipt",
-                label: line.kind === "payment" ? "Void payment" : "Void cash sale",
+                label: line.kind === "payment" ? "Void payment" : `Void ${cashLineTypeLabel(line).toLowerCase()}`,
                 destructive: true,
                 onSelect: () => onReceiptAction(line, "void"),
               },
@@ -1296,6 +1367,29 @@ function RegisterTable({
           disabled: !line.reassignable || locked,
           onSelect: () => onToggle(line.id),
         },
+        ...(sortKey === "passbook" && !locked && line.reschedulable
+          ? (() => {
+              const pos = lines.findIndex((l) => l.id === line.id);
+              const prevRow = pos > 0 ? lines[pos - 1] : undefined;
+              const nextRow = pos >= 0 && pos < lines.length - 1 ? lines[pos + 1] : undefined;
+              const stepItems: ContextMenuEntry[] = [];
+              if (prevRow && prevRow.kind !== "opening") {
+                stepItems.push({
+                  id: "move-step-up",
+                  label: "Move up (Alt+↑)",
+                  onSelect: () => moveLineStep(line, -1),
+                });
+              }
+              if (nextRow && nextRow.kind !== "opening") {
+                stepItems.push({
+                  id: "move-step-down",
+                  label: "Move down (Alt+↓)",
+                  onSelect: () => moveLineStep(line, 1),
+                });
+              }
+              return stepItems;
+            })()
+          : []),
         ...(onFilterPayee && line.party
           ? [
               {
@@ -1334,7 +1428,7 @@ function RegisterTable({
     virtualizer.measure();
     // Remeasure when layout, type size, or columns change row heights.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phoneLayout, cardMode, cols, fontSize, rowEstimate, cardGap]);
+  }, [phoneLayout, cardMode, cols, fontSize, rowEstimate]);
   const { outTotal, inTotal } = useMemo(() => {
     let out = 0;
     let inn = 0;
@@ -1345,6 +1439,30 @@ function RegisterTable({
     }
     return { outTotal: out, inTotal: inn };
   }, [lines]);
+
+  const runFitAll = (tableEl: HTMLTableElement) => {
+    const next = { ...colWidths };
+    for (const col of REGISTER_COLS) {
+      if (!cols[col.id]) continue;
+      const cls = REGISTER_COL_CLASS[col.id].split(" ")[0];
+      next[col.id] = fitColumnWidth({
+        table: tableEl,
+        selector: `td.${cls}`,
+        header: COL_LABELS[col.id],
+        min: isPhoneUi() ? COL_MIN : (REGISTER_COL_MINS[col.id] ?? COL_MIN),
+        max: COL_MAX,
+      });
+    }
+    onFitted(next);
+  };
+  const fitAllActionRef = useRef<() => void>(() => {});
+  fitAllActionRef.current = () => {
+    const tableEl = wrapRef.current?.querySelector("table");
+    if (tableEl) runFitAll(tableEl);
+  };
+  useEffect(() => {
+    onRegisterFit?.(() => fitAllActionRef.current());
+  }, [onRegisterFit]);
 
   useEffect(() => {
     if (!needFit) return;
@@ -1357,32 +1475,7 @@ function RegisterTable({
         if (attempts++ < 48) requestAnimationFrame(tryFit);
         return;
       }
-const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
-  date: 98,
-  type: 78,
-  number: 88,
-  payee: 138,
-  memo: 116,
-  bank: 98,
-  payment: 102,
-  deposit: 102,
-  balance: 114,
-  status: 88,
-};
-
-      const next = { ...colWidths };
-      for (const col of REGISTER_COLS) {
-        if (!cols[col.id]) continue;
-        const cls = REGISTER_COL_CLASS[col.id].split(" ")[0];
-        next[col.id] = fitColumnWidth({
-          table: tableEl,
-          selector: `td.${cls}`,
-          header: COL_LABELS[col.id],
-          min: isPhoneUi() ? COL_MIN : (REGISTER_COL_MINS[col.id] ?? COL_MIN),
-          max: COL_MAX,
-        });
-      }
-      onFitted(next);
+      runFitAll(tableEl);
     }
     tryFit();
     return () => {
@@ -1454,13 +1547,8 @@ const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
             checked={allOn}
             indeterminate={someOn}
             locked={!hasSelectable}
-            onChange={(on) => {
-              if (!hasSelectable) {
-                toast.error("On a finished statement. Undo that rec to change this line.");
-                return;
-              }
-              onToggleAll(on);
-            }}
+            onLockedClick={() => toast.error("On a finished statement. Undo that rec to change this line.")}
+            onChange={(on) => onToggleAll(on)}
             label="Select all"
           />
           <span className="text-xs text-muted-foreground">Select</span>
@@ -1483,7 +1571,7 @@ const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
         case "date":
           return isOpening && !line.date ? "Opening" : formatRegisterDate(line.date);
         case "type":
-          return KIND_LABEL[line.kind];
+          return cashLineTypeLabel(line);
         case "number":
           return line.number || "—";
         case "payee":
@@ -1662,7 +1750,6 @@ const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
                               aria-label="Date locked — can't move"
                               onPointerDown={(e) => {
                                 e.stopPropagation();
-                                toast.error("Reconciled or locked lines can't move.");
                               }}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1785,6 +1872,11 @@ const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
                           : "Double-click to open"
                     }
                     onKeyDown={(e) => {
+                      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !isOpening) {
+                        e.preventDefault();
+                        moveLineStep(line, e.key === "ArrowUp" ? -1 : 1);
+                        return;
+                      }
                       if (e.key === "Enter" && !isOpening) {
                         onActivate(line.id);
                         onOpen(line);
@@ -1832,7 +1924,6 @@ const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
                               aria-label="Date locked — can't move"
                               onPointerDown={(e) => {
                                 e.stopPropagation();
-                                toast.error("Reconciled or locked lines can't move.");
                               }}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1869,7 +1960,7 @@ const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
                         </div>
                         {(cols.type || cols.number || cols.bank) ? (
                           <p className="phone-card-meta mt-1 break-words text-muted-foreground">
-                            {cols.type ? <span>{KIND_LABEL[line.kind]}</span> : null}
+                            {cols.type ? <span>{cashLineTypeLabel(line)}</span> : null}
                             {cols.number && line.number ? (
                               <span>
                                 {cols.type ? " · " : ""}
@@ -2041,13 +2132,8 @@ const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
                     checked={allOn}
                     indeterminate={someOn}
                     locked={!hasSelectable}
-                    onChange={(on) => {
-                      if (!hasSelectable) {
-                        toast.error("On a finished statement. Undo that rec to change this line.");
-                        return;
-                      }
-                      onToggleAll(on);
-                    }}
+                    onLockedClick={() => toast.error("On a finished statement. Undo that rec to change this line.")}
+                    onChange={(on) => onToggleAll(on)}
                     label="Select all"
                   />
                 </span>
@@ -2214,6 +2300,7 @@ const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
                   onReceiptAction={onReceiptAction}
                   onSwap={onSwap}
                   onContextMenu={openLineMenu}
+                  onMoveStep={moveLineStep}
                   onPhoneMoveGrip={onPhoneMoveGrip}
                 />
               );
@@ -2308,6 +2395,7 @@ const RegisterRow = memo(
     onReceiptAction,
     onSwap,
     onContextMenu,
+    onMoveStep,
     onPhoneMoveGrip,
   }: {
     index: number;
@@ -2329,6 +2417,7 @@ const RegisterRow = memo(
     onReceiptAction: (line: CashLine, action: ReceiptStatusAction) => void;
     onSwap: (line: CashLine, bankId: string) => void;
     onContextMenu: (e: React.MouseEvent, line: BalancedCashLine) => void;
+    onMoveStep: (line: BalancedCashLine, dir: -1 | 1) => void;
     onPhoneMoveGrip: (lineId: string, e: ReactPointerEvent) => void;
   }) {
     const bank = banks.find((b) => b.id === line.bankId);
@@ -2359,6 +2448,11 @@ const RegisterRow = memo(
         onDoubleClick={() => onOpen(line)}
         onContextMenu={(e) => onContextMenu(e, line)}
         onKeyDown={(e) => {
+          if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !isOpening) {
+            e.preventDefault();
+            onMoveStep(line, e.key === "ArrowUp" ? -1 : 1);
+            return;
+          }
           if (e.key === "Enter" && e.currentTarget === e.target) onOpen(line);
         }}
       >
@@ -2406,7 +2500,6 @@ const RegisterRow = memo(
                   aria-label="Date locked — can't move"
                   onPointerDown={(e) => {
                     e.stopPropagation();
-                    toast.error("Reconciled or locked lines can't move.");
                   }}
                   onClick={(e) => {
                     e.stopPropagation();
@@ -2420,7 +2513,7 @@ const RegisterRow = memo(
             {isOpening && !line.date ? "Opening" : formatRegisterDate(line.date)}
           </span>
         </td>
-        <td className="col-type">{KIND_LABEL[line.kind]}</td>
+        <td className="col-type">{cashLineTypeLabel(line)}</td>
         <td className="col-num">{line.number || "—"}</td>
         <td className="col-payee">
           <span className="font-medium">{line.party}</span>
@@ -2490,6 +2583,7 @@ const RegisterRow = memo(
     prev.onReceiptAction === next.onReceiptAction &&
     prev.onSwap === next.onSwap &&
     prev.onContextMenu === next.onContextMenu &&
+    prev.onMoveStep === next.onMoveStep &&
     prev.onPhoneMoveGrip === next.onPhoneMoveGrip &&
     prev.measureRef === next.measureRef &&
     sameBanks(prev.banks, next.banks) &&

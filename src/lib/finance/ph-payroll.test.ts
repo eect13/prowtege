@@ -1,6 +1,7 @@
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import {
+  birAnnualCents,
   birMonthlyCents,
   computePhPayroll,
   monthlyFromPeriod,
@@ -22,10 +23,26 @@ describe("PH statutory 2026", () => {
     assert.equal(sssMscCents(4_500_000), 3_500_000);
   });
 
-  it("TRAIN monthly withholding", () => {
+  it("TRAIN exact annualized & monthly withholding including ₱1,000,000 benchmarks", () => {
     assert.equal(birMonthlyCents(2_000_000), 0);
-    assert.equal(birMonthlyCents(2_083_300), 0);
-    assert.equal(birMonthlyCents(3_333_300), Math.round((3_333_300 - 2_083_300) * 0.15));
+    assert.equal(birMonthlyCents(2_083_333), 0);
+    assert.equal(birMonthlyCents(3_333_333), 187_500);
+    // Exact ₱1,000,000 annual taxable -> ₱152,500 tax due
+    assert.equal(birAnnualCents(100_000_000), 15_250_000);
+
+    // ₱1,000,000 annual gross salary (₱83,333.33/mo)
+    const annual1M = computePhPayroll({ gross: 8_333_333, period: "monthly", statutory: true });
+    assert.equal(annual1M.sssEe, 175_000);
+    assert.equal(annual1M.philEe, 208_333);
+    assert.equal(annual1M.pagEe, 20_000);
+    assert.equal(annual1M.bir, 1_170_000); // ₱11,700.00/mo = ₱140,400.00/yr exact
+
+    // ₱1,000,000 monthly gross salary (₱12,000,000/yr)
+    const monthly1M = computePhPayroll({ gross: 100_000_000, period: "monthly", statutory: true });
+    assert.equal(monthly1M.sssEe, 175_000);
+    assert.equal(monthly1M.philEe, 250_000);
+    assert.equal(monthly1M.pagEe, 20_000);
+    assert.equal(monthly1M.bir, 29_865_083); // ₱298,650.83/mo = ₱3,583,810/yr exact
   });
 
   it("monthly ₱45,000 salary: SSS ceiling, PhilHealth 5%, Pag-IBIG cap, TRAIN", () => {

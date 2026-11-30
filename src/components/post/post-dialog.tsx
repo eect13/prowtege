@@ -20,12 +20,20 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { parseAmountToCents } from "@/lib/finance/format";
+import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
+import { formatMoney, parseAmountToCents, parseStrictAmountCents } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
-import { billBalance, invoiceBalance } from "@/lib/finance/ledger";
+import { billBalance, invoiceBalance, invoiceTax, receiptTotal } from "@/lib/finance/ledger";
 import { methodLabel, methodNeedsReference, methodRefLabel, PAYMENT_METHODS } from "@/lib/finance/methods";
 import { openTxn } from "@/lib/finance/open-record";
-import { findDuplicateCashLine, type CashLine, type CashLineKind } from "@/lib/finance/register";
+import {
+  cashLineTypeLabel,
+  detectPreSaveDuplicate,
+  nextUnusedCheckNumber,
+  type CashLine,
+  type DuplicateMatch,
+} from "@/lib/finance/register";
+import { Money } from "@/components/money";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { EMPTY_CUSTOMER, EMPTY_VENDOR, type ReceiptMethod } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
@@ -33,7 +41,6 @@ import {
   dupKindForIn,
   dupKindForOut,
   normalizePostTab,
-  OPEN_POST_EVENT,
   POST_TABS,
   readLastPostDate,
   readLastPostTab,
@@ -43,18 +50,12 @@ import {
   rememberPostTab,
   resolveInMode,
   resolveOutMode,
+  subscribePostOpen,
   tabFromCashLine,
   type OpenPostDetail,
+  type OutMode,
   type PostTab,
 } from "./post-types";
-
-function notePosted(message: string, dup: CashLine | undefined) {
-  if (dup) {
-    toast.success(message, { description: "Same payee, amount, and date already on this bank. Both kept." });
-  } else {
-    toast.success(message);
-  }
-}
 
 /** Register-only + Post launcher and edit sheet (3 cash tabs: Out, In, Transfer). */
 export function RegisterPost({
@@ -70,13 +71,10 @@ export function RegisterPost({
   const [preset, setPreset] = useState<OpenPostDetail | null>(null);
 
   useEffect(() => {
-    const onOpen = (e: Event) => {
-      const detail = (e as CustomEvent<OpenPostDetail | undefined>).detail ?? null;
+    return subscribePostOpen((detail) => {
       setPreset(detail);
       setCreateOpen(true);
-    };
-    window.addEventListener(OPEN_POST_EVENT, onOpen);
-    return () => window.removeEventListener(OPEN_POST_EVENT, onOpen);
+    });
   }, []);
 
   const open = createOpen || Boolean(edit);
@@ -163,8 +161,14 @@ function PostDialog({
 
   const [posted, setPosted] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pendingDup, setPendingDup] = useState<{
+    match: DuplicateMatch;
+    closeAfter: boolean;
+    restoreVoid: boolean;
+  } | null>(null);
 
   const [tab, setTab] = useState<PostTab>(readLastPostTab);
+  const [outMode, setOutMode] = useState<OutMode>("expense");
   const [inArMode, setInArMode] = useState(false);
   const [payee, setPayee] = useState("");
   const [bankId, setBankId] = useState(fallbackBank);
@@ -176,10 +180,21 @@ function PostDialog({
   const [customerId, setCustomerId] = useState("");
   const [billId, setBillId] = useState("");
   const [partyError, setPartyError] = useState(false);
+  const [errors, setErrors] = useState<{
+    date?: string;
+    bank?: string;
+    toBank?: string;
+    amount?: string;
+    payee?: string;
+    ref?: string;
+    bill?: string;
+  }>({});
   const [accountId, setAccountId] = useState(expenseDefault?.id ?? "");
   const [memo, setMemo] = useState("");
   const [checkNumber, setCheckNumber] = useState("");
   const [docNumber, setDocNumber] = useState("");
+  const [includeTax, setIncludeTax] = useState(false);
+  const [saleTaxRate, setSaleTaxRate] = useState(() => String(data.settings.defaultTaxRate || 0));
 
   const editing = Boolean(edit);
   const isReconciled = edit?.recon === "reconciled";
@@ -205,12 +220,24 @@ function PostDialog({
     () => (edit?.kind === "receipt" ? data.receipts.find((r) => r.id === edit.sourceId) : undefined),
     [edit, data.receipts],
   );
+  const journalRecord = useMemo(
+    () =>
+      edit && (edit.kind === "transfer" || edit.kind === "deposit" || edit.kind === "expense")
+        ? data.journals.find((j) => j.id === edit.sourceId)
+        : undefined,
+    [edit, data.journals],
+  );
+  const isMultiLineJournal = Boolean(journalRecord && journalRecord.lines.length > 2);
   const editIsVoided =
     Boolean(checkRecord && (checkRecord.status === "voided" || checkRecord.status === "bounced")) ||
     Boolean(receiptRecord && receiptRecord.status === "void");
 
   useEffect(() => {
-    if (!open) setConfirmDelete(false);
+    if (!open) {
+      setConfirmDelete(false);
+      setPendingDup(null);
+      setErrors({});
+    }
   }, [open]);
 
   useEffect(() => {
@@ -219,9 +246,12 @@ function PostDialog({
 
   useEffect(() => {
     if (!open) return;
+    setErrors({});
+    setPendingDup(null);
     if (edit) {
       const nextTab = tabFromCashLine(edit);
       setTab(nextTab);
+      setOutMode(edit.kind === "check" ? "check" : edit.kind === "bill-payment" ? "bill-pay" : "expense");
       setInArMode(edit.kind === "payment");
       setPayee(edit.kind === "deposit" || edit.kind === "transfer" ? "" : edit.party);
       setAmount(String((edit.payment || edit.deposit) / 100));
@@ -263,7 +293,26 @@ function PostDialog({
       if (edit.kind === "transfer" || edit.kind === "deposit" || edit.kind === "expense") {
         const journal = data.journals.find((j) => j.id === edit.sourceId);
         if (journal) {
-          setMemo(journal.description);
+          const bankLine = journal.lines.find((l) => l.accountId && data.banks.some((b) => b.accountId === l.accountId));
+          const lineMemo = bankLine?.memo ?? edit.memo ?? "";
+          if (edit.kind === "transfer") {
+            setPayee("");
+            setMemo(lineMemo || journal.description);
+          } else if (edit.kind === "deposit") {
+            setPayee(journal.description && !journal.description.startsWith("Deposit — ") ? journal.description : "");
+            setMemo(lineMemo);
+          } else {
+            setPayee(journal.description);
+            setMemo(lineMemo);
+          }
+          const bankAccts = new Set(data.banks.map((b) => b.accountId));
+          let bankNet = 0;
+          for (const l of journal.lines) {
+            if (bankAccts.has(l.accountId)) bankNet += l.debit - l.credit;
+          }
+          const debitSum = journal.lines.reduce((s, l) => s + l.debit, 0);
+          const displayCents = journal.sourceType !== "transfer" && bankNet !== 0 ? Math.abs(bankNet) : debitSum;
+          setAmount(String(displayCents / 100));
           let from = edit.bankId;
           let to = "";
           for (const line of journal.lines) {
@@ -288,6 +337,13 @@ function PostDialog({
     } else {
       const nextTab = initialTab ?? readLastPostTab();
       setTab(nextTab);
+      setOutMode(
+        initialPresetKind === "check"
+          ? "check"
+          : initialPresetKind === "vendor-pay" || initialPresetKind === "bill-payment"
+            ? "bill-pay"
+            : "expense",
+      );
       setInArMode(initialPresetKind === "receive");
       setMethod("cash");
       setDate(readLastPostDate());
@@ -308,6 +364,8 @@ function PostDialog({
       setPartyError(false);
       setCheckNumber("");
       setDocNumber("");
+      setIncludeTax(false);
+      setSaleTaxRate(String(data.settings.defaultTaxRate || 0));
       setAccountId(nextTab === "in" ? (depositDefault?.id ?? expenseDefault?.id ?? "") : (expenseDefault?.id ?? ""));
     }
     requestAnimationFrame(() => {
@@ -350,9 +408,16 @@ function PostDialog({
     setTab(next);
     setInArMode(false);
     setPartyError(false);
+    setErrors({});
+    setPendingDup(null);
     rememberPostTab(next);
     if (next === "transfer") {
       setToBankId(banks.find((b) => b.id !== fromId)?.id ?? "");
+    }
+    if (next === "in") {
+      setAccountId(depositDefault?.id ?? expenseDefault?.id ?? "");
+    } else if (next === "out") {
+      setAccountId(expenseDefault?.id ?? "");
     }
     requestAnimationFrame(() => {
       dateRef.current?.focus();
@@ -369,6 +434,7 @@ function PostDialog({
 
   function chooseFrom(id: string) {
     setBankId(id);
+    setErrors((prev) => ({ ...prev, bank: undefined, toBank: undefined }));
     if (tab === "transfer" && id === toBankId) {
       setToBankId(banks.find((b) => b.id !== id)?.id ?? "");
     }
@@ -382,8 +448,12 @@ function PostDialog({
     setCustomerId("");
     setBillId("");
     setPartyError(false);
+    setErrors({});
+    setPendingDup(null);
     setCheckNumber("");
     setDocNumber("");
+    setIncludeTax(false);
+    setSaleTaxRate(String(data.settings.defaultTaxRate || 0));
   }
 
   function finishPost(closeAfter = false) {
@@ -411,81 +481,219 @@ function PostDialog({
     return () => window.clearTimeout(flashRef.current);
   }, []);
 
-  function post(closeAfter = false, restoreVoid = false) {
+  function post(closeAfter = false, restoreVoid = false, bypassDuplicate = false) {
     if (posted || inArMode) return;
+    const nextErrors: typeof errors = {};
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      nextErrors.date = "Pick a valid date (MM/DD/YYYY).";
+    }
     const dest = fromId;
     if (!dest) {
-      toast.error("Select which bank this hits.");
+      nextErrors.bank = "Select which bank this hits.";
+    }
+    const parsedAmt = parseStrictAmountCents(amount);
+    if (!parsedAmt.ok) {
+      nextErrors.amount = parsedAmt.error;
+    }
+    if (Object.keys(nextErrors).length > 0) {
+      setErrors(nextErrors);
+      if (nextErrors.date) dateRef.current?.focus();
+      else if (nextErrors.amount) amountRef.current?.focus();
+      toast.error(nextErrors.date || nextErrors.bank || nextErrors.amount || "Check required fields.");
       return;
     }
-    const cents = parseAmountToCents(amount);
-    if (cents <= 0) {
-      toast.error("Enter an amount.");
-      amountRef.current?.focus();
-      return;
-    }
+
+    const cents = parsedAmt.ok ? parsedAmt.cents : 0;
+    const destBankName = banks.find((b) => b.id === dest)?.nickname ?? "bank";
+    const cur = data.settings.currency;
+    const formattedCents = formatMoney(cents, cur);
 
     try {
       if (edit) {
         if (edit.kind === "check") {
+          if (!payee.trim()) {
+            setPartyError(true);
+            setErrors({ payee: "Enter a payee or pick a vendor." });
+            toast.error("Enter a payee or pick a vendor.");
+            payeeRef.current?.focus();
+            return;
+          }
+          const nextNum = checkNumber.trim() || checkRecord?.checkNumber || "";
+          if (
+            !bypassDuplicate &&
+            nextNum &&
+            nextNum.toLowerCase() !== (checkRecord?.checkNumber ?? "").trim().toLowerCase()
+          ) {
+            const dup = detectPreSaveDuplicate(data, {
+              bankId: dest,
+              date,
+              amount: cents,
+              direction: "out",
+              party: payee.trim(),
+              kind: "check",
+              refKind: "check",
+              refNumber: nextNum,
+              excludeSourceId: edit.sourceId,
+            });
+            if (dup) {
+              setPendingDup({ match: dup, closeAfter, restoreVoid });
+              return;
+            }
+          }
           const targetAcct = accountId || expenseDefault?.id;
+          const nextPostDate =
+            checkRecord && checkRecord.postDate && checkRecord.postDate !== checkRecord.issueDate
+              ? checkRecord.postDate
+              : date;
+          const isMemoOnly = Boolean(
+            checkRecord &&
+              !restoreVoid &&
+              payee.trim() === checkRecord.payee.trim() &&
+              cents === checkRecord.amount &&
+              date === checkRecord.issueDate &&
+              nextPostDate === checkRecord.postDate &&
+              dest === checkRecord.bankId &&
+              (targetAcct ?? "") === checkRecord.accountId &&
+              nextNum === checkRecord.checkNumber.trim(),
+          );
+          const nextVendorId = vendorId
+            ? vendorId
+            : payee.trim() === (checkRecord?.payee ?? "").trim()
+              ? (checkRecord?.vendorId ?? "")
+              : "";
           updateCheck(edit.sourceId, {
             payee: payee.trim(),
+            vendorId: nextVendorId,
             amount: cents,
             issueDate: date,
-            postDate: date,
+            postDate: nextPostDate,
             memo: memo.trim(),
             bankId: dest,
             accountId: targetAcct,
-            checkNumber: checkNumber.trim(),
-            allowReconciled: true,
+            checkNumber: nextNum,
+            allowReconciled: isReconciled && isMemoOnly,
             restore: restoreVoid,
           });
-          if (targetAcct && payee.trim()) rememberPayeeAccount(payee, targetAcct);
-          toast.success(restoreVoid ? "Check restored and saved." : "Check saved.");
+          if (targetAcct && payee.trim() && !isReconciled) rememberPayeeAccount(payee, targetAcct);
+          toast.success(
+            restoreVoid
+              ? `Check #${nextNum} restored — ${formattedCents} from ${destBankName}.`
+              : isReconciled
+                ? "Memo saved."
+                : `Check #${nextNum} saved — ${formattedCents} from ${destBankName}.`,
+          );
         } else if (edit.kind === "receipt") {
+          const nextPostDate =
+            receiptRecord && receiptRecord.postDate && receiptRecord.postDate !== receiptRecord.date
+              ? receiptRecord.postDate
+              : date;
+          const nextNumber = docNumber.trim() || receiptRecord?.number;
+          const nextFrom = (payee.trim() || edit.party).trim();
+          const isMemoOnly = Boolean(
+            receiptRecord &&
+              !restoreVoid &&
+              (nextNumber ?? "") === receiptRecord.number &&
+              nextFrom === receiptRecord.receivedFrom.trim() &&
+              cents === receiptRecord.amount &&
+              date === receiptRecord.date &&
+              nextPostDate === receiptRecord.postDate &&
+              dest === receiptRecord.bankId &&
+              method === receiptRecord.method &&
+              checkNumber.trim() === receiptRecord.checkNumber.trim(),
+          );
           updateReceipt(edit.sourceId, {
-            number: docNumber.trim() || undefined,
-            receivedFrom: payee.trim() || edit.party,
+            number: nextNumber,
+            receivedFrom: nextFrom,
+            customerId: customerId || (nextFrom === (receiptRecord?.receivedFrom ?? "").trim() ? receiptRecord?.customerId : undefined),
             amount: cents,
             date,
-            postDate: date,
+            postDate: nextPostDate,
             memo: memo.trim(),
             bankId: dest,
             method,
             checkNumber: checkNumber.trim(),
-            allowReconciled: true,
+            allowReconciled: isReconciled && isMemoOnly,
             restore: restoreVoid,
           });
-          toast.success(restoreVoid ? "Receipt restored and saved." : "Receipt saved.");
+          const label = cashLineTypeLabel({ kind: "receipt", method });
+          toast.success(
+            restoreVoid
+              ? `${label} restored — ${formattedCents} to ${destBankName}.`
+              : isReconciled
+                ? "Memo saved."
+                : `${label} saved — ${formattedCents} to ${destBankName}.`,
+          );
         } else if (edit.kind === "bill-payment" && linkedBillPayment) {
           updateBillPayment(linkedBillPayment.bill.id, linkedBillPayment.payment.id, {
             date,
             amount: cents,
             bankId: dest,
-            allowReconciled: true,
+            allowReconciled: false,
           });
-          toast.success("Vendor payment saved.");
+          toast.success(`Vendor payment saved — ${formattedCents} from ${destBankName}.`);
         } else if (edit.kind === "transfer") {
+          const origAmt = journalRecord ? journalRecord.lines.reduce((s, l) => s + l.debit, 0) : cents;
+          let origFrom = edit.bankId;
+          let origTo = "";
+          if (journalRecord) {
+            for (const l of journalRecord.lines) {
+              const b = data.banks.find((bk) => bk.accountId === l.accountId);
+              if (!b) continue;
+              if (l.credit > 0) origFrom = b.id;
+              if (l.debit > 0) origTo = b.id;
+            }
+          }
+          const isMemoOnly = Boolean(
+            journalRecord &&
+              date === journalRecord.date &&
+              cents === origAmt &&
+              dest === origFrom &&
+              toId === origTo,
+          );
+          const toName = banks.find((b) => b.id === toId)?.nickname ?? "bank";
           updateJournalEntry(edit.sourceId, {
             date,
             amount: cents,
-            description: memo.trim() || edit.memo || "Transfer",
+            ...(isReconciled && isMemoOnly
+              ? { memo: memo.trim() }
+              : { description: memo.trim() || edit.party || `Transfer ${destBankName} → ${toName}`, memo: memo.trim() }),
             fromBankId: dest,
             toBankId: toId,
-            allowReconciled: true,
+            allowReconciled: isReconciled && isMemoOnly,
           });
-          toast.success("Transfer saved.");
+          toast.success(isReconciled ? "Memo saved." : `Transfer saved — ${formattedCents} (${destBankName} → ${toName}).`);
         } else if (edit.kind === "deposit" || edit.kind === "expense") {
+          const bankAccts = new Set(data.banks.map((b) => b.accountId));
+          const origBankNet = journalRecord
+            ? journalRecord.lines.reduce((s, l) => (bankAccts.has(l.accountId) ? s + l.debit - l.credit : s), 0)
+            : 0;
+          const origDebitSum = journalRecord ? journalRecord.lines.reduce((s, l) => s + l.debit, 0) : cents;
+          const origDisplay = origBankNet !== 0 ? Math.abs(origBankNet) : origDebitSum;
+          const origOffsetAcct = journalRecord?.lines.find((l) => !bankAccts.has(l.accountId))?.accountId ?? "";
+          const nextDesc =
+            edit.kind === "deposit"
+              ? payee.trim() || `Deposit — ${destBankName}`
+              : payee.trim() || edit.party || `Expense — ${destBankName}`;
+          const isMemoOnly = Boolean(
+            journalRecord &&
+              date === journalRecord.date &&
+              (isMultiLineJournal || cents === origDisplay) &&
+              dest === edit.bankId &&
+              (isMultiLineJournal || (accountId || "") === origOffsetAcct) &&
+              (isReconciled || nextDesc === journalRecord.description),
+          );
           updateJournalEntry(edit.sourceId, {
             date,
-            amount: cents,
-            description: memo.trim() || payee.trim() || edit.party,
+            ...(isMultiLineJournal ? {} : { amount: cents, accountId: accountId || undefined }),
+            ...(isReconciled ? { memo: memo.trim() } : { description: nextDesc, memo: memo.trim() }),
             bankId: dest,
-            accountId: accountId || undefined,
-            allowReconciled: true,
+            allowReconciled: isReconciled && isMemoOnly,
           });
-          toast.success("Entry saved.");
+          toast.success(
+            isReconciled
+              ? "Memo saved."
+              : `${edit.kind === "deposit" ? "Deposit" : "Expense"} saved — ${formattedCents} (${destBankName}).`,
+          );
         }
         rememberPostDate(date);
         onClose();
@@ -496,46 +704,92 @@ function PostDialog({
       rememberPostDate(date);
 
       if (tab === "transfer") {
-        if (banks.length < 2) throw new Error("Add another bank first.");
-        if (!toId || toId === dest) throw new Error("Pick a different bank to receive it.");
-        const dup = findDuplicateCashLine(data, { date, bankId: dest, amount: cents, kind: "transfer" });
-        const fromName = banks.find((b) => b.id === dest)?.nickname ?? "bank";
+        if (banks.length < 2) {
+          setErrors({ toBank: "Add another bank first." });
+          throw new Error("Add another bank first.");
+        }
+        if (!toId || toId === dest) {
+          setErrors({ toBank: "Pick a different bank to receive it." });
+          throw new Error("Pick a different bank to receive it.");
+        }
+        const fromName = destBankName;
         const toName = banks.find((b) => b.id === toId)?.nickname ?? "bank";
+        if (!bypassDuplicate) {
+          const dup = detectPreSaveDuplicate(data, {
+            bankId: dest,
+            date,
+            amount: cents,
+            direction: "out",
+            kind: "transfer",
+          });
+          if (dup) {
+            setPendingDup({ match: dup, closeAfter, restoreVoid });
+            return;
+          }
+        }
         transferBanks({ fromId: dest, toId, date, amount: cents, memo: memo.trim() });
-        notePosted(`Transferred ${fromName} → ${toName}.`, dup);
+        toast.success(`Transfer — ${formattedCents} moved from ${fromName} to ${toName}.`);
         finishPost(closeAfter);
         return;
       }
 
       if (tab === "out") {
-        const outMode = resolveOutMode({ billId, checkNumber });
+        const resolvedOut = resolveOutMode({
+          billId,
+          checkNumber,
+          forceCheck: outMode === "check",
+        });
         const vendor = vendorId ? data.vendors.find((v) => v.id === vendorId) : undefined;
         const payeeName = vendor?.name ?? payee.trim();
-        const dupKind: CashLineKind = dupKindForOut(outMode);
-        const dup = findDuplicateCashLine(data, {
-          date,
-          bankId: dest,
-          amount: cents,
-          party: outMode === "bill-pay" ? undefined : payeeName,
-          kind: dupKind,
-        });
 
-        if (outMode === "bill-pay") {
+        if (resolvedOut === "bill-pay") {
           if (!vendorId) {
             setPartyError(true);
+            setErrors({ payee: "Pick a vendor with an open bill." });
             toast.error("Pick a vendor for this bill payment.");
             payeeRef.current?.focus();
             return;
           }
-          if (!billId) throw new Error("Pick an open bill.");
+          if (!billId) {
+            setErrors({ bill: "Pick an open bill to pay." });
+            throw new Error("Pick an open bill.");
+          }
+          const chosenBill = openBills.find((b) => b.id === billId);
+          if (chosenBill && cents > chosenBill.due) {
+            const msg = `Payment exceeds remaining bill balance of ${formatMoney(chosenBill.due, cur)}.`;
+            setErrors({ amount: msg });
+            amountRef.current?.focus();
+            throw new Error(msg);
+          }
+          if (!bypassDuplicate) {
+            const dup = detectPreSaveDuplicate(data, {
+              bankId: dest,
+              date,
+              amount: cents,
+              direction: "out",
+              kind: "bill-payment",
+              party: vendor?.name,
+            });
+            if (dup) {
+              setPendingDup({ match: dup, closeAfter, restoreVoid });
+              return;
+            }
+          }
           payBill({ billId, date, amount: cents, bankId: dest });
-          notePosted("Vendor payment posted.", dup);
+          const remaining = Math.max(0, (chosenBill?.due ?? cents) - cents);
+          const remMoney = formatMoney(remaining, cur);
+          toast.success(
+            remaining === 0
+              ? `Bill ${chosenBill?.number ?? ""} paid in full — ${formattedCents} from ${destBankName} to ${payeeName}.`
+              : `Partial bill payment — ${formattedCents} from ${destBankName} to ${payeeName} (${remMoney} remaining).`,
+          );
           finishPost(closeAfter);
           return;
         }
 
         if (!payeeName) {
           setPartyError(true);
+          setErrors({ payee: "Enter a payee or pick a vendor." });
           toast.error("Enter a payee or pick a vendor.");
           payeeRef.current?.focus();
           return;
@@ -544,7 +798,24 @@ function PostDialog({
         const targetAccountId = accountId || expenseDefault?.id;
         if (!targetAccountId) throw new Error("Pick an account.");
 
-        if (outMode === "check") {
+        if (resolvedOut === "check") {
+          const effectiveCheckNum = checkNumber.trim() || nextUnusedCheckNumber(data, dest);
+          if (!bypassDuplicate) {
+            const dup = detectPreSaveDuplicate(data, {
+              bankId: dest,
+              date,
+              amount: cents,
+              direction: "out",
+              party: payeeName,
+              kind: "check",
+              refKind: "check",
+              refNumber: effectiveCheckNum,
+            });
+            if (dup) {
+              setPendingDup({ match: dup, closeAfter, restoreVoid });
+              return;
+            }
+          }
           issueCheck({
             bankId: dest,
             payee: payeeName,
@@ -554,23 +825,39 @@ function PostDialog({
             memo: memo.trim() || "Posted from register",
             accountId: targetAccountId,
             vendorId: vendor?.id || undefined,
-            checkNumber: checkNumber.trim(),
+            checkNumber: effectiveCheckNum,
           });
           rememberPayeeAccount(payeeName, targetAccountId);
-          notePosted(`Check posted to ${banks.find((b) => b.id === dest)?.nickname ?? "bank"}.`, dup);
+          toast.success(`Check #${effectiveCheckNum} — ${formattedCents} drawn from ${destBankName} to ${payeeName}.`);
           finishPost(closeAfter);
           return;
         }
 
+        if (!bypassDuplicate) {
+          const dup = detectPreSaveDuplicate(data, {
+            bankId: dest,
+            date,
+            amount: cents,
+            direction: "out",
+            party: payeeName,
+            kind: dupKindForOut("expense"),
+          });
+          if (dup) {
+            setPendingDup({ match: dup, closeAfter, restoreVoid });
+            return;
+          }
+        }
         addExpense({
           bankId: dest,
           date,
           amount: cents,
           accountId: targetAccountId,
-          memo: memo.trim() || payeeName,
+          vendorId: vendorId || undefined,
+          description: payeeName,
+          memo: memo.trim(),
         });
         rememberPayeeAccount(payeeName, targetAccountId);
-        notePosted("Expense posted.", dup);
+        toast.success(`Expense — ${formattedCents} paid from ${destBankName} to ${payeeName}.`);
         finishPost(closeAfter);
         return;
       }
@@ -579,50 +866,96 @@ function PostDialog({
       const customer = customerId ? data.customers.find((c) => c.id === customerId) : undefined;
       const receivedFrom = customer?.name ?? payee.trim();
       const inMode = resolveInMode({ receivedFrom, method });
-      const dupKind = dupKindForIn(inMode);
-      const dup = findDuplicateCashLine(data, {
-        date,
-        bankId: dest,
-        amount: cents,
-        party: inMode === "deposit" ? undefined : receivedFrom,
-        kind: dupKind,
-      });
+      const saleTaxPct = data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+      const finalInAmount =
+        inMode === "deposit"
+          ? cents
+          : receiptTotal([{ quantity: 1, unitPrice: cents }], saleTaxPct, saleTaxPct > 0);
+      const formattedFinal = formatMoney(finalInAmount, cur);
 
       if (inMode === "deposit") {
+        if (!bypassDuplicate) {
+          const dup = detectPreSaveDuplicate(data, {
+            bankId: dest,
+            date,
+            amount: cents,
+            direction: "in",
+            kind: dupKindForIn("deposit"),
+            party: receivedFrom || undefined,
+          });
+          if (dup) {
+            setPendingDup({ match: dup, closeAfter, restoreVoid });
+            return;
+          }
+        }
         addDeposit({
           bankId: dest,
           date,
           amount: cents,
+          accountId: accountId || depositDefault?.id,
+          description: receivedFrom || undefined,
           memo: memo.trim(),
         });
-        notePosted(`Deposit posted to ${banks.find((b) => b.id === dest)?.nickname ?? "bank"}.`, dup);
+        toast.success(`Deposit — ${formattedCents} to ${destBankName}.`);
         finishPost(closeAfter);
         return;
       }
 
-      // cash-sale
+      // Direct In receipt (Cash / Check / Card / e-Check sale)
       if (!receivedFrom) {
         setPartyError(true);
+        setErrors({ payee: "Enter who paid or pick a customer." });
         toast.error("Enter who paid or pick a customer.");
         payeeRef.current?.focus();
         return;
       }
       if (methodNeedsReference(method) && !checkNumber.trim()) {
-        toast.error(`Enter the ${methodLabel(method).toLowerCase()} reference.`);
+        const msg = `Enter the ${methodLabel(method).toLowerCase()} reference.`;
+        setErrors({ ref: msg });
+        toast.error(msg);
         checkNumRef.current?.focus();
         return;
       }
+      if (!bypassDuplicate) {
+        const dup = detectPreSaveDuplicate(data, {
+          bankId: dest,
+          date,
+          amount: finalInAmount,
+          direction: "in",
+          party: receivedFrom,
+          kind: dupKindForIn("cash-sale"),
+          refKind: checkNumber.trim() ? "receipt" : undefined,
+          refNumber: checkNumber.trim() || undefined,
+        });
+        if (dup) {
+          setPendingDup({ match: dup, closeAfter, restoreVoid });
+          return;
+        }
+      }
+      const defaultLineDesc =
+        method === "check"
+          ? "Check received"
+          : method === "card"
+            ? "Card sale"
+            : method === "echeck"
+              ? "e-Check received"
+              : method === "other"
+                ? "Payment received"
+                : "Cash received";
       createCashSale({
         date,
         bankId: dest,
         receivedFrom,
         customerId: customer?.id || undefined,
-        lines: [{ description: memo.trim() || "Cash received", quantity: 1, unitPrice: cents }],
-        notes: "Posted from register",
+        lines: [{ description: memo.trim() || defaultLineDesc, quantity: 1, unitPrice: cents }],
+        notes: memo.trim() || "Posted from register",
         method,
         checkNumber: checkNumber.trim() || undefined,
+        taxRate: saleTaxPct,
       });
-      notePosted(`Cash sale deposited to ${banks.find((b) => b.id === dest)?.nickname ?? "bank"}.`, dup);
+      const saleTypeLabel = cashLineTypeLabel({ kind: "receipt", method });
+      const refBit = checkNumber.trim() ? ` (#${checkNumber.trim()})` : "";
+      toast.success(`${saleTypeLabel}${refBit} — ${formattedFinal} deposited to ${destBankName}.`);
       finishPost(closeAfter);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not post.");
@@ -632,15 +965,21 @@ function PostDialog({
   const bankFieldLabel = tab === "transfer" ? "From bank" : "Bank";
   const showReceiveAr = tab === "in" && (inArMode || edit?.kind === "payment");
   const wideDialog = showReceiveAr;
+  const draftCustomer = customerId ? data.customers.find((c) => c.id === customerId) : undefined;
+  const draftInMode = resolveInMode({ receivedFrom: draftCustomer?.name ?? payee.trim(), method });
+  const draftSubCents = parseAmountToCents(amount) || 0;
+  const draftTaxPct = data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+  const draftTaxCents = invoiceTax(draftSubCents, draftTaxPct, draftTaxPct > 0);
+  const draftTotalCents = draftSubCents + draftTaxCents;
 
-  function TabBar() {
-    return (
+  const tabBarNode =
+    !editing || edit?.kind !== "bill-payment" ? (
       <div
-        className="mt-2 grid grid-cols-3 gap-1 rounded-xl bg-muted/70 p-1"
+        className="mt-2 grid grid-cols-3 gap-1 rounded-full border border-border/70 bg-muted p-1"
         role="tablist"
         aria-label="Transaction type"
       >
-        {POST_TABS.map((item) => {
+        {POST_TABS.map((item, idx) => {
           const Icon = TAB_ICON[item.id];
           const active = tab === item.id;
           return (
@@ -649,11 +988,23 @@ function PostDialog({
               type="button"
               role="tab"
               aria-selected={active}
+              tabIndex={editing ? (active ? 0 : -1) : active ? 0 : -1}
               title={editing ? undefined : `${item.label} (${item.hint})`}
               onClick={() => chooseTab(item.id)}
+              onKeyDown={(e) => {
+                if (editing) return;
+                if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+                  e.preventDefault();
+                  const dir = e.key === "ArrowRight" ? 1 : -1;
+                  const next = POST_TABS[(idx + dir + POST_TABS.length) % POST_TABS.length];
+                  if (next) chooseTab(next.id);
+                }
+              }}
               className={cn(
-                "flex min-h-9 items-center justify-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-medium transition-all",
-                active ? "bg-background text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                "flex min-h-9 items-center justify-center gap-1.5 rounded-full px-2 py-1.5 text-xs font-medium transition-all",
+                active
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "text-foreground/75 hover:bg-background/60 hover:text-foreground",
               )}
             >
               <Icon className="size-3.5 shrink-0" />
@@ -662,8 +1013,7 @@ function PostDialog({
           );
         })}
       </div>
-    );
-  }
+    ) : null;
 
   return (
     <>
@@ -687,36 +1037,88 @@ function PostDialog({
             <DialogTitle>{editing ? "Edit entry" : "Post"}</DialogTitle>
             <DialogDescription>
               {editing
-                ? "All inputs are unlocked. Edit any field below or Delete to remove this line."
+                ? isReconciled
+                  ? edit?.kind === "bill-payment"
+                    ? "Reconciled entry — locked. Undo this period in Reconcile to edit or delete."
+                    : "Reconciled entry — only Memo is editable here; undo in Reconcile to unlock all fields."
+                  : "All inputs are unlocked. Edit any field below or Delete to remove this line."
                 : "No-mouse entry: Tab through fields, Enter saves & resets, Ctrl+Enter saves & closes."}
             </DialogDescription>
           </DialogHeader>
 
-          {!editing || edit?.kind !== "bill-payment" ? <TabBar /> : null}
+          {tabBarNode}
 
           {isReconciled ? (
-            <div className="mt-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-              Reconciled on a bank statement — saving edits resets reconciliation status to Pending and logs to Audit.
+            <div className="mt-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
+              {edit?.kind === "bill-payment"
+                ? "Reconciled on a bank statement — all fields and Delete are locked. Undo this period in Reconcile first."
+                : "Reconciled on a bank statement — financial fields, bank, date, method, and delete are locked. Only Memo can be edited without disturbing reconciliation; to change other fields, undo this period in Reconcile."}
             </div>
           ) : null}
 
           {editIsVoided ? (
-            <div className="mt-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+            <div className="mt-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
               This entry is voided. Save keeps its reversal balanced, or click Restore &amp; Save to make it active again.
             </div>
           ) : null}
 
+          {tab === "out" && !editing ? (
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/45 px-3 py-1.5 text-xs">
+              <span className="text-muted-foreground">
+                {outMode === "check"
+                  ? "Issued bank check (auto-numbered if blank)"
+                  : outMode === "bill-pay"
+                    ? "Pay an open vendor bill"
+                    : "Direct bank expense or card purchase"}
+              </span>
+              <div className="inline-flex rounded-full border border-border/60 bg-background p-0.5 shadow-xs" role="group" aria-label="Out transaction mode">
+                {(
+                  [
+                    { id: "check", label: "Check" },
+                    { id: "expense", label: "Expense" },
+                    { id: "bill-pay", label: "Pay Bill" },
+                  ] as const
+                ).map((item) => {
+                  const active = outMode === item.id;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => {
+                        setOutMode(item.id);
+                        setErrors((prev) => ({ ...prev, bill: undefined, ref: undefined }));
+                        if (item.id !== "bill-pay") {
+                          setBillId("");
+                        } else if (!billId && openBills[0]) {
+                          setBillId(openBills[0].id);
+                          setAmount(String(openBills[0].due / 100));
+                        }
+                      }}
+                      className={cn(
+                        "min-h-8 rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                        active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                      )}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null}
+
           {tab === "in" && !editing ? (
-            <div className="mt-2 flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-1.5 text-xs">
+            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-1.5 text-xs">
               <span className="text-muted-foreground">
                 {inArMode ? "Apply customer payment to open invoices" : "Cash sale, customer check, or bank deposit"}
               </span>
-              <div className="inline-flex rounded-lg bg-background p-0.5 shadow-xs">
+              <div className="inline-flex flex-wrap gap-1 rounded-full bg-background p-0.5 shadow-xs">
                 <button
                   type="button"
                   onClick={() => setInArMode(false)}
                   className={cn(
-                    "rounded-md px-2.5 py-1 text-xs font-medium",
+                    "min-h-9 rounded-full px-3 py-1 text-xs font-medium",
                     !inArMode ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -726,7 +1128,7 @@ function PostDialog({
                   type="button"
                   onClick={() => setInArMode(true)}
                   className={cn(
-                    "rounded-md px-2.5 py-1 text-xs font-medium",
+                    "min-h-9 rounded-full px-3 py-1 text-xs font-medium",
                     inArMode ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -771,15 +1173,16 @@ function PostDialog({
               ) : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Date">
-                  <DateInput inputRef={dateRef} value={date} onChange={setDate} aria-label="Date" />
+                  <DateInput disabled={isReconciled} inputRef={dateRef} value={date} onChange={setDate} aria-label="Date" />
                 </Field>
                 <Field label="Bank">
-                  <BankCombo valueId={fromId} onChoose={chooseFrom} label="Bank" placeholder="Type a bank" />
+                  <BankCombo disabled={isReconciled} valueId={fromId} onChoose={chooseFrom} label="Bank" placeholder="Type a bank" />
                 </Field>
               </div>
               <Field label="Amount">
                 <Input
                   ref={amountRef}
+                  disabled={isReconciled}
                   value={amount}
                   onChange={(e) => setAmount(e.target.value)}
                   placeholder="0.00"
@@ -794,6 +1197,7 @@ function PostDialog({
                     type="button"
                     variant="destructive"
                     className="sm:mr-auto"
+                    disabled={isReconciled}
                     onClick={() => setConfirmDelete(true)}
                   >
                     Delete
@@ -802,7 +1206,7 @@ function PostDialog({
                 <Button type="button" variant="outline" onClick={onClose}>
                   Close
                 </Button>
-                <Button type="submit">Save</Button>
+                <Button type="submit" disabled={isReconciled}>Save</Button>
               </DialogFooter>
             </form>
           ) : (
@@ -830,33 +1234,51 @@ function PostDialog({
                   {/* Tab order step 1 & 2: Date -> Bank */}
                   {tab === "transfer" ? (
                     <>
-                      <Field label="Date">
-                        <DateInput inputRef={dateRef} value={date} onChange={setDate} aria-label="Date" />
+                      <Field label="Date" error={errors.date}>
+                        <DateInput
+                          disabled={isReconciled}
+                          inputRef={dateRef}
+                          value={date}
+                          onChange={(next) => {
+                            setDate(next);
+                            setErrors((prev) => ({ ...prev, date: undefined }));
+                          }}
+                          aria-label="Date"
+                        />
                       </Field>
                       <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label="From bank">
+                        <Field label="From bank" error={errors.bank}>
                           <BankCombo
+                            disabled={isReconciled}
                             valueId={fromId}
                             onChoose={chooseFrom}
                             label="From bank"
                             placeholder="From bank"
                           />
                         </Field>
-                        <Field label="To bank">
+                        <Field label="To bank" error={errors.toBank}>
                           <BankCombo
+                            disabled={isReconciled}
                             valueId={toId}
-                            onChoose={setToBankId}
+                            onChoose={(id) => {
+                              setToBankId(id);
+                              setErrors((prev) => ({ ...prev, toBank: undefined }));
+                            }}
                             label="To bank"
                             placeholder="To bank"
                             excludeId={fromId}
                           />
                         </Field>
                       </div>
-                      <Field label="Amount">
+                      <Field label="Amount" error={errors.amount}>
                         <Input
                           ref={amountRef}
+                          disabled={isReconciled}
                           value={amount}
-                          onChange={(e) => setAmount(e.target.value)}
+                          onChange={(e) => {
+                            setAmount(e.target.value);
+                            setErrors((prev) => ({ ...prev, amount: undefined }));
+                          }}
                           placeholder="0.00"
                           inputMode="decimal"
                           aria-label="Amount"
@@ -875,16 +1297,21 @@ function PostDialog({
                   ) : (
                     <>
                       <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label="Date">
+                        <Field label="Date" error={errors.date}>
                           <DateInput
+                            disabled={isReconciled}
                             inputRef={dateRef}
                             value={date}
-                            onChange={setDate}
+                            onChange={(next) => {
+                              setDate(next);
+                              setErrors((prev) => ({ ...prev, date: undefined }));
+                            }}
                             aria-label="Date"
                           />
                         </Field>
-                        <Field label={bankFieldLabel}>
+                        <Field label={bankFieldLabel} error={errors.bank}>
                           <BankCombo
+                            disabled={isReconciled}
                             valueId={fromId}
                             onChoose={chooseFrom}
                             label={bankFieldLabel}
@@ -895,8 +1322,9 @@ function PostDialog({
 
                       {/* Tab order step 3 & 4: Payee / From -> Amount */}
                       <div className="grid gap-3 sm:grid-cols-2">
-                        <Field label={tab === "out" ? "Payee" : "Received from"}>
+                        <Field label={tab === "out" ? "Payee" : "Received from"} error={errors.payee}>
                           <PartyCombo
+                            disabled={isReconciled}
                             items={
                               tab === "in"
                                 ? data.customers.map((c) => ({ id: c.id, name: c.name }))
@@ -910,7 +1338,7 @@ function PostDialog({
                             }
                             inputRef={payeeRef}
                             invalid={
-                              partyError &&
+                              (partyError || Boolean(errors.payee)) &&
                               !payee.trim() &&
                               (tab === "in" ? !customerId : !vendorId)
                             }
@@ -919,6 +1347,7 @@ function PostDialog({
                             onChoose={(id, name) => {
                               setPayee(name);
                               setPartyError(false);
+                              setErrors((prev) => ({ ...prev, payee: undefined, bill: undefined }));
                               if (tab === "in") {
                                 setCustomerId(id);
                               } else {
@@ -928,7 +1357,10 @@ function PostDialog({
                             }}
                             onName={(text) => {
                               setPayee(text);
-                              if (text.trim()) setPartyError(false);
+                              if (text.trim()) {
+                                setPartyError(false);
+                                setErrors((prev) => ({ ...prev, payee: undefined }));
+                              }
                               setVendorId("");
                               setCustomerId("");
                               setBillId("");
@@ -948,11 +1380,15 @@ function PostDialog({
                             }}
                           />
                         </Field>
-                        <Field label="Amount">
+                        <Field label="Amount" error={errors.amount}>
                           <Input
                             ref={amountRef}
+                            disabled={isReconciled || isMultiLineJournal}
                             value={amount}
-                            onChange={(e) => setAmount(e.target.value)}
+                            onChange={(e) => {
+                              setAmount(e.target.value);
+                              setErrors((prev) => ({ ...prev, amount: undefined }));
+                            }}
                             placeholder="0.00"
                             inputMode="decimal"
                             aria-label="Amount"
@@ -960,55 +1396,77 @@ function PostDialog({
                           />
                         </Field>
                       </div>
+                      {isMultiLineJournal ? (
+                        <p className="text-xs text-muted-foreground">
+                          Multi-line split journal — amount shows net bank cash flow and is read-only here; Date and Memo
+                          remain editable.
+                        </p>
+                      ) : null}
 
                       {/* Contextual vendor bill selector in Out tab */}
-                      {tab === "out" && vendorId && openBills.length > 0 && !editing ? (
-                        <Field label="Apply to open bill (optional)">
-                          <Select
-                            value={billId || "__direct__"}
-                            onValueChange={(v) => {
-                              if (v === "__direct__") {
-                                setBillId("");
-                                return;
-                              }
-                              setBillId(v);
-                              const chosen = openBills.find((b) => b.id === v);
-                              if (chosen) setAmount(String(chosen.due / 100));
-                            }}
-                          >
-                            <SelectTrigger aria-label="Apply to open bill">
-                              <SelectValue />
-                            </SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="__direct__">None — direct expense / check</SelectItem>
-                              {openBills.map((bill) => (
-                                <SelectItem key={bill.id} value={bill.id}>
-                                  {bill.number} · due {(bill.due / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                                </SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
+                      {tab === "out" && !editing && (outMode === "bill-pay" || (vendorId && openBills.length > 0)) ? (
+                        <Field
+                          label={outMode === "bill-pay" ? "Open bill to pay" : "Apply to open bill (optional)"}
+                          error={errors.bill}
+                        >
+                          {openBills.length > 0 ? (
+                            <Select
+                              value={billId || "__direct__"}
+                              onValueChange={(v) => {
+                                setErrors((prev) => ({ ...prev, bill: undefined }));
+                                if (v === "__direct__") {
+                                  setBillId("");
+                                  if (outMode === "bill-pay") setOutMode("expense");
+                                  return;
+                                }
+                                setBillId(v);
+                                setOutMode("bill-pay");
+                                const chosen = openBills.find((b) => b.id === v);
+                                if (chosen) setAmount(String(chosen.due / 100));
+                              }}
+                            >
+                              <SelectTrigger aria-label="Apply to open bill">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="__direct__">None — direct expense / check</SelectItem>
+                                {openBills.map((bill) => (
+                                  <SelectItem key={bill.id} value={bill.id}>
+                                    {bill.number} · due {(bill.due / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          ) : (
+                            <p className="rounded-lg border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+                              {vendorId ? "This vendor has no open bills." : "Pick a vendor above to load their open bills."}
+                            </p>
+                          )}
                         </Field>
                       ) : null}
 
-                      {/* Tab order step 5 & 6: Ref/Check # -> Account (Out) or Method -> Ref (In) */}
-                      {tab === "out" && !billId ? (
-                        <div className="grid gap-3 sm:grid-cols-2">
-                          <Field label="Check # (optional)">
-                            <Input
-                              ref={checkNumRef}
-                              value={checkNumber}
-                              onChange={(e) => setCheckNumber(e.target.value)}
-                              placeholder="Blank = expense, or check #"
-                              inputMode="text"
-                              autoCapitalize="characters"
-                              spellCheck={false}
-                              aria-label="Check number"
-                              className="tabular-nums"
-                            />
-                          </Field>
+                      {/* Tab order step 5 & 6: Ref/Check # (Check only) + Account (Out) */}
+                      {tab === "out" && !billId && outMode !== "bill-pay" ? (
+                        <div className={cn("grid gap-3", (editing ? edit?.kind === "check" : outMode === "check") && "sm:grid-cols-2")}>
+                          {(editing ? edit?.kind === "check" : outMode === "check") ? (
+                            <Field label="Check #">
+                              <Input
+                                ref={checkNumRef}
+                                disabled={isReconciled}
+                                value={checkNumber}
+                                onChange={(e) => setCheckNumber(e.target.value)}
+                                placeholder={editing ? "Check #" : `Auto (#${nextUnusedCheckNumber(data, fromId)})`}
+                                inputMode="text"
+                                autoCapitalize="characters"
+                                spellCheck={false}
+                                aria-label="Check number"
+                                className="tabular-nums"
+                              />
+                            </Field>
+                          ) : null}
                           <Field label="Account">
                             <AccountCombo
+                              disabled={isReconciled || isMultiLineJournal}
                               valueId={accountId}
                               onChoose={(id) => setAccountId(id)}
                               type={["expense", "asset", "liability", "equity"]}
@@ -1023,6 +1481,7 @@ function PostDialog({
                           {edit?.kind === "receipt" ? (
                             <Field label="Receipt #">
                               <Input
+                                disabled={isReconciled}
                                 value={docNumber}
                                 onChange={(e) => setDocNumber(e.target.value)}
                                 aria-label="Receipt number"
@@ -1039,12 +1498,13 @@ function PostDialog({
                                     <button
                                       key={m.value}
                                       type="button"
+                                      disabled={isReconciled}
                                       aria-pressed={on}
                                       onClick={() => {
                                         setMethod(m.value);
                                       }}
                                       className={cn(
-                                        "min-h-9 rounded-lg border px-2.5 text-xs font-medium transition-colors",
+                                        "min-h-9 rounded-full border px-3 text-xs font-medium transition-colors disabled:pointer-events-none disabled:opacity-60",
                                         on
                                           ? "border-primary bg-primary text-primary-foreground"
                                           : "border-border bg-background text-foreground hover:bg-accent",
@@ -1056,11 +1516,15 @@ function PostDialog({
                                 })}
                               </div>
                             </Field>
-                            <Field label={method === "check" ? "Check #" : methodRefLabel(method)}>
+                            <Field label={method === "check" ? "Check #" : methodRefLabel(method)} error={errors.ref}>
                               <Input
                                 ref={checkNumRef}
+                                disabled={isReconciled}
                                 value={checkNumber}
-                                onChange={(e) => setCheckNumber(e.target.value)}
+                                onChange={(e) => {
+                                  setCheckNumber(e.target.value);
+                                  setErrors((prev) => ({ ...prev, ref: undefined }));
+                                }}
                                 placeholder={
                                   methodNeedsReference(method)
                                     ? "Required reference"
@@ -1075,9 +1539,66 @@ function PostDialog({
                             </Field>
                           </div>
 
-                          {edit?.kind === "deposit" ? (
+                          {!editing && draftInMode === "cash-sale" && data.settings.taxEnabled ? (
+                            <div className="rounded-xl border border-border/70 bg-muted/35 px-3 py-2.5 text-xs">
+                              <div className="flex flex-wrap items-center justify-between gap-2">
+                                <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
+                                  <input
+                                    type="checkbox"
+                                    checked={includeTax}
+                                    onChange={(e) => setIncludeTax(e.target.checked)}
+                                    className="size-4 accent-primary"
+                                  />
+                                  <span>Include tax ({Number(saleTaxRate) || 0}%)</span>
+                                </label>
+                                {includeTax ? (
+                                  <div className="flex items-center gap-1.5">
+                                    <span className="text-muted-foreground">Tax %</span>
+                                    <Input
+                                      value={saleTaxRate}
+                                      onChange={(e) => setSaleTaxRate(e.target.value)}
+                                      inputMode="decimal"
+                                      aria-label="Sale tax percentage"
+                                      className="h-8 w-20 text-right tabular-nums"
+                                    />
+                                  </div>
+                                ) : null}
+                              </div>
+                              {includeTax && draftSubCents > 0 ? (
+                                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-muted-foreground">
+                                  <span>
+                                    Subtotal{" "}
+                                    <Money
+                                      amount={draftSubCents}
+                                      currency={data.settings.currency}
+                                      className="font-medium text-foreground"
+                                    />
+                                  </span>
+                                  <span>
+                                    Tax{" "}
+                                    <Money
+                                      amount={draftTaxCents}
+                                      currency={data.settings.currency}
+                                      className="font-medium text-foreground"
+                                    />
+                                  </span>
+                                  <span>
+                                    Total{" "}
+                                    <Money
+                                      amount={draftTotalCents}
+                                      currency={data.settings.currency}
+                                      className="font-semibold text-foreground"
+                                    />
+                                  </span>
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
+
+                          {edit?.kind === "deposit" || (!editing && draftInMode === "deposit") ? (
                             <Field label="Offset account">
                               <AccountCombo
+                                disabled={isReconciled || isMultiLineJournal}
                                 valueId={accountId}
                                 onChoose={(id) => setAccountId(id)}
                                 type={["income", "equity", "liability", "asset", "expense"]}
@@ -1108,7 +1629,7 @@ function PostDialog({
                     type="button"
                     variant="destructive"
                     className="sm:mr-auto"
-                    disabled={posted}
+                    disabled={posted || isReconciled}
                     onClick={() => setConfirmDelete(true)}
                   >
                     Delete
@@ -1119,7 +1640,7 @@ function PostDialog({
                 </Button>
                 {editing ? (
                   <>
-                    {editIsVoided ? (
+                    {editIsVoided && !isReconciled ? (
                       <Button
                         type="button"
                         variant="outline"
@@ -1182,6 +1703,21 @@ function PostDialog({
             toast.error(err instanceof Error ? err.message : "Could not delete.");
             setConfirmDelete(false);
           }
+        }}
+      />
+      <DuplicateWarningDialog
+        match={pendingDup?.match ?? null}
+        currency={data.settings.currency}
+        onCancel={() => setPendingDup(null)}
+        onUseNextNumber={(nextNum) => {
+          setCheckNumber(nextNum);
+          setPendingDup(null);
+          requestAnimationFrame(() => checkNumRef.current?.focus());
+        }}
+        onConfirm={() => {
+          const next = pendingDup;
+          setPendingDup(null);
+          if (next) post(next.closeAfter, next.restoreVoid, true);
         }}
       />
     </>

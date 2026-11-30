@@ -55,6 +55,18 @@ pub fn run() {
             }
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running Prowtege");
+        .build(tauri::generate_context!())
+        .expect("error while building Prowtege")
+        .run(|app, event| {
+            if matches!(
+                event,
+                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
+            ) {
+                if let Some(state) = app.try_state::<db::DbState>() {
+                    if let Ok(conn) = state.conn.lock() {
+                        let _ = db::checkpoint_wal_tx(&conn, Some(&state.path));
+                    }
+                }
+            }
+        });
 }

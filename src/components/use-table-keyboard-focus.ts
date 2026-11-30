@@ -40,15 +40,19 @@ export function useTableKeyboardFocus({
   const idsRef = useRef(ids);
   idsRef.current = ids;
   focusedRef.current = focusedId;
+  const onActiveRef = useRef(onActive);
+  onActiveRef.current = onActive;
 
-  const setFocusedId = useCallback(
-    (id: string | null) => {
-      focusedRef.current = id;
-      setFocusedIdState(id);
-      if (id) onActive?.(id);
-    },
-    [onActive],
-  );
+  const setFocusedId = useCallback((id: string | null) => {
+    focusedRef.current = id;
+    setFocusedIdState((prev) => (prev === id ? prev : id));
+    if (id) onActiveRef.current?.(id);
+  }, []);
+
+  const syncActiveId = useCallback((id: string | null) => {
+    focusedRef.current = id;
+    setFocusedIdState((prev) => (prev === id ? prev : id));
+  }, []);
 
   useEffect(() => {
     if (focusedId && ids.includes(focusedId)) return;
@@ -174,6 +178,7 @@ export function useTableKeyboardFocus({
   return {
     focusedId,
     setFocusedId,
+    syncActiveId,
     /** @deprecated use focusedId — alias for older call sites */
     activeId: focusedId,
     setActiveId: setFocusedId,

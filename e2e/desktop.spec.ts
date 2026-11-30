@@ -284,4 +284,89 @@ test.describe("Prowtege Desktop (1440x900)", () => {
     expect(externalRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test("v5.7.0: DateInput picker works inside modals, + Post -> In defaults to exact deposit, and tables hide/reset columns cleanly", async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    const { externalRequests, pageErrors } = await attachGuards(page);
+    await page.goto("/register", { waitUntil: "networkidle" });
+
+    // Modal DateInput: calendar button & Month/Year selects work inside Radix modal dialog without closing modal
+    await page.keyboard.press("Alt+p");
+    const postDialog = page.getByRole("dialog");
+    await expect(postDialog).toBeVisible();
+    await postDialog.getByRole("button", { name: "Open calendar" }).first().click();
+    const datePop = page.locator(".date-cal-pop[data-date-cal]");
+    await expect(datePop).toBeVisible();
+    await datePop.getByLabel("Month", { exact: true }).selectOption("10"); // November
+    await datePop.getByLabel("Year", { exact: true }).selectOption("2026");
+    await datePop.getByRole("button", { name: /^15$/ }).first().click();
+    await expect(datePop).toBeHidden();
+    await expect(postDialog).toBeVisible();
+    await expect(postDialog.getByLabel("Date", { exact: true }).first()).toHaveValue("11/15/2026");
+
+    // + Post -> In exact deposit default (taxRate 0 -> 1000.00 deposited verbatim)
+    await page.keyboard.press("Alt+2");
+    await expect(page.getByRole("tab", { name: "In", exact: true })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    await postDialog
+      .getByLabel(/Received from/i)
+      .first()
+      .fill("Exact Deposit Check Co");
+    await expect(postDialog.getByRole("checkbox", { name: /Include tax/i })).not.toBeChecked();
+    await postDialog.getByLabel("Amount", { exact: true }).first().fill("1000");
+    await postDialog.getByRole("button", { name: "Save & Close" }).click();
+    await expect(postDialog).toBeHidden();
+    const regSearch = page.getByRole("textbox", { name: "Search register" });
+    await regSearch.fill("Exact Deposit Check Co");
+    await expect(
+      page.locator("tr[data-row-id]", { hasText: "Exact Deposit Check Co" }).first(),
+    ).toContainText("1,000.00");
+    await regSearch.fill("");
+
+    // Render-level column hiding + Auto-fit / Reset column widths + Grid hiding chips on /checks
+    await page.goto("/checks", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /View options/i }).click();
+    const viewPop = page.locator("[data-radix-popper-content-wrapper]");
+    await expect(viewPop.getByRole("button", { name: "Auto-fit columns" })).toBeVisible();
+    await expect(viewPop.getByRole("button", { name: "Reset column widths" })).toBeVisible();
+    await viewPop.getByRole("button", { name: "Hide Bank", exact: true }).click();
+    await expect(page.locator('th[data-col="bank"], td[data-col="bank"]')).toHaveCount(0);
+    await viewPop.getByRole("button", { name: "Auto-fit columns" }).click();
+    await viewPop.getByRole("button", { name: "Reset column widths" }).click();
+    await viewPop
+      .getByRole("group", { name: "Layout" })
+      .getByRole("button", { name: "Grid cards" })
+      .click();
+    await expect(viewPop.getByRole("button", { name: "Auto-fit columns" })).toHaveCount(0);
+    await expect(viewPop.getByRole("button", { name: "Reset column widths" })).toHaveCount(0);
+    await viewPop
+      .getByRole("group", { name: "Layout" })
+      .getByRole("button", { name: "List rows" })
+      .click();
+    await viewPop.getByRole("button", { name: "Show all", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await expect(page.locator('th[data-col="bank"]').first()).toBeVisible();
+
+    // Strict Reconciled Lock (C7): show All dates, open a reconciled transaction, and verify lock
+    await page.goto("/register", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /Filters/i }).click();
+    const filterPop = page.locator("[data-radix-popper-content-wrapper]");
+    await filterPop.getByRole("button", { name: "All dates", exact: true }).click();
+    await page.keyboard.press("Escape");
+    const reconRow = page.locator("tr[data-row-id]", { hasText: /Reconciled/i }).first();
+    await expect(reconRow).toBeVisible();
+    await reconRow.dblclick();
+    const editDlg = page.getByRole("dialog");
+    await expect(editDlg).toBeVisible();
+    await expect(editDlg.getByLabel("Memo").first()).toBeEnabled();
+    await expect(editDlg.getByLabel("Amount").first()).toBeDisabled();
+    await page.keyboard.press("Escape");
+
+    expect(externalRequests).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });

@@ -57,10 +57,24 @@ export function normalizeBooks(raw: unknown): FinanceData {
     sortOrder: typeof b.sortOrder === "number" ? b.sortOrder : i,
     createdAt: typeof b.createdAt === "number" ? b.createdAt : i,
   }));
+  const paymentIdByJournal = new Map<string, Map<string, string>>();
+  for (const inv of invoices) {
+    if (!Array.isArray(inv.payments)) continue;
+    const m = new Map<string, string>();
+    for (const pay of inv.payments) {
+      if (pay.journalId && pay.id) m.set(pay.journalId, pay.id);
+    }
+    paymentIdByJournal.set(inv.id, m);
+  }
   const receipts = asArray<Receipt>(p.receipts).map((r, i) => {
     let recon = parseRecon(r.recon);
     // Voided or held (undeposited safekeep) receipts never clear the bank.
     if ((r.status === "void" || r.status === "held") && recon !== "reconciled") recon = "pending";
+    const resolvedPaymentId =
+      r.paymentId ||
+      (r.kind === "payment" && r.invoiceId && r.journalId
+        ? paymentIdByJournal.get(r.invoiceId)?.get(r.journalId)
+        : undefined);
     return {
       ...r,
       lines: Array.isArray(r.lines) ? r.lines : [],
@@ -68,6 +82,7 @@ export function normalizeBooks(raw: unknown): FinanceData {
       memo: r.memo ?? "",
       method: parseMethod(r.method),
       checkNumber: r.checkNumber ?? "",
+      ...(resolvedPaymentId ? { paymentId: resolvedPaymentId } : {}),
       ...(typeof r.postDate === "string" && r.postDate ? { postDate: r.postDate } : {}),
       ...(typeof r.issuingBank === "string" && r.issuingBank ? { issuingBank: r.issuingBank } : {}),
       ...(typeof r.accountId === "string" && r.accountId ? { accountId: r.accountId } : {}),
@@ -218,6 +233,12 @@ export function normalizeBooks(raw: unknown): FinanceData {
 
 function ensureSystemAccounts(accounts: Account[], phPayrollModule: boolean): Account[] {
   let next = accounts;
+  if (!next.some((a) => a.code === "3100")) {
+    next = [
+      ...next,
+      { id: "acct-3100", code: "3100", name: "Retained Earnings", type: "equity", system: true },
+    ];
+  }
   if (!next.some((a) => a.code === "2200")) {
     next = [
       ...next,

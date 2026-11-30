@@ -264,6 +264,7 @@ export interface CloseSnapshot {
   ap: number;
   tbDebit: number;
   tbCredit: number;
+  fiscalYearClosed?: boolean;
   reopenedAt?: number;
   reopenReason?: string;
 }
@@ -439,6 +440,7 @@ export interface JournalEntry {
   description: string;
   sourceType: JournalSource;
   sourceId?: string;
+  vendorId?: string;
   /** Shared / legacy recon (deposits, expenses, and fallback for transfers). */
   recon: ReconStatus;
   /**
@@ -463,6 +465,11 @@ export function journalAnyLegReconciled(journal: Pick<JournalEntry, "recon" | "r
   const map = journal.reconByBank;
   if (!map) return false;
   return Object.values(map).some((r) => parseRecon(r) === "reconciled");
+}
+
+/** True for auto-created employee payroll payee shadows that belong only in Employees/payroll, not Vendor UI. */
+export function isEmployeeShadowVendor(v: Pick<Vendor, "notes">): boolean {
+  return (v.notes || "").includes("Employee payee (");
 }
 
 export interface RecurringItem {

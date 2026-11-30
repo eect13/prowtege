@@ -1,6 +1,7 @@
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import * as React from "react";
+import { keepFloatingPickerOutside } from "@/lib/place-fixed";
 import { cn } from "@/lib/utils";
 
 export const Sheet = SheetPrimitive.Root;
@@ -11,6 +12,9 @@ export function SheetContent({
   className,
   children,
   side = "left",
+  onPointerDownOutside,
+  onInteractOutside,
+  onFocusOutside,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & { side?: "left" | "right" | "bottom" }) {
   return (
@@ -26,13 +30,25 @@ export function SheetContent({
           side === "right" && "inset-y-0 right-0",
           className,
         )}
+        onPointerDownOutside={(event) => {
+          keepFloatingPickerOutside(event);
+          onPointerDownOutside?.(event);
+        }}
+        onInteractOutside={(event) => {
+          keepFloatingPickerOutside(event);
+          onInteractOutside?.(event);
+        }}
+        onFocusOutside={(event) => {
+          keepFloatingPickerOutside(event);
+          onFocusOutside?.(event);
+        }}
         {...props}
       >
         {/* Guaranteed status-bar clearance when env(safe-area) is 0 on Android WebView */}
         <div className="sheet-sat shrink-0" aria-hidden />
         {children}
         {side !== "bottom" ? (
-          <SheetPrimitive.Close className="absolute sheet-close right-4 rounded-md p-2 text-muted-foreground hover:bg-accent">
+          <SheetPrimitive.Close className="sheet-close-btn absolute sheet-close right-4 rounded-md p-2 text-muted-foreground hover:bg-accent">
             <X className="size-4" />
             <span className="sr-only">Close</span>
           </SheetPrimitive.Close>

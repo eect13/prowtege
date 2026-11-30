@@ -6,8 +6,8 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof Swit
   return (
     <SwitchPrimitive.Root
       className={cn(
-        "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-transparent bg-input transition-colors",
-        "focus-visible:ring-2 focus-visible:ring-ring/30 data-[state=checked]:bg-primary",
+        "peer inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border border-border/70 bg-input transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+        "focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 data-[state=checked]:bg-primary",
         className,
       )}
       {...props}

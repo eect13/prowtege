@@ -7,12 +7,14 @@ export function ShopTick({
   onChange,
   label,
   locked,
+  onLockedClick,
 }: {
   checked: boolean;
   indeterminate?: boolean;
   onChange: (on: boolean) => void;
   label: string;
   locked?: boolean;
+  onLockedClick?: () => void;
 }) {
   const on = checked || Boolean(indeterminate);
   function stop(e: { stopPropagation: () => void; preventDefault?: () => void }) {
@@ -30,7 +32,10 @@ export function ShopTick({
       onMouseDown={stop}
       onClick={(e) => {
         e.stopPropagation();
-        if (locked) return;
+        if (locked) {
+          onLockedClick?.();
+          return;
+        }
         onChange(!checked);
       }}
       onDoubleClick={stop}

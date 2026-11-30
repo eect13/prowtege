@@ -3,11 +3,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { CpaHealthCard } from "@/components/cpa-health-card";
+import { CsvButton } from "@/components/export-menu";
 import { copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { DateInput } from "@/components/date-input";
 import { ListToolbar } from "@/components/filter-pills";
-import { ListFilters } from "@/components/list-filters";
+import { ListFilters, applySortValue } from "@/components/list-filters";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { SmartDataTable } from "@/components/smart-data-table";
 import { useColVisible, viewColumnExtra } from "@/components/column-chips";
@@ -17,44 +19,95 @@ import { PeriodPackPrint } from "@/components/period-print";
 import { requestPrint, usePrintPreviewOpen } from "@/components/print-preview";
 import { useReportViewCount } from "@/components/status-bar";
 import { SortHeader } from "@/components/sort-header";
-import { listColClass, listColWidthStyle } from "@/components/list-table";
+import { ListCard, listColClass, listColWidthStyle } from "@/components/list-table";
 import { useColWidths } from "@/components/use-col-widths";
 import { useColAligns, alignClass } from "@/components/use-col-aligns";
 import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { addDays, endOfMonth, format, isValid, parseISO } from "date-fns";
 import { closeChecklist, closeTotals, monthEndIso, type CloseCheck } from "@/lib/finance/close";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatDate } from "@/lib/finance/format";
-import { auditRows, exportCsv } from "@/lib/finance/export";
-import { useEntrySort } from "@/lib/finance/sort";
-import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
+import { auditRows } from "@/lib/finance/export";
+import { useEntrySort, type EntrySort } from "@/lib/finance/sort";
+import { getActiveBooks, useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { runtimeDevicePhrase } from "@/lib/runtime";
 import type { AuditEvent } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/close")({ component: ClosePage });
 
+function nextOpenCloseThrough(closedThrough: string): string {
+  if (!closedThrough) return monthEndIso();
+  const parsed = parseISO(closedThrough);
+  if (!isValid(parsed)) return monthEndIso();
+  return format(endOfMonth(addDays(parsed, 1)), "yyyy-MM-dd");
+}
+
+function isFiscalYearEndDate(iso: string, fiscalYearStart?: number): boolean {
+  const startMonth = Math.min(12, Math.max(1, Math.round(fiscalYearStart || 1)));
+  const endMonth = ((startMonth - 2 + 12) % 12) + 1;
+  const parsed = parseISO(iso);
+  if (!isValid(parsed)) return false;
+  return parsed.getMonth() + 1 === endMonth && iso === format(endOfMonth(parsed), "yyyy-MM-dd");
+}
+
 function ClosePage() {
   const data = useFinanceData();
+  const activeCompanyId = useFinanceStore((s) => s.activeCompanyId);
   const closeBooks = useFinanceStore((s) => s.closeBooks);
   const reopenBooks = useFinanceStore((s) => s.reopenBooks);
   const postDueRecurring = useFinanceStore((s) => s.postDueRecurring);
   const closed = data.settings.closedThrough ?? "";
-  const [through, setThrough] = useState(closed || monthEndIso());
+  const [through, setThrough] = useState(() => nextOpenCloseThrough(closed));
+  const [closeFiscalYear, setCloseFiscalYear] = useState(() =>
+    isFiscalYearEndDate(nextOpenCloseThrough(closed), data.settings.fiscalYearStart),
+  );
+  useEffect(() => {
+    const next = nextOpenCloseThrough(closed);
+    setThrough(next);
+    setCloseFiscalYear(isFiscalYearEndDate(next, data.settings.fiscalYearStart));
+  }, [activeCompanyId, closed, data.settings.fiscalYearStart]);
   const [packetPrinted, setPacketPrinted] = useState(false);
   const [closing, setClosing] = useState(false);
   const [reopening, setReopening] = useState(false);
   const check = useMemo(() => closeChecklist(data, through), [data, through]);
   const totals = useMemo(() => closeTotals(data, through), [data, through]);
   const snapshot = (data.closeHistory ?? []).filter((s) => !s.reopenedAt).at(-1) ?? (data.closeHistory ?? []).at(-1);
-  const audit = [...(data.audit ?? [])].slice(-50).reverse();
+  const allAudit = data.audit ?? [];
+  const audit = [...allAudit].slice(-50).reverse();
   const printOpen = usePrintPreviewOpen();
-  useReportViewCount("audit events", audit.length);
+  useReportViewCount(
+    allAudit.length > audit.length ? "audit events (latest 50)" : "audit events",
+    allAudit.length,
+  );
   const [checkFilter, setCheckFilter] = useState<"all" | "blocked" | "clear">("all");
   const [checkQuery, setCheckQuery] = useState("");
   const [checkView, setCheckView] = useListView("close-check");
   const checkVis = useColVisible("prowtege-close-check-vis", CHECK_VIS_IDS);
   const checkFitRef = useRef<(() => void) | null>(null);
+  const checkResetRef = useRef<(() => void) | null>(null);
+  const filteredChecks = useMemo(
+    () =>
+      check.items.filter((item) => {
+        if (checkFilter === "blocked" && item.ok) return false;
+        if (checkFilter === "clear" && !item.ok) return false;
+        const q = checkQuery.trim().toLowerCase();
+        if (q && !`${item.label} ${item.detail}`.toLowerCase().includes(q)) return false;
+        return true;
+      }),
+    [check.items, checkFilter, checkQuery],
+  );
+  const checkGetters = useMemo(
+    () => ({
+      check: (i: CloseCheck) => i.label,
+      status: (i: CloseCheck) => (i.ok ? "Clear" : "Blocked"),
+      detail: (i: CloseCheck) => i.detail,
+    }),
+    [],
+  );
+  const checkSort = useEntrySort(filteredChecks, "status", checkGetters, "asc");
 
   return (
     <AppShell
@@ -72,18 +125,11 @@ function ClosePage() {
             <Printer />
             Period pack
           </Button>
-          <Button
-            variant="outline"
-            onClick={() => {
-              void exportCsv(`audit-${new Date().toISOString().slice(0, 10)}.csv`, auditRows(data)).then((saved) => {
-                if (saved) {
-                  toast.success("Exported audit CSV.");
-                }
-              });
-            }}
-          >
-            Export audit
-          </Button>
+          <CsvButton
+            filename={`audit-${new Date().toISOString().slice(0, 10)}.csv`}
+            rows={auditRows(data)}
+            label="Export audit"
+          />
           {closed ? (
             <Button variant="outline" onClick={() => setReopening(true)}>
               Reopen
@@ -95,6 +141,8 @@ function ClosePage() {
       <div className="close-page">
       {printOpen ? <PeriodPackPrint data={data} through={through} snapshot={snapshot} /> : null}
 
+      <CpaHealthCard data={data} asOf={through} className="mb-4" />
+
       <div className="close-sticky mb-4">
         <div className="close-meta">
           <div>
@@ -103,6 +151,7 @@ function ClosePage() {
               value={through}
               onChange={(next) => {
                 setThrough(next);
+                setCloseFiscalYear(isFiscalYearEndDate(next, data.settings.fiscalYearStart));
                 setPacketPrinted(false);
               }}
             />
@@ -146,6 +195,14 @@ function ClosePage() {
               onChange: (v) => setCheckFilter(v as typeof checkFilter),
             },
           ]}
+          sortValue={`${checkSort.key}:${checkSort.dir}`}
+          sortOptions={[
+            { value: "status:asc", label: "Blocked first" },
+            { value: "status:desc", label: "Clear first" },
+            { value: "check:asc", label: "Check A–Z" },
+            { value: "detail:asc", label: "Detail A–Z" },
+          ]}
+          onSort={(v) => applySortValue(checkSort.set, v)}
           onClear={() => {
             setCheckFilter("all");
             setCheckQuery("");
@@ -157,19 +214,16 @@ function ClosePage() {
           hiddenCount={checkView === "list" ? checkVis.hiddenCount : undefined}
           extra={checkView === "list" ? viewColumnExtra(CHECK_CHIPS, checkVis) : undefined}
           onFitAll={checkView === "list" ? () => checkFitRef.current?.() : undefined}
+          onResetWidths={checkView === "list" ? () => checkResetRef.current?.() : undefined}
         />
       </ListToolbar>
       <ChecklistTable
         layout={checkView}
         vis={checkVis}
         registerFit={(fn) => { checkFitRef.current = fn; }}
-        items={check.items.filter((item) => {
-          if (checkFilter === "blocked" && item.ok) return false;
-          if (checkFilter === "clear" && !item.ok) return false;
-          const q = checkQuery.trim().toLowerCase();
-          if (q && !`${item.label} ${item.detail}`.toLowerCase().includes(q)) return false;
-          return true;
-        })}
+        registerReset={(fn) => { checkResetRef.current = fn; }}
+        sort={checkSort}
+        items={checkSort.sorted}
         onPostDue={
           check.due.length === 0
             ? undefined
@@ -197,23 +251,40 @@ function ClosePage() {
           <p className="mb-2 text-xs text-muted-foreground">
             {formatDate(snapshot.through)}. These bank figures posted as the opening fact
             {snapshot.journalId ? ` (journal ${snapshot.journalId.slice(0, 8)})` : ""}.
+            {snapshot.fiscalYearClosed ? " Fiscal year closed to 3100 Retained Earnings." : ""}
             {snapshot.reopenedAt ? ` Reopened ${new Date(snapshot.reopenedAt).toLocaleString()}.` : ""}
           </p>
           <SnapshotTable banks={snapshot.banks} currency={data.settings.currency} />
         </section>
       ) : null}
 
-      <div className="mt-6 flex flex-wrap items-center gap-3">
-        <Button onClick={() => setClosing(true)} disabled={!check.ok || !packetPrinted}>
-          Close books
-        </Button>
-        <p className="text-sm text-muted-foreground">
-          {!check.ok
-            ? "Finish the blocked rows first."
-            : packetPrinted
-              ? "Pack printed this session. Close posts the opening fact."
-              : "Print the period pack first — that is the review."}
-        </p>
+      <div className="mt-6 space-y-3">
+        <label className="flex items-start gap-2.5 text-sm cursor-pointer select-none">
+          <input
+            type="checkbox"
+            className="mt-0.5 size-4 rounded border-border accent-primary"
+            checked={closeFiscalYear}
+            onChange={(e) => setCloseFiscalYear(e.target.checked)}
+          />
+          <span>
+            <span className="font-medium text-foreground">Close fiscal year to Retained Earnings (3100)</span>
+            <span className="block text-xs text-muted-foreground">
+              Zeros all Income &amp; Expense accounts into 3100 Retained Earnings at {formatDate(through)} (leave unchecked for monthly closes; auto-checked at fiscal year-end).
+            </span>
+          </span>
+        </label>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={() => setClosing(true)} disabled={!check.ok || !packetPrinted}>
+            Close books
+          </Button>
+          <p className="text-sm text-muted-foreground">
+            {!check.ok
+              ? "Finish the blocked rows first."
+              : packetPrinted
+                ? "Pack printed this session. Close posts the opening fact."
+                : "Print the period pack first — that is the review."}
+          </p>
+        </div>
       </div>
 
       <section className="mt-8">
@@ -227,15 +298,22 @@ function ClosePage() {
 
       <ConfirmDelete
         open={closing}
-        title="Close the books?"
-        body={`Dates on or before ${formatDate(through)} cannot be posted or edited until you reopen. Bank balances post as a close journal — that is the opening fact for the next month.`}
+        title={closeFiscalYear ? "Close the fiscal year?" : "Close the books?"}
+        body={`Dates on or before ${formatDate(through)} cannot be posted or edited until you reopen. Bank balances post as a close journal — that is the opening fact for the next month.${closeFiscalYear ? " Income and Expense accounts will also be zeroed into 3100 Retained Earnings." : ""}`}
         confirmLabel="Close"
         requirePhrase="CLOSE"
         onClose={() => setClosing(false)}
         onConfirm={() => {
           try {
-            closeBooks(through, packetPrinted);
-            toast.success(`Closed through ${formatDate(through)}.`);
+            closeBooks(through, packetPrinted, { closeFiscalYear });
+            toast.success(
+              closeFiscalYear
+                ? `Closed fiscal year through ${formatDate(through)} and transferred net income to Retained Earnings.`
+                : `Closed through ${formatDate(through)}.`,
+            );
+            const next = nextOpenCloseThrough(through);
+            setThrough(next);
+            setCloseFiscalYear(isFiscalYearEndDate(next, data.settings.fiscalYearStart));
             setClosing(false);
             setPacketPrinted(false);
           } catch (err) {
@@ -247,14 +325,19 @@ function ClosePage() {
       <ConfirmDelete
         open={reopening}
         title="Reopen the books?"
-        body="This is a dated event. Anyone can post into the previously closed period. The close journal stays."
+        body={`This is a dated event. Anyone can post into the previously closed period. The bank close journal stays${snapshot?.fiscalYearClosed ? ", and the fiscal year Retained Earnings close journal is reversed" : ""}.`}
         confirmLabel="Reopen"
         requirePhrase="REOPEN"
         onClose={() => setReopening(false)}
         onConfirm={() => {
           try {
             reopenBooks("Reopened from Close.");
-            toast.success("Books are open. Reopen is on the audit.");
+            const nextClosed = (getActiveBooks().settings.closedThrough ?? "").trim();
+            toast.success(
+              nextClosed
+                ? `Reopened latest close — books remain closed through ${formatDate(nextClosed)}.`
+                : "All periods are now open. Reopen is on the audit.",
+            );
           } catch (err) {
             toast.error(err instanceof Error ? err.message : "Could not reopen.");
           }
@@ -282,7 +365,8 @@ function useTapOpens() {
 
 /** Close lists: fill the card; one flex col absorbs leftover (sheet-style sum-width left a void). */
 function closeListTableStyle(tableWidth: number): CSSProperties {
-  return { width: "100%", minWidth: Math.max(tableWidth, 1) };
+  const w = Math.max(tableWidth, 1);
+  return { width: `max(100%, ${w}px)`, minWidth: "100%" };
 }
 
 function closeColClass(id: string, flexId: string) {
@@ -308,27 +392,22 @@ function ChecklistTable({
   dueLabel,
   layout = "list",
   vis,
+  sort,
   registerFit,
+  registerReset,
 }: {
   items: CloseCheck[];
   onPostDue?: () => void;
   dueLabel?: string;
   layout?: "list" | "grid";
   vis: ReturnType<typeof useColVisible>;
+  sort: EntrySort<CloseCheck>;
   registerFit?: (fn: () => void) => void;
+  registerReset?: (fn: () => void) => void;
 }) {
   const cols = useColWidths("prowtege-close-check-cols", CHECK_COLS, { min: 120 });
   const colAligns = useColAligns("prowtege-close-check-col-aligns-v2", Object.keys(CHECK_COLS) as Array<keyof typeof CHECK_COLS>, { detail: "left" });
   const gridRef = useRef<HTMLDivElement>(null);
-  const getters = useMemo(
-    () => ({
-      check: (i: CloseCheck) => i.label,
-      status: (i: CloseCheck) => (i.ok ? "Clear" : "Blocked"),
-      detail: (i: CloseCheck) => i.detail,
-    }),
-    [],
-  );
-  const sort = useEntrySort(items, "status", getters, "asc");
   const navigate = useNavigate();
   const tapOpens = useTapOpens();
   const openCheck = useCallback(
@@ -377,8 +456,11 @@ function ChecklistTable({
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
   }
   registerFit?.(() => {
-    for (const c of CHECK_CHIPS) fit(c.id, c.label);
+    for (const c of CHECK_CHIPS) {
+      if (vis.on[c.id] !== false) fit(c.id, c.label);
+    }
   });
+  registerReset?.(() => cols.resetWidths());
   if (layout === "grid") {
     return (
       <div className="item-cards">
@@ -409,7 +491,12 @@ function ChecklistTable({
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="item-card-title block min-w-0 break-words font-medium">{item.label}</span>
-                  <span className="shrink-0 text-muted-foreground">{item.ok ? "Clear" : "Blocked"}</span>
+                  <Badge
+                    variant={item.ok ? "cleared" : "partial"}
+                    className={item.ok ? "shrink-0 bg-credit/15 text-credit" : "shrink-0 bg-warning/15 text-warning"}
+                  >
+                    {item.ok ? "Clear" : "Blocked"}
+                  </Badge>
                 </div>
                 <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
                   <span className="item-card-meta min-w-0 break-words text-muted-foreground">{item.detail}</span>
@@ -433,36 +520,42 @@ function ChecklistTable({
       </div>
     );
   }
+  const visibleCheckIds = (Object.keys(CHECK_COLS) as Array<keyof typeof CHECK_COLS>).filter((id) => vis.on[id] !== false);
+  const flexId = vis.on.detail !== false ? "detail" : (visibleCheckIds[visibleCheckIds.length - 1] ?? "check");
   return (
-    <div
+    <ListCard
       ref={pointer.bindContainer(gridRef)}
       tabIndex={0}
-      className="list-card outline-none"
-      {...vis.hideAttrs}
+      className="outline-none"
       onMouseDown={(e) => {
         const t = e.target as HTMLElement | null;
         if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
         (e.currentTarget as HTMLElement).focus({ preventScroll: true });
       }}
     >
-      <div className="list-grid">
       <table ref={cols.tableRef} className="text-sm" style={closeListTableStyle(cols.tableWidth)}>
         <colgroup>
-          {(Object.keys(CHECK_COLS) as Array<keyof typeof CHECK_COLS>).map((id) => (
-            <col key={id} className={closeColClass(id, "detail")} style={vis.on[id] === false ? { width: 0, display: "none" } : closeColWidthStyle(id, cols.widths[id], "detail")} data-col={id} />
+          {visibleCheckIds.map((id) => (
+            <col key={id} className={closeColClass(id, flexId)} style={closeColWidthStyle(id, cols.widths[id], flexId)} data-col={id} />
           ))}
         </colgroup>
         <thead>
           <tr className="border-b border-border text-muted-foreground">
-            <SortHeader label="Check" column="check" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.check} onWidth={(n) => cols.setWidth("check", n)} onFit={() => fit("check", "Check")} align={colAligns.aligns.check ?? "center"} onAlign={(a) => colAligns.setAlign("check", a)} />
-            <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} className="whitespace-nowrap" align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-            <SortHeader label="Detail" column="detail" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.detail} onWidth={(n) => cols.setWidth("detail", n)} onFit={() => fit("detail", "Detail")} align={colAligns.aligns.detail ?? "left"} onAlign={(a) => colAligns.setAlign("detail", a)} fill />
+            {vis.on.check !== false ? (
+              <SortHeader label="Check" column="check" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.check} onWidth={(n) => cols.setWidth("check", n)} onFit={() => fit("check", "Check")} align={colAligns.aligns.check ?? "center"} onAlign={(a) => colAligns.setAlign("check", a)} fill={flexId === "check"} />
+            ) : null}
+            {vis.on.status !== false ? (
+              <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} className="whitespace-nowrap" align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} fill={flexId === "status"} />
+            ) : null}
+            {vis.on.detail !== false ? (
+              <SortHeader label="Detail" column="detail" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.detail} onWidth={(n) => cols.setWidth("detail", n)} onFit={() => fit("detail", "Detail")} align={colAligns.aligns.detail ?? "left"} onAlign={(a) => colAligns.setAlign("detail", a)} fill />
+            ) : null}
           </tr>
         </thead>
         <tbody>
           {sort.sorted.length === 0 ? (
             <tr>
-              <td colSpan={3} className="px-4 py-6 text-center text-muted-foreground">
+              <td colSpan={Math.max(1, visibleCheckIds.length)} className="px-4 py-6 text-center text-muted-foreground">
                 Nothing in this filter.
               </td>
             </tr>
@@ -493,42 +586,52 @@ function ChecklistTable({
                   if (item.href) navigate({ to: item.href });
                 }}
               >
-                <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.check ?? "center"))} data-col="check" data-align={colAligns.aligns.check ?? "center"}>{item.label}</td>
-                <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
-                  <span className={item.ok ? "text-emerald-700 dark:text-emerald-400" : "text-foreground/80"}>{item.ok ? "Clear" : "Blocked"}</span>
-                </td>
-                <td className={cn("px-4 py-3", alignClass(colAligns.aligns.detail ?? "left"))} data-col="detail" data-align={colAligns.aligns.detail ?? "left"}>
-                  <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
-                    <span className="min-w-0 flex-1">
-                      {item.href ? (
-                        <Link to={item.href} className="underline-offset-2 hover:underline" onClick={(e) => e.stopPropagation()}>
-                          {item.detail}
-                        </Link>
-                      ) : (
-                        item.detail
-                      )}
-                    </span>
-                    {item.id === "recurring" && !item.ok && onPostDue ? (
-                      <Button
-                        size="sm"
-                        className="ml-auto shrink-0"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onPostDue();
-                        }}
-                      >
-                        {dueLabel || "Post due"}
-                      </Button>
-                    ) : null}
-                  </div>
-                </td>
+                {vis.on.check !== false ? (
+                  <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.check ?? "center"))} data-col="check" data-align={colAligns.aligns.check ?? "center"}>{item.label}</td>
+                ) : null}
+                {vis.on.status !== false ? (
+                  <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
+                    <Badge
+                      variant={item.ok ? "cleared" : "partial"}
+                      className={item.ok ? "bg-credit/15 text-credit" : "bg-warning/15 text-warning"}
+                    >
+                      {item.ok ? "Clear" : "Blocked"}
+                    </Badge>
+                  </td>
+                ) : null}
+                {vis.on.detail !== false ? (
+                  <td className={cn("px-4 py-3", alignClass(colAligns.aligns.detail ?? "left"))} data-col="detail" data-align={colAligns.aligns.detail ?? "left"}>
+                    <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
+                      <span className="min-w-0 flex-1">
+                        {item.href ? (
+                          <Link to={item.href} className="underline-offset-2 hover:underline" onClick={(e) => e.stopPropagation()}>
+                            {item.detail}
+                          </Link>
+                        ) : (
+                          item.detail
+                        )}
+                      </span>
+                      {item.id === "recurring" && !item.ok && onPostDue ? (
+                        <Button
+                          size="sm"
+                          className="ml-auto shrink-0"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onPostDue();
+                          }}
+                        >
+                          {dueLabel || "Post due"}
+                        </Button>
+                      ) : null}
+                    </div>
+                  </td>
+                ) : null}
               </tr>
             ))
           )}
         </tbody>
       </table>
-      </div>
-    </div>
+    </ListCard>
   );
 }
 

@@ -31,13 +31,14 @@ export function RegionalPayrollSections({
   const auItems = useMemo(() => {
     if (!au) return [];
     return [
-      { id: "gst-sales", item: "GST on sales (2200)", amount: au.gstOnSales, signed: false },
-      { id: "gst-purch", item: "GST on purchases (1300)", amount: au.gstOnPurchases, signed: false },
-      { id: "gst-net", item: "Net GST", amount: au.netGst, signed: true },
-      { id: "payg", item: "PAYG withheld estimate", amount: au.paygEstimate, signed: false },
-      { id: "super", item: "Superannuation Guarantee (12%)", amount: au.superEstimate, signed: false },
+      { id: "gst-sales", item: "GST on sales (1A / 2200)", amount: au.gstOnSales, signed: false },
+      { id: "gst-purch", item: "GST on purchases (1B / 1300)", amount: au.gstOnPurchases, signed: false },
+      { id: "gst-net", item: "Net GST (1A − 1B)", amount: au.netGst, signed: true },
+      { id: "wages", item: "Gross wages basis (W1, annualized)", amount: au.grossWagesAnnual, signed: false },
+      { id: "payg", item: "PAYG withheld + Medicare est. (W2, annualized)", amount: au.paygEstimate, signed: false },
+      { id: "super", item: "Superannuation Guarantee (12%, annualized)", amount: au.superEstimate, signed: false },
       { id: "posted-wht", item: "Posted other withholdings (2210)", amount: au.postedWithholdings, signed: false },
-      { id: "remit", item: "Suggested remittance", amount: au.remittance, signed: true },
+      { id: "remit", item: "Posted BAS remittance (net GST + 2210)", amount: au.remittance, signed: true },
     ];
   }, [au]);
 

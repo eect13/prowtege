@@ -42,13 +42,16 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { checkRegisterRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import { formatDate, formatMoney, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
+import { detectPreSaveDuplicate, nextUnusedCheckNumber, type DuplicateMatch } from "@/lib/finance/register";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
+import { isEmployeeShadowVendor } from "@/lib/finance/types";
 import { EMPTY_VENDOR, type CheckRecord } from "@/lib/finance/types";
 
 export const Route = createFileRoute("/checks")({ component: ChecksPage });
@@ -94,6 +97,7 @@ function ChecksPage() {
 
   const [open, setOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
+  const [pendingDup, setPendingDup] = useState<DuplicateMatch | null>(null);
   const [bankFilter, setBankFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "cleared" | "voided" | "bounced">("all");
   const period = useListPeriod("all");
@@ -107,7 +111,6 @@ function ChecksPage() {
     payee: "",
     vendorId: "",
     issueDate: todayIso(),
-    postDate: todayIso(),
     amount: "",
     memo: "",
     accountId: defaultExpenseId,
@@ -116,13 +119,13 @@ function ChecksPage() {
   function openIssueCheck() {
     const today = todayIso();
     setSubmitted(false);
+    setPendingDup(null);
     setForm({
       bankId: defaultBankId,
       checkNumber: "",
       payee: "",
       vendorId: "",
       issueDate: today,
-      postDate: today,
       amount: "",
       memo: "",
       accountId: defaultExpenseId,
@@ -140,6 +143,16 @@ function ChecksPage() {
         !q ? true : [c.checkNumber, c.payee, c.memo].join(" ").toLowerCase().includes(q),
       );
   }, [data.checks, bankFilter, statusFilter, deferredQuery, period]);
+  const outsideOpenCount = useMemo(
+    () =>
+      data.checks.filter(
+        (c) =>
+          c.status === "pending" &&
+          (bankFilter === "all" || c.bankId === bankFilter) &&
+          !period.inRange(c.issueDate),
+      ).length,
+    [data.checks, bankFilter, period],
+  );
 
   const idx = getFinanceIndex(data);
   const getters = useMemo(
@@ -255,7 +268,7 @@ function ChecksPage() {
       wide
       actions={
         <>
-          <CsvButton filename="check-register.csv" rows={checkRegisterRows(data)} visible={vis.on} />
+          <CsvButton filename="check-register.csv" rows={checkRegisterRows({ ...data, checks: sort.sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -280,7 +293,7 @@ function ChecksPage() {
           onPreset={period.applyPreset}
           onDateFrom={period.setDateFrom}
           onDateTo={period.setDateTo}
-          defaultPreset="all"
+          defaultPreset="month"
           selects={[
             {
               label: "Bank",
@@ -316,11 +329,27 @@ function ChecksPage() {
         <ListViewMenu
           layout={view}
           onLayout={setView}
-          hiddenCount={vis.hiddenCount}
-          extra={viewColumnExtra(CHK_CHIPS, vis)}
-          onFitAll={fitAll}
+          hiddenCount={view === "list" ? vis.hiddenCount : undefined}
+          extra={view === "list" ? viewColumnExtra(CHK_CHIPS, vis) : undefined}
+          onFitAll={view === "list" ? fitAll : undefined}
+          onResetWidths={view === "list" ? cols.resetWidths : undefined}
         />
       </ListToolbar>
+
+      {outsideOpenCount > 0 ? (
+        <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
+          <span>
+            {outsideOpenCount} pending {outsideOpenCount === 1 ? "check sits" : "checks sit"} outside this date period.
+          </span>
+          <button
+            type="button"
+            className="font-medium underline underline-offset-2 hover:opacity-80"
+            onClick={() => period.applyPreset("all")}
+          >
+            Show all dates
+          </button>
+        </div>
+      ) : null}
 
       {view === "grid" ? (
         <DocCards
@@ -340,35 +369,52 @@ function ChecksPage() {
             deleteDisabled: check.recon === "reconciled",
           }))}
         />
-      ) : (
-      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none" {...vis.hideAttrs}>
+      ) : (() => {
+        const visibleChkKeys = (Object.keys(CHK_COLS) as Array<keyof typeof CHK_COLS>).filter((id) => vis.on[id] !== false);
+        const chkColSpan = Math.max(1, visibleChkKeys.length);
+        return (
+      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none">
         <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
           <colgroup>
-            {(Object.keys(CHK_COLS) as Array<keyof typeof CHK_COLS>).map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], vis.on[id] !== false)} data-col={id} />
+            {visibleChkKeys.map((id) => (
+              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
             ))}
           </colgroup>
           <thead>
             <tr className="border-b border-border text-muted-foreground">
-              <SortHeader label="Check" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Check")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} />
-              <SortHeader label="Payee" column="payee" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.payee} onWidth={(n) => cols.setWidth("payee", n)} onFit={() => fit("payee", "Payee")} align={colAligns.aligns.payee ?? "center"} onAlign={(a) => colAligns.setAlign("payee", a)} fill />
-              <SortHeader label="Bank" column="bank" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.bank} onWidth={(n) => cols.setWidth("bank", n)} onFit={() => fit("bank", "Bank")} align={colAligns.aligns.bank ?? "center"} onAlign={(a) => colAligns.setAlign("bank", a)} />
-              <SortHeader label="Date" column="issued" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.issued} onWidth={(n) => cols.setWidth("issued", n)} onFit={() => fit("issued", "Date")} align={colAligns.aligns.issued ?? "center"} onAlign={(a) => colAligns.setAlign("issued", a)} />
-              <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
-              <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-              <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              {vis.on.number !== false ? (
+                <SortHeader label="Check" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Check")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} fill={vis.on.payee === false} />
+              ) : null}
+              {vis.on.payee !== false ? (
+                <SortHeader label="Payee" column="payee" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.payee} onWidth={(n) => cols.setWidth("payee", n)} onFit={() => fit("payee", "Payee")} align={colAligns.aligns.payee ?? "center"} onAlign={(a) => colAligns.setAlign("payee", a)} fill />
+              ) : null}
+              {vis.on.bank !== false ? (
+                <SortHeader label="Bank" column="bank" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.bank} onWidth={(n) => cols.setWidth("bank", n)} onFit={() => fit("bank", "Bank")} align={colAligns.aligns.bank ?? "center"} onAlign={(a) => colAligns.setAlign("bank", a)} />
+              ) : null}
+              {vis.on.issued !== false ? (
+                <SortHeader label="Date" column="issued" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.issued} onWidth={(n) => cols.setWidth("issued", n)} onFit={() => fit("issued", "Date")} align={colAligns.aligns.issued ?? "center"} onAlign={(a) => colAligns.setAlign("issued", a)} />
+              ) : null}
+              {vis.on.amount !== false ? (
+                <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
+              ) : null}
+              {vis.on.status !== false ? (
+                <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
+              ) : null}
+              {vis.on.actions !== false ? (
+                <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+              ) : null}
             </tr>
           </thead>
           <tbody>
             {sort.sorted.length === 0 ? (
               <tr>
-                <td colSpan={7} className="px-4 py-8 text-center text-muted-foreground">
+                <td colSpan={chkColSpan} className="px-4 py-8 text-center text-muted-foreground">
                   {data.checks.length === 0 ? "No checks yet." : "No checks match this search or filter."}
                 </td>
               </tr>
             ) : (
               <>
-            <VirtPad height={listVirt.padTop} colSpan={7} />
+            <VirtPad height={listVirt.padTop} colSpan={chkColSpan} />
             {listVirt.items.map((v) => {
               const check = sort.sorted[v.index];
               if (!check) return null;
@@ -384,9 +430,10 @@ function ChecksPage() {
                   toast.error(err instanceof Error ? err.message : "Could not update status.");
                 }
               };
-              const rowActions = (
-                <RowActions items={[{ label: "Delete", danger: true, onSelect: () => setDeleting(check) }]} />
-              );
+              const rowActions =
+                check.recon === "reconciled" ? null : (
+                  <RowActions items={[{ label: "Delete", danger: true, onSelect: () => setDeleting(check) }]} />
+                );
               return (
                   <tr
                       key={check.id}
@@ -402,45 +449,60 @@ function ChecksPage() {
                         checkContextMenu(e, check);
                       }}
                     >
-                      <td className={cn("px-4 py-3 tabular-nums font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>#{check.checkNumber}</td>
-                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.payee ?? "center"))} data-col="payee" data-align={colAligns.aligns.payee ?? "center"}>
-                        <p>{check.payee}</p>
-                        {check.memo ? <p className="text-xs text-muted-foreground">{check.memo}</p> : null}
-                      </td>
-                      <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.bank ?? "center"))} data-col="bank" data-align={colAligns.aligns.bank ?? "center"}>{bank?.nickname}</td>
-                      <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.issued ?? "center"))} data-col="issued" data-align={colAligns.aligns.issued ?? "center"}>{formatDate(check.issueDate)}</td>
-                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                        <Money amount={check.amount} currency={data.settings.currency} />
-                      </td>
-                      <td
-                        className={cn("px-3 py-3", alignClass(colAligns.aligns.status ?? "center"))}
-                        data-col="status"
-                        data-align={colAligns.aligns.status ?? "center"}
-                        onClick={stopOpen}
-                        onPointerDown={stopOpen}
-                        onDoubleClick={stopOpen}
-                      >
-                        <div className="flex w-full items-center justify-center gap-1.5">
-                          <CheckStatusControl
-                            status={check.status}
-                            recon={check.recon ?? "pending"}
-                            onSetStatus={applyStatus}
-                          />
-                        </div>
-                      </td>
-                      <td className="col-actions" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen}>
-                        {rowActions}
-                      </td>
+                      {vis.on.number !== false ? (
+                        <td className={cn("px-4 py-3 tabular-nums font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>#{check.checkNumber}</td>
+                      ) : null}
+                      {vis.on.payee !== false ? (
+                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.payee ?? "center"))} data-col="payee" data-align={colAligns.aligns.payee ?? "center"}>
+                          <p>{check.payee}</p>
+                          {check.memo ? <p className="text-xs text-muted-foreground">{check.memo}</p> : null}
+                        </td>
+                      ) : null}
+                      {vis.on.bank !== false ? (
+                        <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.bank ?? "center"))} data-col="bank" data-align={colAligns.aligns.bank ?? "center"}>{bank?.nickname}</td>
+                      ) : null}
+                      {vis.on.issued !== false ? (
+                        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.issued ?? "center"))} data-col="issued" data-align={colAligns.aligns.issued ?? "center"}>{formatDate(check.issueDate)}</td>
+                      ) : null}
+                      {vis.on.amount !== false ? (
+                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                          <Money amount={check.amount} currency={data.settings.currency} />
+                        </td>
+                      ) : null}
+                      {vis.on.status !== false ? (
+                        <td
+                          className={cn("px-3 py-3", alignClass(colAligns.aligns.status ?? "center"))}
+                          data-col="status"
+                          data-align={colAligns.aligns.status ?? "center"}
+                          onClick={stopOpen}
+                          onPointerDown={stopOpen}
+                          onDoubleClick={stopOpen}
+                        >
+                          <div className="flex w-full items-center justify-center gap-1.5">
+                            <CheckStatusControl
+                              status={check.status}
+                              recon={check.recon ?? "pending"}
+                              onSetStatus={applyStatus}
+                            />
+                          </div>
+                        </td>
+                      ) : null}
+                      {vis.on.actions !== false ? (
+                        <td className="col-actions" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen}>
+                          {rowActions}
+                        </td>
+                      ) : null}
                     </tr>
                 );
             })}
-            <VirtPad height={listVirt.padBottom} colSpan={7} />
+            <VirtPad height={listVirt.padBottom} colSpan={chkColSpan} />
               </>
             )}
           </tbody>
         </table>
       </ListCard>
-      )}
+        );
+      })()}
       <ListPrint
         title="Check register"
         visible={vis.on}
@@ -481,16 +543,16 @@ function ChecksPage() {
                 <Input
                   value={form.checkNumber}
                   onChange={(e) => setForm({ ...form, checkNumber: e.target.value })}
-                  placeholder="Auto if blank"
+                  placeholder={`Auto (#${nextUnusedCheckNumber(data, form.bankId)})`}
                 />
               </Field>
               <Field label="Amount">
-                <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
+                <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" placeholder="0.00" />
               </Field>
             </div>
             <Field label="Payee (vendor or one-time payee)">
               <PartyCombo
-                items={data.vendors}
+                items={data.vendors.filter((v) => !isEmployeeShadowVendor(v))}
                 valueId={form.vendorId}
                 valueName={form.vendorId ? (data.vendors.find((v) => v.id === form.vendorId)?.name ?? form.payee) : form.payee}
                 label="Payee"
@@ -506,7 +568,15 @@ function ChecksPage() {
               />
             </Field>
             <Field label="Date">
-              <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })} />
+              <DateInput
+                value={form.issueDate}
+                onChange={(issueDate) =>
+                  setForm({
+                    ...form,
+                    issueDate,
+                  })
+                }
+              />
             </Field>
             <Field label="Charge to account">
               <AccountCombo
@@ -521,34 +591,66 @@ function ChecksPage() {
             </Field>
           </div>
           <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setOpen(false)}>
+              Cancel
+            </Button>
             <Button
               onClick={() => {
-                setSubmitted(true);
-                try {
-                  const payee =
-                    (form.vendorId ? data.vendors.find((v) => v.id === form.vendorId)?.name : undefined) ??
-                    form.payee.trim();
-                  if (!payee) {
-                    toast.error("Enter a payee name or pick a vendor.");
-                    return;
+                function commitCheck(bypassDuplicate = false) {
+                  setSubmitted(true);
+                  try {
+                    const payee =
+                      (form.vendorId ? data.vendors.find((v) => v.id === form.vendorId)?.name : undefined) ??
+                      form.payee.trim();
+                    if (!payee) {
+                      toast.error("Enter a payee name or pick a vendor.");
+                      return;
+                    }
+                    const parsed = parseStrictAmountCents(form.amount);
+                    if (!parsed.ok) {
+                      toast.error(parsed.error);
+                      return;
+                    }
+                    const effectiveCheckNum =
+                      form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
+                    if (!bypassDuplicate) {
+                      const dup = detectPreSaveDuplicate(data, {
+                        bankId: form.bankId,
+                        date: form.issueDate,
+                        amount: parsed.cents,
+                        direction: "out",
+                        party: payee,
+                        kind: "check",
+                        refKind: "check",
+                        refNumber: effectiveCheckNum,
+                      });
+                      if (dup) {
+                        setPendingDup(dup);
+                        return;
+                      }
+                    }
+                    const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
+                    issueCheck({
+                      bankId: form.bankId,
+                      checkNumber: effectiveCheckNum,
+                      payee,
+                      issueDate: form.issueDate,
+                      postDate: form.issueDate,
+                      amount: parsed.cents,
+                      memo: form.memo,
+                      accountId: form.accountId,
+                      ...(form.vendorId ? { vendorId: form.vendorId } : {}),
+                    });
+                    setSubmitted(false);
+                    setOpen(false);
+                    toast.success(
+                      `Check #${effectiveCheckNum} — ${formatMoney(parsed.cents, data.settings.currency)} drawn from ${bankName} to ${payee}.`,
+                    );
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not issue check.");
                   }
-                  issueCheck({
-                    bankId: form.bankId,
-                    checkNumber: form.checkNumber,
-                    payee,
-                    issueDate: form.issueDate,
-                    postDate: form.issueDate,
-                    amount: parseAmountToCents(form.amount),
-                    memo: form.memo,
-                    accountId: form.accountId,
-                    ...(form.vendorId ? { vendorId: form.vendorId } : {}),
-                  });
-                  setSubmitted(false);
-                  setOpen(false);
-                  toast.success("Check issued.");
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not issue check.");
                 }
+                commitCheck(false);
               }}
             >
               Issue check
@@ -556,6 +658,46 @@ function ChecksPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DuplicateWarningDialog
+        match={pendingDup}
+        currency={data.settings.currency}
+        onCancel={() => setPendingDup(null)}
+        onUseNextNumber={(nextNum) => {
+          setForm((prev) => ({ ...prev, checkNumber: nextNum }));
+          setPendingDup(null);
+        }}
+        onConfirm={() => {
+          setPendingDup(null);
+          try {
+            const payee =
+              (form.vendorId ? data.vendors.find((v) => v.id === form.vendorId)?.name : undefined) ??
+              form.payee.trim();
+            const parsed = parseStrictAmountCents(form.amount);
+            if (!payee || !parsed.ok) return;
+            const effectiveCheckNum = form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
+            const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
+            issueCheck({
+              bankId: form.bankId,
+              checkNumber: effectiveCheckNum,
+              payee,
+              issueDate: form.issueDate,
+              postDate: form.issueDate,
+              amount: parsed.cents,
+              memo: form.memo,
+              accountId: form.accountId,
+              ...(form.vendorId ? { vendorId: form.vendorId } : {}),
+            });
+            setSubmitted(false);
+            setOpen(false);
+            toast.success(
+              `Check #${effectiveCheckNum} — ${formatMoney(parsed.cents, data.settings.currency)} drawn from ${bankName} to ${payee}.`,
+            );
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not issue check.");
+          }
+        }}
+      />
 
       <ConfirmDelete
         open={Boolean(deleting)}

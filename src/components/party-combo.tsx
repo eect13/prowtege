@@ -69,11 +69,19 @@ export function PartyCombo({
   function commitBestMatch(): boolean {
     const dirty = Boolean(q) && (q !== valueName.trim() || !valueId);
     if (!dirty) return false;
+    if (onName) {
+      const exactMatch = items.find((item) => item.name.toLowerCase() === q.toLowerCase());
+      if (exactMatch) {
+        pick(exactMatch.id, exactMatch.name);
+        return true;
+      }
+      return false;
+    }
     if (activeMatch) {
       pick(activeMatch.id, activeMatch.name);
       return true;
     }
-    if (!onName && canCreate && hi === matches.length) {
+    if (canCreate && hi === matches.length) {
       addNew();
       return true;
     }
@@ -158,7 +166,7 @@ export function PartyCombo({
             if (e.key === "ArrowDown") {
               e.preventDefault();
               setOpen(true);
-              setHi((n) => Math.min(rows - 1, n + 1));
+              setHi((n) => (rows > 0 ? Math.min(rows - 1, n + 1) : 0));
               return;
             }
             if (e.key === "ArrowUp") {
@@ -197,7 +205,7 @@ export function PartyCombo({
                 left: box.left,
                 width: box.width,
                 maxHeight: box.maxHeight,
-                zIndex: 90,
+                zIndex: 220,
                 pointerEvents: "auto",
                 boxSizing: "border-box",
               }}

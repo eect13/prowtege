@@ -39,7 +39,7 @@ export function arAging(data: FinanceData, asOf = todayIso()): AgingRow[] {
   const idx = getFinanceIndex(data);
   const rows: AgingRow[] = [];
   for (const inv of data.invoices) {
-    if (inv.status === "void") continue;
+    if (inv.status === "draft") continue;
     if (inv.date > asOf) continue;
     const amount = invoiceBalance(data, inv.id, asOf);
     if (amount <= 0) continue;
@@ -59,11 +59,11 @@ export function arAging(data: FinanceData, asOf = todayIso()): AgingRow[] {
 
 export function apAging(data: FinanceData, asOf = todayIso()): AgingRow[] {
   const idx = getFinanceIndex(data);
+  const revDates = idx.reversalDatesBySource();
   const rows: AgingRow[] = [];
   for (const bill of data.bills) {
-    if (bill.status === "void") continue;
     if (bill.date > asOf) continue;
-    const amount = billBalance(bill, asOf);
+    const amount = billBalance(bill, asOf, revDates);
     if (amount <= 0) continue;
     const vendor = idx.vendorsById.get(bill.vendorId);
     rows.push({

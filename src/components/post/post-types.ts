@@ -46,13 +46,33 @@ export function normalizePostTab(detail?: OpenPostDetail | null): PostTab | unde
   return undefined;
 }
 
+type PostOpenListener = (detail: OpenPostDetail) => void;
+const postListeners = new Set<PostOpenListener>();
+let pendingPostOpen: OpenPostDetail | null = null;
+
+export function subscribePostOpen(fn: PostOpenListener): () => void {
+  postListeners.add(fn);
+  if (pendingPostOpen) {
+    const queued = pendingPostOpen;
+    pendingPostOpen = null;
+    queueMicrotask(() => fn(queued));
+  }
+  return () => {
+    postListeners.delete(fn);
+  };
+}
+
 export function openPostDialog(detail?: OpenPostDetail): void {
   if (typeof window === "undefined") return;
   const resolved: OpenPostDetail = {
     ...detail,
     bankId: detail?.bankId ?? contextBankId,
   };
-  window.dispatchEvent(new CustomEvent<OpenPostDetail>(OPEN_POST_EVENT, { detail: resolved }));
+  if (postListeners.size === 0) {
+    pendingPostOpen = resolved;
+    return;
+  }
+  for (const fn of postListeners) fn(resolved);
 }
 
 const TAB_KEY = "prowtege-post-tab";
@@ -125,11 +145,13 @@ export function tabFromCashLine(line: CashLine): PostTab {
   return "out";
 }
 
+export type OutMode = "check" | "expense" | "bill-pay";
+
 export function resolveOutMode(opts: {
   billId?: string;
   checkNumber?: string;
   forceCheck?: boolean;
-}): "bill-pay" | "check" | "expense" {
+}): OutMode {
   if (opts.billId?.trim()) return "bill-pay";
   if (opts.checkNumber?.trim() || opts.forceCheck) return "check";
   return "expense";

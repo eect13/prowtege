@@ -5,6 +5,15 @@ import { cn } from "@/lib/utils";
 
 export type ColChip = { id: string; label: string };
 
+type VisListener = (next: Record<string, boolean>) => void;
+const visListeners = new Map<string, Set<VisListener>>();
+
+function broadcastVisible(key: string, next: Record<string, boolean>) {
+  const set = visListeners.get(key);
+  if (!set) return;
+  for (const fn of set) fn(next);
+}
+
 function loadVisible(key: string, ids: readonly string[]): Record<string, boolean> {
   const next: Record<string, boolean> = {};
   for (const id of ids) next[id] = true;
@@ -25,7 +34,7 @@ function loadVisible(key: string, ids: readonly string[]): Record<string, boolea
   return next;
 }
 
-/** Persist show/hide for list columns (Register chips, other Views). Actions/check stay on. */
+/** Persist show/hide for list columns across sibling instances (Register chips, other Views). */
 export function useColVisible(storageKey: string, ids: readonly string[]) {
   const idKey = ids.join(",");
   const idList = useMemo(() => (idKey ? idKey.split(",") : []), [idKey]);
@@ -36,11 +45,22 @@ export function useColVisible(storageKey: string, ids: readonly string[]) {
   }, [storageKey, idList]);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      writeStoragePref(storageKey, JSON.stringify(on));
-    }, 160);
-    return () => window.clearTimeout(timer);
-  }, [storageKey, on]);
+    let set = visListeners.get(storageKey);
+    if (!set) {
+      set = new Set();
+      visListeners.set(storageKey, set);
+    }
+    const onSync: VisListener = (next) => {
+      const normalized: Record<string, boolean> = {};
+      for (const id of idList) normalized[id] = next[id] !== false;
+      setOn(normalized);
+    };
+    set.add(onSync);
+    return () => {
+      set?.delete(onSync);
+      if (set && set.size === 0) visListeners.delete(storageKey);
+    };
+  }, [storageKey, idList]);
 
   const toggle = useCallback(
     (id: string) => {
@@ -48,17 +68,21 @@ export function useColVisible(storageKey: string, ids: readonly string[]) {
       setOn((prev) => {
         const next = { ...prev, [id]: !prev[id] };
         if (!idList.some((k) => next[k])) return prev;
+        writeStoragePref(storageKey, JSON.stringify(next));
+        queueMicrotask(() => broadcastVisible(storageKey, next));
         return next;
       });
     },
-    [idList],
+    [idList, storageKey],
   );
 
   const showAll = useCallback(() => {
     const next: Record<string, boolean> = {};
     for (const id of idList) next[id] = true;
     setOn(next);
-  }, [idList]);
+    writeStoragePref(storageKey, JSON.stringify(next));
+    queueMicrotask(() => broadcastVisible(storageKey, next));
+  }, [idList, storageKey]);
 
   const hideAttrs = useMemo(() => {
     const attrs: Record<string, string> = {};
@@ -109,7 +133,7 @@ export function ColumnChips({
           {onShowAll ? (
             <button
               type="button"
-              className="text-xs font-medium text-muted-foreground disabled:opacity-40"
+              className="text-xs font-medium text-muted-foreground hover:text-foreground disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               disabled={allOn}
               onClick={onShowAll}
             >
@@ -128,9 +152,11 @@ export function ColumnChips({
               aria-pressed={on}
               aria-label={`${on ? "Hide" : "Show"} ${col.label}`}
               className={cn(
-                "inline-flex items-center rounded-full px-3 text-sm font-medium",
+                "inline-flex items-center rounded-full px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                 compact ? "h-9 min-h-9" : "h-10 min-h-10",
-                on ? "bg-background text-foreground elevation" : "bg-muted text-muted-foreground",
+                on
+                  ? "bg-primary text-primary-foreground shadow-xs"
+                  : "border border-border bg-muted text-foreground/80 hover:bg-accent",
               )}
               onClick={() => onToggle(col.id)}
             >
@@ -141,7 +167,7 @@ export function ColumnChips({
         {compact && onShowAll ? (
           <button
             type="button"
-            className="inline-flex h-9 min-h-9 items-center rounded-full px-3 text-sm font-medium text-muted-foreground disabled:opacity-40"
+            className="inline-flex h-9 min-h-9 items-center rounded-full px-3 text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
             disabled={allOn}
             onClick={onShowAll}
           >
@@ -151,7 +177,7 @@ export function ColumnChips({
       </div>
       {compact ? null : (
         <p className="mt-1 text-xs text-muted-foreground">
-          {hint ?? "Toggle columns. On phone, Grid and List both honor these chips."}
+          {hint ?? "Toggle columns. Cards layout adapts automatically."}
         </p>
       )}
     </div>
@@ -165,7 +191,7 @@ export function viewColumnExtra(columns: readonly ColChip[], vis: ReturnType<typ
       cols={vis.on}
       onToggle={vis.toggle}
       onShowAll={vis.showAll}
-      hint="Hide columns you do not need. Phone: tap the column edge to auto-fit."
+      hint="Hide columns you do not need. Use Auto-fit columns below or double-click a column divider on desktop."
     />
   );
 }

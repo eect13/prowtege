@@ -94,25 +94,109 @@ async function hasIdbDatabase(dbName: string): Promise<boolean> {
   return false;
 }
 
-async function readIdbKey(name: string): Promise<string | null> {
-  try {
-    const value = await idbOp("readonly", (store) => store.get(name));
-    if (typeof value === "string") return value;
-  } catch {
-    /* ignore */
+const IDB_TS_SUFFIX = ":idb-ts";
+const LS_TS_SUFFIX = ":ls-ts";
+let monotonicTs = 0;
+
+function nextWriteTimestamp(): number {
+  const now = Date.now();
+  monotonicTs = now > monotonicTs ? now : monotonicTs + 1;
+  return monotonicTs;
+}
+
+function parseTimestamp(raw: unknown): number {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string") {
+    const n = Number(raw);
+    if (Number.isFinite(n)) return n;
   }
+  return 0;
+}
+
+async function idbOpMulti<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => Promise<T> | T, dbName = DB_NAME): Promise<T> {
+  const db = await getDb(dbName);
+  return new Promise<T>((resolve, reject) => {
+    let tx: IDBTransaction;
+    try {
+      tx = db.transaction(STORE, mode);
+    } catch (err) {
+      openDbPromises.delete(dbName);
+      reject(err);
+      return;
+    }
+    let out: T;
+    Promise.resolve(fn(tx.objectStore(STORE)))
+      .then((res) => {
+        out = res;
+      })
+      .catch(reject);
+    tx.oncomplete = () => resolve(out);
+    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB transaction failed"));
+  });
+}
+
+function lsGetSafe(key: string): string | null {
   try {
-    return localStorage.getItem(name);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-async function writeIdbKey(name: string, value: string): Promise<"indexeddb" | "localstorage"> {
+export async function readIdbKey(name: string): Promise<string | null> {
+  let idbVal: string | null = null;
+  let idbTs = 0;
   try {
-    await idbOp("readwrite", (store) => store.put(value, name));
+    const res = await idbOpMulti<{ val: unknown; ts: unknown }>("readonly", (store) => {
+      return new Promise((resolve, reject) => {
+        const r1 = store.get(name);
+        const r2 = store.get(`${name}${IDB_TS_SUFFIX}`);
+        let v: unknown;
+        let t: unknown;
+        let done = 0;
+        const step = () => {
+          done += 1;
+          if (done === 2) resolve({ val: v, ts: t });
+        };
+        r1.onsuccess = () => {
+          v = r1.result;
+          step();
+        };
+        r1.onerror = () => reject(r1.error ?? new Error("IndexedDB read failed"));
+        r2.onsuccess = () => {
+          t = r2.result;
+          step();
+        };
+        r2.onerror = () => {
+          t = undefined;
+          step();
+        };
+      });
+    });
+    if (typeof res.val === "string") idbVal = res.val;
+    idbTs = parseTimestamp(res.ts);
+  } catch {
+    /* ignore */
+  }
+
+  const lsVal = lsGetSafe(name);
+  const lsTs = parseTimestamp(lsGetSafe(`${name}${LS_TS_SUFFIX}`));
+  if (lsVal !== null && (idbVal === null || lsTs > idbTs)) {
+    return lsVal;
+  }
+  return idbVal ?? lsVal;
+}
+
+export async function writeIdbKey(name: string, value: string): Promise<"indexeddb" | "localstorage"> {
+  const ts = nextWriteTimestamp();
+  try {
+    await idbOpMulti<void>("readwrite", (store) => {
+      store.put(value, name);
+      store.put(String(ts), `${name}${IDB_TS_SUFFIX}`);
+    });
     try {
       localStorage.removeItem(name);
+      localStorage.removeItem(`${name}${LS_TS_SUFFIX}`);
     } catch {
       /* quota leftover is fine */
     }
@@ -120,6 +204,7 @@ async function writeIdbKey(name: string, value: string): Promise<"indexeddb" | "
   } catch (idbErr) {
     try {
       localStorage.setItem(name, value);
+      localStorage.setItem(`${name}${LS_TS_SUFFIX}`, String(ts));
       return "localstorage";
     } catch (lsErr) {
       throw lsErr ?? idbErr;
@@ -129,12 +214,16 @@ async function writeIdbKey(name: string, value: string): Promise<"indexeddb" | "
 
 async function deleteIdbKey(name: string): Promise<void> {
   try {
-    await idbOp("readwrite", (store) => store.delete(name));
+    await idbOpMulti<void>("readwrite", (store) => {
+      store.delete(name);
+      store.delete(`${name}${IDB_TS_SUFFIX}`);
+    });
   } catch {
     /* ignore */
   }
   try {
     localStorage.removeItem(name);
+    localStorage.removeItem(`${name}${LS_TS_SUFFIX}`);
   } catch {
     /* ignore */
   }
@@ -188,6 +277,12 @@ function isWorkspaceShape(val: unknown): val is WorkspacePersistedShape {
 
 const activeFlushers = new Set<() => Promise<void>>();
 const pendingChecks = new Set<() => boolean>();
+let nativeLoadBlocked = false;
+
+/** Returns true when SQLite failed to load on Tauri and writes are paused to prevent overwriting data. */
+export function isPersistenceBlocked(): boolean {
+  return nativeLoadBlocked;
+}
 
 /** Returns true when debounced persistence or an in-flight SQLite/IDB commit still needs flushing. */
 export function hasPendingPersistence(): boolean {
@@ -258,6 +353,47 @@ export function createDebouncedPersistStorage<T>(
     return total;
   }
 
+  async function readSplitWorkspace(name: string): Promise<{
+    version: number;
+    companies: Record<string, FinanceData>;
+    companyOrder: string[];
+    activeCompanyId: string;
+  } | null> {
+    const metaRaw = await readIdbKey(`${name}${META_KEY_SUFFIX}`);
+    if (!metaRaw) return null;
+    try {
+      const meta = JSON.parse(metaRaw) as SplitMeta;
+      const companies: Record<string, FinanceData> = {};
+      for (const cid of meta.companyOrder ?? []) {
+        const cRaw = await readIdbKey(`${name}${COMPANY_KEY_PREFIX}${cid}`);
+        if (cRaw) companies[cid] = JSON.parse(cRaw) as FinanceData;
+      }
+      if (Object.keys(companies).length === 0) return null;
+      return {
+        version: meta.version ?? 14,
+        companies,
+        companyOrder: meta.companyOrder ?? Object.keys(companies),
+        activeCompanyId: meta.activeCompanyId ?? Object.keys(companies)[0] ?? "",
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function finishWriteMetrics(
+    elapsedMs: number,
+    extra?: Parameters<ReturnType<typeof usePersistStatus.getState>["setSaved"]>[1],
+  ) {
+    const ps = usePersistStatus.getState();
+    const moreQueued = Boolean(pending || timer || inFlightCount > 1);
+    if (moreQueued) {
+      if (extra) ps.setEngineInfo(extra);
+      if (pending || timer) ps.setPendingSave("Pending save…");
+      return;
+    }
+    ps.setSaved(elapsedMs, extra);
+  }
+
   async function persistIncrementalWeb(name: string, value: StorageValue<T>, state: WorkspacePersistedShape) {
     const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     const companies = state.companies ?? {};
@@ -291,7 +427,7 @@ export function createDebouncedPersistStorage<T>(
     }
 
     const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
-    usePersistStatus.getState().setSaved(elapsed, {
+    finishWriteMetrics(elapsed, {
       engine,
       journalCount: countWorkspaceJournals(companies),
     });
@@ -347,7 +483,7 @@ export function createDebouncedPersistStorage<T>(
     }
 
     if (latestMetrics) {
-      usePersistStatus.getState().setSaved(latestMetrics.elapsedMs, {
+      finishWriteMetrics(latestMetrics.elapsedMs, {
         engine: "sqlite-wal",
         dbSizeBytes: latestMetrics.sizeBytes,
         journalCount: latestMetrics.journalCount,
@@ -355,7 +491,7 @@ export function createDebouncedPersistStorage<T>(
       });
     } else {
       const info = await nativeDbInfo();
-      usePersistStatus.getState().setSaved(0, {
+      finishWriteMetrics(0, {
         engine: "sqlite-wal",
         ...(info
           ? {
@@ -371,6 +507,7 @@ export function createDebouncedPersistStorage<T>(
 
   function flush(forceBackup = false) {
     if (!pending) return;
+    if (nativeLoadBlocked) return;
     const { name, value } = pending;
     pending = null;
     const engineWriteLabel = isTauriRuntime() ? "Saving to SQLite WAL…" : "Saving to IndexedDB…";
@@ -379,13 +516,17 @@ export function createDebouncedPersistStorage<T>(
     inFlightCount += 1;
     writeQueue = writeQueue.then(async () => {
       try {
+        if (nativeLoadBlocked) return;
         const now = Date.now();
         const shouldRefreshBackup = forceBackup || now - lastBackupSnapshotAt >= 5_000;
         const canSplit = kv === booksStorage && isWorkspaceShape(value.state);
 
         if (canSplit && isTauriRuntime()) {
-          // Desktop/Android already commit durably via SQLite WAL; skip redundant 5 MB IndexedDB JSON dumps.
           await persistIncrementalTauri(value.state as WorkspacePersistedShape);
+          if (forceBackup || now - lastBackupSnapshotAt >= 15_000) {
+            lastBackupSnapshotAt = now;
+            scheduleLocalBackupWrite(value);
+          }
           return;
         }
 
@@ -406,13 +547,13 @@ export function createDebouncedPersistStorage<T>(
             lastBackupSnapshotAt = now;
             scheduleLocalBackupWrite(value);
           }
-          usePersistStatus.getState().setSaved(0);
+          finishWriteMetrics(0);
           return;
         }
         await Promise.resolve(kv.setItem(name, json));
         lastWritten.set(name, hash);
         const elapsed = (typeof performance !== "undefined" ? performance.now() : Date.now()) - t0;
-        usePersistStatus.getState().setSaved(elapsed);
+        finishWriteMetrics(elapsed);
         if (shouldRefreshBackup) {
           lastBackupSnapshotAt = now;
           scheduleLocalBackupWrite(value);
@@ -437,12 +578,25 @@ export function createDebouncedPersistStorage<T>(
   });
 
   if (typeof window !== "undefined") {
-    const flushNow = () => flush(true);
+    const flushNow = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      flush(true);
+    };
     window.addEventListener("pagehide", flushNow);
-    window.addEventListener("beforeunload", flushNow);
+    window.addEventListener("beforeunload", (e) => {
+      const hadPending = Boolean(pending || timer || inFlightCount > 0);
+      flushNow();
+      if (hadPending || inFlightCount > 0) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", () => {
-        if (document.visibilityState === "hidden") flush(true);
+        if (document.visibilityState === "hidden") flushNow();
       });
     }
   }
@@ -455,6 +609,7 @@ export function createDebouncedPersistStorage<T>(
         try {
           usePersistStatus.getState().setBusyProgress(45, "Reading SQLite WAL…");
           const snap = await nativeLoadWorkspace();
+          nativeLoadBlocked = false;
           if (snap && Object.keys(snap.companies).length > 0) {
             usePersistStatus.getState().setBusyProgress(80, "Checking ledger indexes…");
             const info = await nativeDbInfo();
@@ -480,7 +635,38 @@ export function createDebouncedPersistStorage<T>(
             };
           }
 
-          // First launch with embedded SQLite: migrate legacy IndexedDB data & keep an untouched pre-v5 safety copy.
+          // First launch with embedded SQLite: migrate split IndexedDB first, then legacy blob, keeping a pre-v5 copy.
+          const split = await readSplitWorkspace(name);
+          if (split && Object.keys(split.companies).length > 0) {
+            await writeIdbKey(
+              PRE_V5_BACKUP_KEY,
+              JSON.stringify({ version: split.version, state: split }),
+            );
+            for (const [cid, comp] of Object.entries(split.companies)) {
+              await nativeSaveCompany(cid, Math.max(0, split.companyOrder.indexOf(cid)), comp);
+              lastCompanyRefs.set(cid, comp);
+            }
+            await nativeSaveWorkspaceMeta(split.companyOrder, split.activeCompanyId);
+            lastOrderKey = split.companyOrder.join(",");
+            lastActiveId = split.activeCompanyId;
+            const info = await nativeDbInfo();
+            usePersistStatus.getState().setEngineInfo({
+              engine: "sqlite-wal",
+              dbPath: info?.path ?? "",
+              dbSizeBytes: info?.sizeBytes ?? 0,
+              journalCount: info?.journalCount ?? countWorkspaceJournals(split.companies),
+              ftsCount: info?.ftsCount ?? 0,
+            });
+            return {
+              version: split.version,
+              state: {
+                companies: split.companies,
+                companyOrder: split.companyOrder,
+                activeCompanyId: split.activeCompanyId,
+              } as unknown as T,
+            };
+          }
+
           const legacyRaw = await kv.getItem(name);
           if (legacyRaw) {
             await writeIdbKey(PRE_V5_BACKUP_KEY, legacyRaw);
@@ -518,43 +704,36 @@ export function createDebouncedPersistStorage<T>(
           });
           return null;
         } catch (err) {
-          console.error("SQLite load fallback to IndexedDB:", err);
+          nativeLoadBlocked = true;
+          const msg = err instanceof Error ? err.message : "Failed reading SQLite database";
+          console.error("SQLite load error — writes paused to protect existing data:", err);
+          usePersistStatus
+            .getState()
+            .setError(`Could not read SQLite (${msg}) — saving paused to protect your books.`);
+          return null;
         }
       }
 
       if (kv === booksStorage) {
-        const metaRaw = await readIdbKey(`${name}${META_KEY_SUFFIX}`);
-        if (metaRaw) {
-          try {
-            const meta = JSON.parse(metaRaw) as SplitMeta;
-            const companies: Record<string, FinanceData> = {};
-            for (const cid of meta.companyOrder ?? []) {
-              const cRaw = await readIdbKey(`${name}${COMPANY_KEY_PREFIX}${cid}`);
-              if (cRaw) {
-                const parsedComp = JSON.parse(cRaw) as FinanceData;
-                companies[cid] = parsedComp;
-                lastCompanyRefs.set(cid, parsedComp);
-              }
-            }
-            if (Object.keys(companies).length > 0) {
-              lastOrderKey = (meta.companyOrder ?? []).join(",");
-              lastActiveId = meta.activeCompanyId ?? "";
-              usePersistStatus.getState().setEngineInfo({
-                engine: "indexeddb",
-                journalCount: countWorkspaceJournals(companies),
-              });
-              return {
-                version: meta.version ?? 14,
-                state: {
-                  companies,
-                  companyOrder: meta.companyOrder,
-                  activeCompanyId: meta.activeCompanyId,
-                } as unknown as T,
-              };
-            }
-          } catch {
-            /* fall back to monolithic blob */
+        const split = await readSplitWorkspace(name);
+        if (split) {
+          for (const [cid, parsedComp] of Object.entries(split.companies)) {
+            lastCompanyRefs.set(cid, parsedComp);
           }
+          lastOrderKey = split.companyOrder.join(",");
+          lastActiveId = split.activeCompanyId;
+          usePersistStatus.getState().setEngineInfo({
+            engine: "indexeddb",
+            journalCount: countWorkspaceJournals(split.companies),
+          });
+          return {
+            version: split.version,
+            state: {
+              companies: split.companies,
+              companyOrder: split.companyOrder,
+              activeCompanyId: split.activeCompanyId,
+            } as unknown as T,
+          };
         }
       }
 
@@ -575,6 +754,7 @@ export function createDebouncedPersistStorage<T>(
       }
     },
     setItem: (name, value) => {
+      if (nativeLoadBlocked) return;
       pending = { name, value };
       usePersistStatus.getState().setPendingSave("Pending save…");
       if (timer) clearTimeout(timer);

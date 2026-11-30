@@ -1,7 +1,8 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Copy, ExternalLink, Printer } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { CpaHealthCard } from "@/components/cpa-health-card";
 import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { DateInput } from "@/components/date-input";
 import { CardGrid, DocCards } from "@/components/doc-cards";
@@ -25,12 +26,24 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AGE_LABEL, AGE_ORDER, agingTotals, apAging, arAging, type AgingRow } from "@/lib/finance/aging";
-import { trialBalanceRows } from "@/lib/finance/export";
+import { balanceSheetRows, cashFlowRows, employeeRows, trialBalanceRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatDate, todayIso } from "@/lib/finance/format";
 import { useGlobalPeriod } from "@/lib/period-store";
 import { useReportViewCount, useSyncBusyStatus } from "@/components/status-bar";
-import { incomeStatement, safekeepingCash, spendableCash, totalCash, trialBalance, vatBalances } from "@/lib/finance/ledger";
+import {
+  balanceSheet,
+  cashFlowStatement,
+  fiscalStartOn,
+  incomeStatement,
+  safekeepingCash,
+  spendableCash,
+  totalCash,
+  trialBalance,
+  vatBalances,
+  type BalanceSheetReport,
+  type CashFlowReport,
+} from "@/lib/finance/ledger";
 import {
   BIR_BOOKS_DISCLAIMER,
   thirteenthMonthCsvRows,
@@ -39,12 +52,12 @@ import {
   withholding1601cMonthlySummary,
   withholding1601cRows,
 } from "@/lib/finance/ph-bir";
-import { VAT_BOOKS_DISCLAIMER } from "@/lib/finance/generic-vat";
+import { VAT_BOOKS_DISCLAIMER, genericVatCsvRows } from "@/lib/finance/generic-vat";
 import { payrollRemittance, remittanceIsEmpty, rosterStatutoryCsvRows, rosterStatutoryEstimate } from "@/lib/finance/ph-payroll";
 import { FxPanel, GenericVatWorkbook, RegionalPayrollSections } from "@/components/regional-reports";
 import { modulesOf, type Account } from "@/lib/finance/types";
 import { openProps, openTxn } from "@/lib/finance/open-record";
-import { useEntrySort } from "@/lib/finance/sort";
+import { sortEntries, type SortDir } from "@/lib/finance/sort";
 import { useFinanceData } from "@/lib/finance/store";
 import { packedThrough } from "@/lib/finance/year-archive";
 
@@ -95,7 +108,10 @@ function ReportsPage() {
   const [reportPending, startReportTransition] = useTransition();
   useSyncBusyStatus(reportPending, "Computing report…");
   const selectReportTab = (next: string) => {
-    startReportTransition(() => setTab(next));
+    startReportTransition(() => {
+      setTab(next);
+      setQuery("");
+    });
   };
   useEffect(() => {
     if ((!showPayrollTab && tab === "payroll") || (!showFx && tab === "fx")) setTab("aging");
@@ -108,13 +124,26 @@ function ReportsPage() {
   const [plView, setPlView] = useListView("reports-pl");
   const ageFitAr = useRef<(() => void) | null>(null);
   const ageFitAp = useRef<(() => void) | null>(null);
+  const ageResetAr = useRef<(() => void) | null>(null);
+  const ageResetAp = useRef<(() => void) | null>(null);
   const tbFit = useRef<(() => void) | null>(null);
+  const tbReset = useRef<(() => void) | null>(null);
   const plFit = useRef<(() => void) | null>(null);
+  const plReset = useRef<(() => void) | null>(null);
+  const [ageSortVal, setAgeSortVal] = useState("due:asc");
+  const [tbSortVal, setTbSortVal] = useState("account:asc");
+  const [plSortVal, setPlSortVal] = useState("account:asc");
   const tb = useMemo(() => trialBalance(data, asOf), [data, asOf]);
-  const pl = useMemo(() => incomeStatement(data, asOf), [data, asOf]);
-  const cashSpendable = useMemo(() => spendableCash(data), [data]);
-  const cashSafekeeping = useMemo(() => safekeepingCash(data), [data]);
-  const cashTotal = useMemo(() => totalCash(data), [data]);
+  const plFrom = useMemo(() => {
+    if (globalPeriod.from && (!asOf || globalPeriod.from <= asOf)) return globalPeriod.from;
+    return fiscalStartOn(data, asOf);
+  }, [globalPeriod.from, asOf, data]);
+  const pl = useMemo(() => incomeStatement(data, asOf, plFrom), [data, asOf, plFrom]);
+  const bs = useMemo(() => balanceSheet(data, asOf), [data, asOf]);
+  const cf = useMemo(() => cashFlowStatement(data, plFrom, asOf), [data, plFrom, asOf]);
+  const cashSpendable = useMemo(() => spendableCash(data, asOf), [data, asOf]);
+  const cashSafekeeping = useMemo(() => safekeepingCash(data, asOf), [data, asOf]);
+  const cashTotal = useMemo(() => totalCash(data, asOf), [data, asOf]);
   const debit = tb.reduce((s, r) => s + r.debit, 0);
   const credit = tb.reduce((s, r) => s + r.credit, 0);
   const ar = useMemo(() => arAging(data, asOf), [data, asOf]);
@@ -158,13 +187,56 @@ function ReportsPage() {
       }),
     [pl.byAccount, q, plType],
   );
-  useReportViewCount("report lines", tab === "aging" ? arVisible.length + apVisible.length : tab === "pl" ? plVisible.length : tbVisible.length);
+  const plFiltered = plType !== "all" || Boolean(q);
+  const plDisplayNet = useMemo(
+    () =>
+      plFiltered
+        ? plVisible.reduce((s, r) => s + (r.account.type === "expense" ? -r.amount : r.amount), 0)
+        : pl.net,
+    [plFiltered, plVisible, pl.net],
+  );
+  const payrollCsvRows = useMemo(() => {
+    if (showPhPayroll) {
+      const p = payrollRemittance(data, asOf);
+      if (!remittanceIsEmpty(p)) {
+        return [
+          { Code: "2211", Account: "SSS Payable", Balance: p.sss / 100 },
+          { Code: "2212", Account: "PhilHealth Payable", Balance: p.philhealth / 100 },
+          { Code: "2213", Account: "Pag-IBIG Payable", Balance: p.pagibig / 100 },
+          { Code: "2214", Account: "Withholding Tax Payable", Balance: p.wht / 100 },
+          { Code: "2210", Account: "Other withholdings", Balance: p.other / 100 },
+          { Code: "5310", Account: "Employer contributions", Balance: p.employer / 100 },
+        ];
+      }
+      const roster = rosterStatutoryEstimate(data);
+      if (roster.rows.length > 0) return rosterStatutoryCsvRows(roster);
+    }
+    return employeeRows(data);
+  }, [showPhPayroll, data, asOf]);
+  useReportViewCount(
+    "report lines",
+    tab === "aging"
+      ? arVisible.length + apVisible.length
+      : tab === "pl"
+        ? plVisible.length
+        : tab === "bs"
+          ? bs.assets.length + bs.liabilities.length + bs.equity.length + 1
+          : tab === "cf"
+            ? cf.operating.length + cf.investing.length + cf.financing.length
+            : tab === "vat"
+              ? 3
+              : tab === "fx"
+                ? settings.fxRates.length
+                : tab === "payroll"
+                  ? payrollCsvRows.length
+                  : tbVisible.length,
+  );
   const packed = packedThrough(data);
 
   return (
     <AppShell
       title="Reports"
-      description="Trial balance, profit and loss, VAT, optional regional payroll / tax stubs, FX, and 30/60/90 aging as of a date."
+      description="Balance sheet, profit and loss, cash flow, trial balance, VAT, optional regional payroll / tax stubs, FX, and 30/60/90 aging as of a date."
       wide
       actions={
         <>
@@ -174,11 +246,17 @@ function ReportsPage() {
                 ? `aging-${asOf}.csv`
                 : tab === "pl"
                   ? `profit-and-loss-${asOf}.csv`
-                  : tab === "vat"
-                    ? `vat-${asOf}.csv`
-                    : tab === "fx"
-                      ? `fx-rates-${asOf}.csv`
-                      : `trial-balance-${asOf}.csv`
+                  : tab === "bs"
+                    ? `balance-sheet-${asOf}.csv`
+                    : tab === "cf"
+                      ? `cash-flow-${asOf}.csv`
+                      : tab === "vat"
+                        ? `vat-${asOf}.csv`
+                        : tab === "payroll"
+                          ? `payroll-${asOf}.csv`
+                          : tab === "fx"
+                            ? `fx-rates-${asOf}.csv`
+                            : `trial-balance-${asOf}.csv`
             }
             rows={
               tab === "aging"
@@ -200,31 +278,44 @@ function ReportsPage() {
                       Type: r.account.type,
                       Amount: (r.account.type === "expense" ? -r.amount : r.amount) / 100,
                     }))
-                  : tab === "vat"
-                    ? vatSummaryRows(data, asOf)
-                    : tab === "fx"
-                      ? settings.fxRates.map((fx) => ({
-                          From: fx.from,
-                          To: fx.to,
-                          Rate: fx.rate,
-                          AsOf: fx.asOf || asOf,
-                        }))
-                      : trialBalanceRows(data, asOf)
+                  : tab === "bs"
+                    ? balanceSheetRows(data, asOf)
+                    : tab === "cf"
+                      ? cashFlowRows(data, plFrom, asOf)
+                      : tab === "vat"
+                        ? mods.genericVat && !showBir
+                          ? genericVatCsvRows(data, asOf)
+                          : vatSummaryRows(data, asOf)
+                        : tab === "payroll"
+                          ? payrollCsvRows
+                          : tab === "fx"
+                            ? settings.fxRates.map((fx) => ({
+                                From: fx.from,
+                                To: fx.to,
+                                Rate: fx.rate,
+                                AsOf: fx.asOf || asOf,
+                              }))
+                            : tbVisible.map((r) => ({
+                                Code: r.account.code,
+                                Account: r.account.name,
+                                Type: r.account.type.slice(0, 1).toUpperCase() + r.account.type.slice(1),
+                                Debit: r.debit / 100,
+                                Credit: r.credit / 100,
+                              }))
             }
             visible={tab === "tb" ? tbVis.on : tab === "pl" ? plVis.on : undefined}
           />
           <Button asChild variant="outline">
             <Link to="/forecast">Daily bank balances</Link>
           </Button>
-          {!(tab === "payroll" && !showPhPayroll) ? (
-            <Button variant="outline" onClick={requestPrint}>
-              <Printer />
-              Print
-            </Button>
-          ) : null}
+          <Button variant="outline" onClick={requestPrint}>
+            <Printer />
+            Print
+          </Button>
         </>
       }
     >
+      <CpaHealthCard data={data} asOf={asOf} className="mb-4" />
       <div className="mb-4 max-w-xs">
         <p className="mb-1 text-xs text-muted-foreground">As of</p>
         <DateInput value={asOf} onChange={setAsOf} />
@@ -239,6 +330,8 @@ function ReportsPage() {
           <TabsTrigger value="aging">Aging</TabsTrigger>
           <TabsTrigger value="tb">Trial balance</TabsTrigger>
           <TabsTrigger value="pl">Profit and loss</TabsTrigger>
+          <TabsTrigger value="bs">Balance sheet</TabsTrigger>
+          <TabsTrigger value="cf">Cash flow</TabsTrigger>
           <TabsTrigger value="vat">VAT</TabsTrigger>
           {showPayrollTab ? <TabsTrigger value="payroll">Payroll</TabsTrigger> : null}
           {showFx ? <TabsTrigger value="fx">FX</TabsTrigger> : null}
@@ -267,9 +360,22 @@ function ReportsPage() {
                   onChange: (v) => setAgeBucket(v as typeof ageBucket),
                 },
               ]}
+              sortValue={ageSortVal}
+              sortOptions={[
+                { value: "due:asc", label: "Due · soonest" },
+                { value: "due:desc", label: "Due · latest" },
+                { value: "party:asc", label: "Party A–Z" },
+                { value: "party:desc", label: "Party Z–A" },
+                { value: "number:asc", label: "No." },
+                { value: "age:desc", label: "Age · oldest" },
+                { value: "amount:desc", label: "Open · high–low" },
+                { value: "amount:asc", label: "Open · low–high" },
+              ]}
+              onSort={setAgeSortVal}
               onClear={() => {
                 setAgeSide("all");
                 setAgeBucket("all");
+                setAgeSortVal("due:asc");
                 setQuery("");
               }}
             />
@@ -279,14 +385,37 @@ function ReportsPage() {
               hiddenCount={ageView === "list" ? ageVis.hiddenCount : undefined}
               extra={ageView === "list" ? viewColumnExtra(AGE_CHIPS, ageVis) : undefined}
               onFitAll={ageView === "list" ? () => { ageFitAr.current?.(); ageFitAp.current?.(); } : undefined}
+              onResetWidths={ageView === "list" ? () => { ageResetAr.current?.(); ageResetAp.current?.(); } : undefined}
             />
           </ListToolbar>
           <div className="reports-aging">
             {ageSide !== "ap" ? (
-              <AgingTable title="Receivables" kind="invoice" rows={arVisible} currency={settings.currency} vis={ageVis} layout={ageView} registerFit={(fn) => { ageFitAr.current = fn; }} />
+              <AgingTable
+                title="Receivables"
+                kind="invoice"
+                rows={arVisible}
+                currency={settings.currency}
+                vis={ageVis}
+                layout={ageView}
+                sortVal={ageSortVal}
+                onSortChange={setAgeSortVal}
+                registerFit={(fn) => { ageFitAr.current = fn; }}
+                registerReset={(fn) => { ageResetAr.current = fn; }}
+              />
             ) : null}
             {ageSide !== "ar" ? (
-              <AgingTable title="Payables" kind="bill" rows={apVisible} currency={settings.currency} vis={ageVis} layout={ageView} registerFit={(fn) => { ageFitAp.current = fn; }} />
+              <AgingTable
+                title="Payables"
+                kind="bill"
+                rows={apVisible}
+                currency={settings.currency}
+                vis={ageVis}
+                layout={ageView}
+                sortVal={ageSortVal}
+                onSortChange={setAgeSortVal}
+                registerFit={(fn) => { ageFitAp.current = fn; }}
+                registerReset={(fn) => { ageResetAp.current = fn; }}
+              />
             ) : null}
           </div>
         </TabsContent>
@@ -308,8 +437,17 @@ function ReportsPage() {
                   onChange: (v) => setTbType(v as typeof tbType),
                 },
               ]}
+              sortValue={tbSortVal}
+              sortOptions={[
+                { value: "account:asc", label: "Account A–Z" },
+                { value: "account:desc", label: "Account Z–A" },
+                { value: "debit:desc", label: "Debit · high–low" },
+                { value: "credit:desc", label: "Credit · high–low" },
+              ]}
+              onSort={setTbSortVal}
               onClear={() => {
                 setTbType("all");
+                setTbSortVal("account:asc");
                 setQuery("");
               }}
             />
@@ -319,6 +457,7 @@ function ReportsPage() {
               hiddenCount={tbView === "list" ? tbVis.hiddenCount : undefined}
               extra={tbView === "list" ? viewColumnExtra(TB_CHIPS, tbVis) : undefined}
               onFitAll={tbView === "list" ? () => { tbFit.current?.(); } : undefined}
+              onResetWidths={tbView === "list" ? () => { tbReset.current?.(); } : undefined}
             />
           </ListToolbar>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted-foreground">
@@ -329,7 +468,7 @@ function ReportsPage() {
             </p>
             {cashSafekeeping !== 0 ? (
               <p className="text-xs">
-                Current Cash Assets: Spendable{" "}
+                Cash Assets ({asOf ? `as of ${formatDate(asOf)}` : "current"}): Spendable{" "}
                 <Money amount={cashSpendable} currency={settings.currency} className="font-medium text-foreground" />
                 {" · "}In Safekeeping (-SK){" "}
                 <Money amount={cashSafekeeping} currency={settings.currency} className="font-medium text-foreground" />
@@ -338,7 +477,16 @@ function ReportsPage() {
               </p>
             ) : null}
           </div>
-          <TrialTable rows={tbVisible} currency={settings.currency} vis={tbVis} layout={tbView} registerFit={(fn) => { tbFit.current = fn; }} />
+          <TrialTable
+            rows={tbVisible}
+            currency={settings.currency}
+            vis={tbVis}
+            layout={tbView}
+            sortVal={tbSortVal}
+            onSortChange={setTbSortVal}
+            registerFit={(fn) => { tbFit.current = fn; }}
+            registerReset={(fn) => { tbReset.current = fn; }}
+          />
         </TabsContent>
         <TabsContent value="pl">
           <ListToolbar query={query} onQuery={setQuery} placeholder="Search account" label="Search profit and loss">
@@ -355,8 +503,17 @@ function ReportsPage() {
                   onChange: (v) => setPlType(v as typeof plType),
                 },
               ]}
+              sortValue={plSortVal}
+              sortOptions={[
+                { value: "account:asc", label: "Account A–Z" },
+                { value: "account:desc", label: "Account Z–A" },
+                { value: "amount:desc", label: "Amount · high–low" },
+                { value: "amount:asc", label: "Amount · low–high" },
+              ]}
+              onSort={setPlSortVal}
               onClear={() => {
                 setPlType("all");
+                setPlSortVal("account:asc");
                 setQuery("");
               }}
             />
@@ -366,9 +523,32 @@ function ReportsPage() {
               hiddenCount={plView === "list" ? plVis.hiddenCount : undefined}
               extra={plView === "list" ? viewColumnExtra(PL_CHIPS, plVis) : undefined}
               onFitAll={plView === "list" ? () => { plFit.current?.(); } : undefined}
+              onResetWidths={plView === "list" ? () => { plReset.current?.(); } : undefined}
             />
           </ListToolbar>
-          <PlTable rows={plVisible} net={pl.net} currency={settings.currency} vis={plVis} layout={plView} registerFit={(fn) => { plFit.current = fn; }} />
+          <p className="mb-3 text-xs text-muted-foreground">
+            {plFrom
+              ? `Profit & loss window: ${formatDate(plFrom)} – ${formatDate(asOf)} (from Global Period)`
+              : `Profit & loss window: all dates through ${formatDate(asOf)}`}
+          </p>
+          <PlTable
+            rows={plVisible}
+            net={plDisplayNet}
+            netLabel={plFiltered ? "Filtered net" : "Net income"}
+            currency={settings.currency}
+            vis={plVis}
+            layout={plView}
+            sortVal={plSortVal}
+            onSortChange={setPlSortVal}
+            registerFit={(fn) => { plFit.current = fn; }}
+            registerReset={(fn) => { plReset.current = fn; }}
+          />
+        </TabsContent>
+        <TabsContent value="bs">
+          <BalanceSheetView bs={bs} currency={settings.currency} query={q} onQuery={setQuery} asOf={asOf} />
+        </TabsContent>
+        <TabsContent value="cf">
+          <CashFlowView cf={cf} currency={settings.currency} query={q} onQuery={setQuery} from={plFrom} to={asOf} />
         </TabsContent>
         <TabsContent value="vat">
           <VatPanel asOf={asOf} currency={settings.currency} birExports={showBir} genericVat={mods.genericVat} />
@@ -393,8 +573,9 @@ function ReportsPage() {
       </Tabs>
       <ReportsPrint
         asOf={asOf}
+        from={plFrom}
         tab={
-          tab === "tb" || tab === "pl" || tab === "vat" || (tab === "payroll" && showPayrollTab) || (tab === "fx" && showFx)
+          tab === "tb" || tab === "pl" || tab === "bs" || tab === "cf" || tab === "vat" || (tab === "payroll" && showPayrollTab) || (tab === "fx" && showFx)
             ? tab
             : "aging"
         }
@@ -419,6 +600,24 @@ const AGE_FIT_LABELS: Record<keyof typeof AGE_COLS, string> = {
   amount: "Open",
 };
 
+function parseSortVal<K extends string>(
+  val: string | undefined,
+  fallbackKey: K,
+  fallbackDir: SortDir,
+): { key: K; dir: SortDir } {
+  const [rawKey, rawDir] = (val ?? "").split(":");
+  return {
+    key: (rawKey || fallbackKey) as K,
+    dir: rawDir === "desc" || rawDir === "asc" ? rawDir : fallbackDir,
+  };
+}
+
+function toggleSortVal<K extends string>(currentVal: string, col: K, ascFirst: readonly K[]): string {
+  const { key, dir } = parseSortVal(currentVal, col, "asc");
+  if (key === col) return `${String(col)}:${dir === "asc" ? "desc" : "asc"}`;
+  return `${String(col)}:${ascFirst.includes(col) ? "asc" : "desc"}`;
+}
+
 function AgingTable({
   title,
   kind,
@@ -426,7 +625,10 @@ function AgingTable({
   currency,
   vis,
   layout,
+  sortVal,
+  onSortChange,
   registerFit,
+  registerReset,
 }: {
   title: string;
   kind: "invoice" | "bill";
@@ -434,30 +636,44 @@ function AgingTable({
   currency: string;
   vis: ReturnType<typeof useColVisible>;
   layout: "list" | "grid";
+  sortVal?: string;
+  onSortChange?: (next: string) => void;
   registerFit?: (fitAll: () => void) => void;
+  registerReset?: (reset: () => void) => void;
 }) {
   const { openMenu } = useContextMenu();
   const totals = agingTotals(rows);
   const grand = rows.reduce((s, r) => s + r.amount, 0);
+  const [localSort, setLocalSort] = useState("due:asc");
+  const activeSortVal = sortVal ?? localSort;
+  const parsedSort = parseSortVal(activeSortVal, "due", "asc");
+  const toggleSort = (col: string) => {
+    const next = toggleSortVal(activeSortVal, col, ["party", "number", "due"]);
+    setLocalSort(next);
+    onSortChange?.(next);
+  };
   const getters = useMemo(
     () => ({
       party: (r: AgingRow) => r.party,
       number: (r: AgingRow) => r.number,
       due: (r: AgingRow) => r.dueDate,
-      age: (r: AgingRow) => r.bucket,
+      age: (r: AgingRow) => AGE_ORDER.indexOf(r.bucket),
       amount: (r: AgingRow) => r.amount,
     }),
     [],
   );
-  const sort = useEntrySort(rows, "due", getters, "asc");
+  const sortedRows = useMemo(
+    () => sortEntries(rows, parsedSort.key, parsedSort.dir, getters),
+    [rows, parsedSort.key, parsedSort.dir, getters],
+  );
   const cols = useColWidths(`prowtege-aging-${kind}-cols`, AGE_COLS);
   const colAligns = useColAligns(`prowtege-aging-${kind}-col-aligns`, Object.keys(AGE_COLS) as Array<keyof typeof AGE_COLS>);
   const gridRef = useRef<HTMLDivElement>(null);
   const pointer = useTableKeyboardFocus({
-    ids: sort.sorted.map((r) => r.id),
+    ids: sortedRows.map((r) => r.id),
     onOpen: (id) => openTxn(kind, id),
   });
-  const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.id ?? index, 48, layout === "list");
+  const listVirt = useListVirtualizer(sortedRows.length, gridRef, (index) => sortedRows[index]?.id ?? index, 48, layout === "list");
   function fit(id: keyof typeof AGE_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
     if (!table) return;
@@ -470,9 +686,14 @@ function AgingTable({
       fit(id, AGE_FIT_LABELS[id]);
     });
   };
+  const resetRef = useRef<() => void>(() => {});
+  resetRef.current = () => cols.resetWidths();
   useEffect(() => {
     registerFit?.(() => fitAllRef.current());
-  }, [registerFit]);
+    registerReset?.(() => resetRef.current());
+  }, [registerFit, registerReset]);
+  const visibleKeys = (Object.keys(AGE_COLS) as Array<keyof typeof AGE_COLS>).filter((id) => vis.on[id] !== false);
+  const colSpan = Math.max(1, visibleKeys.length);
   const heading = (
     <>
       <h2 className="font-display mb-2 text-lg font-medium">{title}</h2>
@@ -487,7 +708,7 @@ function AgingTable({
   );
   const ageGridRows = useMemo(
     () =>
-      sort.sorted.map((row) => ({
+      sortedRows.map((row) => ({
         id: row.id,
         title: row.party,
         meta: [row.number, formatDate(row.dueDate), AGE_LABEL[row.bucket]].filter(Boolean).join(" · "),
@@ -495,7 +716,7 @@ function AgingTable({
         currency,
         onOpen: () => openTxn(kind, row.id),
       })),
-    [sort.sorted, currency, kind],
+    [sortedRows, currency, kind],
   );
   if (layout === "grid") {
     return (
@@ -525,35 +746,44 @@ function AgingTable({
           if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
           (e.currentTarget as HTMLElement).focus({ preventScroll: true });
         }}
-        {...vis.hideAttrs}
       >
         <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
           <colgroup>
-            {(Object.keys(AGE_COLS) as Array<keyof typeof AGE_COLS>).map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], vis.on[id] !== false)} data-col={id} />
+            {visibleKeys.map((id) => (
+              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
             ))}
           </colgroup>
           <thead>
             <tr className="border-b border-border text-muted-foreground">
-              <SortHeader label="Party" column="party" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.party} onWidth={(n) => cols.setWidth("party", n)} onFit={() => fit("party", "Party")} align={colAligns.aligns.party ?? "center"} onAlign={(a) => colAligns.setAlign("party", a)} fill />
-              <SortHeader label="No." column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "No.")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} />
-              <SortHeader label="Due" column="due" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.due} onWidth={(n) => cols.setWidth("due", n)} onFit={() => fit("due", "Due")} align={colAligns.aligns.due ?? "center"} onAlign={(a) => colAligns.setAlign("due", a)} />
-              <SortHeader label="Age" column="age" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.age} onWidth={(n) => cols.setWidth("age", n)} onFit={() => fit("age", "Age")} align={colAligns.aligns.age ?? "center"} onAlign={(a) => colAligns.setAlign("age", a)} />
-              <SortHeader label="Open" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Open")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
+              {vis.on.party !== false ? (
+                <SortHeader label="Party" column="party" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.party} onWidth={(n) => cols.setWidth("party", n)} onFit={() => fit("party", "Party")} align={colAligns.aligns.party ?? "center"} onAlign={(a) => colAligns.setAlign("party", a)} fill />
+              ) : null}
+              {vis.on.number !== false ? (
+                <SortHeader label="No." column="number" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "No.")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} fill={vis.on.party === false} />
+              ) : null}
+              {vis.on.due !== false ? (
+                <SortHeader label="Due" column="due" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.due} onWidth={(n) => cols.setWidth("due", n)} onFit={() => fit("due", "Due")} align={colAligns.aligns.due ?? "center"} onAlign={(a) => colAligns.setAlign("due", a)} />
+              ) : null}
+              {vis.on.age !== false ? (
+                <SortHeader label="Age" column="age" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.age} onWidth={(n) => cols.setWidth("age", n)} onFit={() => fit("age", "Age")} align={colAligns.aligns.age ?? "center"} onAlign={(a) => colAligns.setAlign("age", a)} />
+              ) : null}
+              {vis.on.amount !== false ? (
+                <SortHeader label="Open" column="amount" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Open")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
+              ) : null}
             </tr>
           </thead>
           <tbody>
-            {rows.length === 0 ? (
+            {sortedRows.length === 0 ? (
               <tr>
-                <td colSpan={5} className="px-3 py-6 text-center text-muted-foreground">
+                <td colSpan={colSpan} className="px-3 py-6 text-center text-muted-foreground">
                   Nothing open.
                 </td>
               </tr>
             ) : (
               <>
-                <VirtPad height={listVirt.padTop} colSpan={5} />
+                <VirtPad height={listVirt.padTop} colSpan={colSpan} />
                 {listVirt.items.map((v) => {
-                  const row = sort.sorted[v.index];
+                  const row = sortedRows[v.index];
                   if (!row) return null;
                   return (
                     <tr
@@ -575,26 +805,50 @@ function AgingTable({
                         ]);
                       }}
                     >
-                      <td className={cn("px-3 py-2", alignClass(colAligns.aligns.party ?? "center"))} data-col="party" data-align={colAligns.aligns.party ?? "center"}>{row.party}</td>
-                      <td className={cn("px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{row.number}</td>
-                      <td className={cn("px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.due ?? "center"))} data-col="due" data-align={colAligns.aligns.due ?? "center"}>{formatDate(row.dueDate)}</td>
-                      <td className={cn("px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.age ?? "center"))} data-col="age" data-align={colAligns.aligns.age ?? "center"}>{AGE_LABEL[row.bucket]}</td>
-                      <td className={cn("px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                        <Money amount={row.amount} currency={currency} />
-                      </td>
+                      {vis.on.party !== false ? (
+                        <td className={cn("px-3 py-2", alignClass(colAligns.aligns.party ?? "center"))} data-col="party" data-align={colAligns.aligns.party ?? "center"}>{row.party}</td>
+                      ) : null}
+                      {vis.on.number !== false ? (
+                        <td className={cn("px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{row.number}</td>
+                      ) : null}
+                      {vis.on.due !== false ? (
+                        <td className={cn("px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.due ?? "center"))} data-col="due" data-align={colAligns.aligns.due ?? "center"}>{formatDate(row.dueDate)}</td>
+                      ) : null}
+                      {vis.on.age !== false ? (
+                        <td className={cn("px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.age ?? "center"))} data-col="age" data-align={colAligns.aligns.age ?? "center"}>{AGE_LABEL[row.bucket]}</td>
+                      ) : null}
+                      {vis.on.amount !== false ? (
+                        <td className={cn("px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                          <Money amount={row.amount} currency={currency} />
+                        </td>
+                      ) : null}
                     </tr>
                   );
                 })}
-                <VirtPad height={listVirt.padBottom} colSpan={5} />
+                <VirtPad height={listVirt.padBottom} colSpan={colSpan} />
               </>
             )}
             <tr>
-              <td className="px-3 py-2 font-medium" colSpan={4}>
-                Total
-              </td>
-              <td className={cn("px-3 py-2 font-medium whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                <Money amount={grand} currency={currency} />
-              </td>
+              {vis.on.amount !== false ? (
+                visibleKeys.length > 1 ? (
+                  <>
+                    <td className="px-3 py-2 font-medium" colSpan={visibleKeys.length - 1}>
+                      Total
+                    </td>
+                    <td className={cn("px-3 py-2 font-medium whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                      <Money amount={grand} currency={currency} />
+                    </td>
+                  </>
+                ) : (
+                  <td className={cn("px-3 py-2 font-medium whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                    Total <Money amount={grand} currency={currency} />
+                  </td>
+                )
+              ) : (
+                <td className="px-3 py-2 font-medium" colSpan={colSpan}>
+                  Total <Money amount={grand} currency={currency} />
+                </td>
+              )}
             </tr>
           </tbody>
         </table>
@@ -617,18 +871,32 @@ function TrialTable({
   currency,
   vis,
   layout,
+  sortVal,
+  onSortChange,
   registerFit,
+  registerReset,
 }: {
   rows: TbRow[];
   currency: string;
   vis: ReturnType<typeof useColVisible>;
   layout: "list" | "grid";
+  sortVal?: string;
+  onSortChange?: (next: string) => void;
   registerFit?: (fitAll: () => void) => void;
+  registerReset?: (reset: () => void) => void;
 }) {
   const { openMenu } = useContextMenu();
   const cols = useColWidths("prowtege-tb-cols", TB_COLS);
   const colAligns = useColAligns("prowtege-tb-col-aligns", Object.keys(TB_COLS) as Array<keyof typeof TB_COLS>);
   const gridRef = useRef<HTMLDivElement>(null);
+  const [localSort, setLocalSort] = useState("account:asc");
+  const activeSortVal = sortVal ?? localSort;
+  const parsedSort = parseSortVal(activeSortVal, "account", "asc");
+  const toggleSort = (col: string) => {
+    const next = toggleSortVal(activeSortVal, col, ["account"]);
+    setLocalSort(next);
+    onSortChange?.(next);
+  };
   const getters = useMemo(
     () => ({
       account: (r: TbRow) => `${r.account.code} ${r.account.name}`,
@@ -637,11 +905,14 @@ function TrialTable({
     }),
     [],
   );
-  const sort = useEntrySort(rows, "account", getters, "asc");
+  const sortedRows = useMemo(
+    () => sortEntries(rows, parsedSort.key, parsedSort.dir, getters),
+    [rows, parsedSort.key, parsedSort.dir, getters],
+  );
   const pointer = useTableKeyboardFocus({
-    ids: sort.sorted.map((r) => r.account.id),
+    ids: sortedRows.map((r) => r.account.id),
   });
-  const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.account.id ?? index, 48, layout === "list");
+  const listVirt = useListVirtualizer(sortedRows.length, gridRef, (index) => sortedRows[index]?.account.id ?? index, 48, layout === "list");
   function fit(id: keyof typeof TB_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
     if (!table) return;
@@ -654,12 +925,17 @@ function TrialTable({
       fit(id, id === "account" ? "Account" : id === "debit" ? "Debit" : "Credit");
     });
   };
+  const resetRef = useRef<() => void>(() => {});
+  resetRef.current = () => cols.resetWidths();
   useEffect(() => {
     registerFit?.(() => fitAllRef.current());
-  }, [registerFit]);
+    registerReset?.(() => resetRef.current());
+  }, [registerFit, registerReset]);
+  const visibleKeys = (Object.keys(TB_COLS) as Array<keyof typeof TB_COLS>).filter((id) => vis.on[id] !== false);
+  const colSpan = Math.max(1, visibleKeys.length);
   if (layout === "grid") {
     return (
-      <CardGrid items={sort.sorted} empty="No accounts on the trial balance." getId={(r) => r.account.id}>
+      <CardGrid items={sortedRows} empty="No accounts on the trial balance." getId={(r) => r.account.id}>
         {(row) => (
           <div className="item-card">
             <span className="item-card-title block min-w-0 break-words font-medium">
@@ -698,55 +974,76 @@ function TrialTable({
         if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
         (e.currentTarget as HTMLElement).focus({ preventScroll: true });
       }}
-      {...vis.hideAttrs}
     >
       <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
         <colgroup>
-          {(Object.keys(TB_COLS) as Array<keyof typeof TB_COLS>).map((id) => (
-            <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], vis.on[id] !== false)} data-col={id} />
+          {visibleKeys.map((id) => (
+            <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
           ))}
         </colgroup>
         <thead>
           <tr className="border-b border-border text-muted-foreground">
-            <SortHeader label="Account" column="account" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.account} onWidth={(n) => cols.setWidth("account", n)} onFit={() => fit("account", "Account")} align={colAligns.aligns.account ?? "center"} onAlign={(a) => colAligns.setAlign("account", a)} fill />
-            <SortHeader label="Debit" column="debit" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.debit} onWidth={(n) => cols.setWidth("debit", n)} onFit={() => fit("debit", "Debit")} align={colAligns.aligns.debit ?? "center"} onAlign={(a) => colAligns.setAlign("debit", a)} />
-            <SortHeader label="Credit" column="credit" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.credit} onWidth={(n) => cols.setWidth("credit", n)} onFit={() => fit("credit", "Credit")} align={colAligns.aligns.credit ?? "center"} onAlign={(a) => colAligns.setAlign("credit", a)} />
+            {vis.on.account !== false ? (
+              <SortHeader label="Account" column="account" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.account} onWidth={(n) => cols.setWidth("account", n)} onFit={() => fit("account", "Account")} align={colAligns.aligns.account ?? "center"} onAlign={(a) => colAligns.setAlign("account", a)} fill />
+            ) : null}
+            {vis.on.debit !== false ? (
+              <SortHeader label="Debit" column="debit" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.debit} onWidth={(n) => cols.setWidth("debit", n)} onFit={() => fit("debit", "Debit")} align={colAligns.aligns.debit ?? "center"} onAlign={(a) => colAligns.setAlign("debit", a)} fill={vis.on.account === false} />
+            ) : null}
+            {vis.on.credit !== false ? (
+              <SortHeader label="Credit" column="credit" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.credit} onWidth={(n) => cols.setWidth("credit", n)} onFit={() => fit("credit", "Credit")} align={colAligns.aligns.credit ?? "center"} onAlign={(a) => colAligns.setAlign("credit", a)} fill={vis.on.account === false && vis.on.debit === false} />
+            ) : null}
           </tr>
         </thead>
         <tbody>
-          <VirtPad height={listVirt.padTop} colSpan={3} />
-          {listVirt.items.map((v) => {
-            const row = sort.sorted[v.index];
-            if (!row) return null;
-            return (
-              <tr
-                key={row.account.id}
-                className="border-b border-border/70 last:border-0"
-                data-focused={pointer.activeId === row.account.id ? "true" : undefined}
-                data-row-id={row.account.id}
-                aria-current={pointer.activeId === row.account.id ? "true" : undefined}
-                onClick={() => pointer.setActiveId(row.account.id)}
-                onContextMenu={(e) => {
-                  pointer.setActiveId(row.account.id);
-                  openMenu(e, [
-                    { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${row.account.code} ${row.account.name}`, "account") },
-                    ...copyMoneyEntries(row.debit || row.credit, currency, row.debit ? "debit" : "credit"),
-                  ]);
-                }}
-              >
-                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.account ?? "center"))} data-col="account" data-align={colAligns.aligns.account ?? "center"}>
-                  <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
-                </td>
-                <td className={cn("px-4 py-2 whitespace-nowrap", alignClass(colAligns.aligns.debit ?? "center"))} data-col="debit" data-align={colAligns.aligns.debit ?? "center"}>
-                  {row.debit ? <Money amount={row.debit} currency={currency} /> : ""}
-                </td>
-                <td className={cn("px-4 py-2 whitespace-nowrap", alignClass(colAligns.aligns.credit ?? "center"))} data-col="credit" data-align={colAligns.aligns.credit ?? "center"}>
-                  {row.credit ? <Money amount={row.credit} currency={currency} /> : ""}
-                </td>
-              </tr>
-            );
-          })}
-          <VirtPad height={listVirt.padBottom} colSpan={3} />
+          {sortedRows.length === 0 ? (
+            <tr>
+              <td colSpan={colSpan} className="px-4 py-6 text-center text-muted-foreground">
+                No accounts on the trial balance.
+              </td>
+            </tr>
+          ) : (
+            <>
+              <VirtPad height={listVirt.padTop} colSpan={colSpan} />
+              {listVirt.items.map((v) => {
+                const row = sortedRows[v.index];
+                if (!row) return null;
+                return (
+                  <tr
+                    key={row.account.id}
+                    className="border-b border-border/70 last:border-0"
+                    data-focused={pointer.activeId === row.account.id ? "true" : undefined}
+                    data-row-id={row.account.id}
+                    aria-current={pointer.activeId === row.account.id ? "true" : undefined}
+                    onClick={() => pointer.setActiveId(row.account.id)}
+                    onContextMenu={(e) => {
+                      pointer.setActiveId(row.account.id);
+                      openMenu(e, [
+                        { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${row.account.code} ${row.account.name}`, "account") },
+                        ...copyMoneyEntries(row.debit || row.credit, currency, row.debit ? "debit" : "credit"),
+                      ]);
+                    }}
+                  >
+                    {vis.on.account !== false ? (
+                      <td className={cn("px-4 py-2", alignClass(colAligns.aligns.account ?? "center"))} data-col="account" data-align={colAligns.aligns.account ?? "center"}>
+                        <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
+                      </td>
+                    ) : null}
+                    {vis.on.debit !== false ? (
+                      <td className={cn("px-4 py-2 whitespace-nowrap", alignClass(colAligns.aligns.debit ?? "center"))} data-col="debit" data-align={colAligns.aligns.debit ?? "center"}>
+                        {row.debit ? <Money amount={row.debit} currency={currency} /> : ""}
+                      </td>
+                    ) : null}
+                    {vis.on.credit !== false ? (
+                      <td className={cn("px-4 py-2 whitespace-nowrap", alignClass(colAligns.aligns.credit ?? "center"))} data-col="credit" data-align={colAligns.aligns.credit ?? "center"}>
+                        {row.credit ? <Money amount={row.credit} currency={currency} /> : ""}
+                      </td>
+                    ) : null}
+                  </tr>
+                );
+              })}
+              <VirtPad height={listVirt.padBottom} colSpan={colSpan} />
+            </>
+          )}
         </tbody>
       </table>
     </div>
@@ -761,22 +1058,38 @@ const PL_COLS = {
 function PlTable({
   rows,
   net,
+  netLabel = "Net income",
   currency,
   vis,
   layout,
+  sortVal,
+  onSortChange,
   registerFit,
+  registerReset,
 }: {
   rows: PlRow[];
   net: number;
+  netLabel?: string;
   currency: string;
   vis: ReturnType<typeof useColVisible>;
   layout: "list" | "grid";
+  sortVal?: string;
+  onSortChange?: (next: string) => void;
   registerFit?: (fitAll: () => void) => void;
+  registerReset?: (reset: () => void) => void;
 }) {
   const { openMenu } = useContextMenu();
   const cols = useColWidths("prowtege-pl-cols", PL_COLS);
   const colAligns = useColAligns("prowtege-pl-col-aligns", Object.keys(PL_COLS) as Array<keyof typeof PL_COLS>);
   const gridRef = useRef<HTMLDivElement>(null);
+  const [localSort, setLocalSort] = useState("account:asc");
+  const activeSortVal = sortVal ?? localSort;
+  const parsedSort = parseSortVal(activeSortVal, "account", "asc");
+  const toggleSort = (col: string) => {
+    const next = toggleSortVal(activeSortVal, col, ["account"]);
+    setLocalSort(next);
+    onSortChange?.(next);
+  };
   const getters = useMemo(
     () => ({
       account: (r: PlRow) => `${r.account.code} ${r.account.name}`,
@@ -784,11 +1097,14 @@ function PlTable({
     }),
     [],
   );
-  const sort = useEntrySort(rows, "account", getters, "asc");
+  const sortedRows = useMemo(
+    () => sortEntries(rows, parsedSort.key, parsedSort.dir, getters),
+    [rows, parsedSort.key, parsedSort.dir, getters],
+  );
   const pointer = useTableKeyboardFocus({
-    ids: sort.sorted.map((r) => r.account.id),
+    ids: sortedRows.map((r) => r.account.id),
   });
-  const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.account.id ?? index, 48, layout === "list");
+  const listVirt = useListVirtualizer(sortedRows.length, gridRef, (index) => sortedRows[index]?.account.id ?? index, 48, layout === "list");
   function fit(id: keyof typeof PL_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
     if (!table) return;
@@ -801,13 +1117,18 @@ function PlTable({
       fit(id, id === "account" ? "Account" : "Amount");
     });
   };
+  const resetRef = useRef<() => void>(() => {});
+  resetRef.current = () => cols.resetWidths();
   useEffect(() => {
     registerFit?.(() => fitAllRef.current());
-  }, [registerFit]);
+    registerReset?.(() => resetRef.current());
+  }, [registerFit, registerReset]);
+  const visibleKeys = (Object.keys(PL_COLS) as Array<keyof typeof PL_COLS>).filter((id) => vis.on[id] !== false);
+  const colSpan = Math.max(1, visibleKeys.length);
   if (layout === "grid") {
     return (
       <div className="space-y-3">
-        <CardGrid items={sort.sorted} empty="No income or expense accounts in range." getId={(r) => r.account.id}>
+        <CardGrid items={sortedRows} empty="No income or expense accounts in range." getId={(r) => r.account.id}>
           {(row) => (
             <div className="item-card">
               <span className="item-card-title block min-w-0 break-words font-medium">
@@ -823,7 +1144,7 @@ function PlTable({
           )}
         </CardGrid>
         <div className="item-card flex items-center justify-between gap-3">
-          <span className="item-card-title font-medium">Net income</span>
+          <span className="item-card-title font-medium">{netLabel}</span>
           <Money amount={net} currency={currency} signed className="item-card-amount font-medium tabular-nums" />
         </div>
       </div>
@@ -839,64 +1160,294 @@ function PlTable({
         if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
         (e.currentTarget as HTMLElement).focus({ preventScroll: true });
       }}
-      {...vis.hideAttrs}
     >
       <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
         <colgroup>
-          {(Object.keys(PL_COLS) as Array<keyof typeof PL_COLS>).map((id) => (
-            <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], vis.on[id] !== false)} data-col={id} />
+          {visibleKeys.map((id) => (
+            <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
           ))}
         </colgroup>
         <thead>
           <tr className="border-b border-border text-muted-foreground">
-            <SortHeader label="Account" column="account" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.account} onWidth={(n) => cols.setWidth("account", n)} onFit={() => fit("account", "Account")} align={colAligns.aligns.account ?? "center"} onAlign={(a) => colAligns.setAlign("account", a)} fill />
-            <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
+            {vis.on.account !== false ? (
+              <SortHeader label="Account" column="account" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.account} onWidth={(n) => cols.setWidth("account", n)} onFit={() => fit("account", "Account")} align={colAligns.aligns.account ?? "center"} onAlign={(a) => colAligns.setAlign("account", a)} fill />
+            ) : null}
+            {vis.on.amount !== false ? (
+              <SortHeader label="Amount" column="amount" sortKey={parsedSort.key} dir={parsedSort.dir} onToggle={toggleSort} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} fill={vis.on.account === false} />
+            ) : null}
           </tr>
         </thead>
         <tbody>
-          <VirtPad height={listVirt.padTop} colSpan={2} />
-          {listVirt.items.map((v) => {
-            const row = sort.sorted[v.index];
-            if (!row) return null;
-            return (
-              <tr
-                key={row.account.id}
-                className="border-b border-border/70 last:border-0"
-                data-focused={pointer.activeId === row.account.id ? "true" : undefined}
-                data-row-id={row.account.id}
-                aria-current={pointer.activeId === row.account.id ? "true" : undefined}
-                onClick={() => pointer.setActiveId(row.account.id)}
-                onContextMenu={(e) => {
-                  pointer.setActiveId(row.account.id);
-                  const signed = row.account.type === "expense" ? -row.amount : row.amount;
-                  openMenu(e, [
-                    { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${row.account.code} ${row.account.name}`, "account") },
-                    ...copyMoneyEntries(signed, currency, "amount"),
-                  ]);
-                }}
-              >
-                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.account ?? "center"))} data-col="account" data-align={colAligns.aligns.account ?? "center"}>
-                  <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
-                </td>
-                <td className={cn("px-4 py-2 whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                  <Money
-                    amount={row.account.type === "expense" ? -row.amount : row.amount}
-                    currency={currency}
-                    signed
-                  />
-                </td>
-              </tr>
-            );
-          })}
-          <VirtPad height={listVirt.padBottom} colSpan={2} />
+          {sortedRows.length === 0 ? (
+            <tr>
+              <td colSpan={colSpan} className="px-4 py-6 text-center text-muted-foreground">
+                No income or expense accounts in range.
+              </td>
+            </tr>
+          ) : (
+            <>
+              <VirtPad height={listVirt.padTop} colSpan={colSpan} />
+              {listVirt.items.map((v) => {
+                const row = sortedRows[v.index];
+                if (!row) return null;
+                return (
+                  <tr
+                    key={row.account.id}
+                    className="border-b border-border/70 last:border-0"
+                    data-focused={pointer.activeId === row.account.id ? "true" : undefined}
+                    data-row-id={row.account.id}
+                    aria-current={pointer.activeId === row.account.id ? "true" : undefined}
+                    onClick={() => pointer.setActiveId(row.account.id)}
+                    onContextMenu={(e) => {
+                      pointer.setActiveId(row.account.id);
+                      const signed = row.account.type === "expense" ? -row.amount : row.amount;
+                      openMenu(e, [
+                        { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${row.account.code} ${row.account.name}`, "account") },
+                        ...copyMoneyEntries(signed, currency, "amount"),
+                      ]);
+                    }}
+                  >
+                    {vis.on.account !== false ? (
+                      <td className={cn("px-4 py-2", alignClass(colAligns.aligns.account ?? "center"))} data-col="account" data-align={colAligns.aligns.account ?? "center"}>
+                        <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
+                      </td>
+                    ) : null}
+                    {vis.on.amount !== false ? (
+                      <td className={cn("px-4 py-2 whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                        <Money
+                          amount={row.account.type === "expense" ? -row.amount : row.amount}
+                          currency={currency}
+                          signed
+                        />
+                      </td>
+                    ) : null}
+                  </tr>
+                );
+              })}
+              <VirtPad height={listVirt.padBottom} colSpan={colSpan} />
+            </>
+          )}
           <tr>
-            <td className="px-4 py-3 font-medium">Net income</td>
-            <td className={cn("px-4 py-3 font-medium whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-              <Money amount={net} currency={currency} signed />
-            </td>
+            {vis.on.account !== false && vis.on.amount !== false ? (
+              <>
+                <td className="px-4 py-3 font-medium">{netLabel}</td>
+                <td className={cn("px-4 py-3 font-medium whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                  <Money amount={net} currency={currency} signed />
+                </td>
+              </>
+            ) : vis.on.account !== false ? (
+              <td className="px-4 py-3 font-medium">
+                {netLabel}: <Money amount={net} currency={currency} signed />
+              </td>
+            ) : (
+              <td className={cn("px-4 py-3 font-medium whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                {netLabel} <Money amount={net} currency={currency} signed />
+              </td>
+            )}
           </tr>
         </tbody>
       </table>
+    </div>
+  );
+}
+
+function BalanceSheetView({
+  bs,
+  currency,
+  query,
+  onQuery,
+  asOf,
+}: {
+  bs: BalanceSheetReport;
+  currency: string;
+  query: string;
+  onQuery: (v: string) => void;
+  asOf: string;
+}) {
+  const match = (code: string, name: string) =>
+    !query || `${code} ${name}`.toLowerCase().includes(query);
+  const assets = bs.assets.filter((r) => match(r.account.code, r.account.name));
+  const liabilities = bs.liabilities.filter((r) => match(r.account.code, r.account.name));
+  const equity = bs.equity.filter((r) => match(r.account.code, r.account.name));
+  return (
+    <div className="space-y-4">
+      <div className="stat-grid stat-grid-4">
+        <div className="stat-card">
+          <p className="eyebrow">Total assets</p>
+          <p className="stat-value"><Money amount={bs.totalAssets} currency={currency} /></p>
+        </div>
+        <div className="stat-card">
+          <p className="eyebrow">Total liabilities</p>
+          <p className="stat-value"><Money amount={bs.totalLiabilities} currency={currency} /></p>
+        </div>
+        <div className="stat-card">
+          <p className="eyebrow">Total equity</p>
+          <p className="stat-value"><Money amount={bs.totalEquity} currency={currency} signed /></p>
+        </div>
+        <div className="stat-card">
+          <p className="eyebrow">Accounting equation</p>
+          <p className={cn("stat-value", bs.balanced ? "text-credit" : "text-destructive")}>
+            {bs.balanced ? "Balanced" : "Out of balance"}
+          </p>
+        </div>
+      </div>
+      <ListToolbar query={query} onQuery={onQuery} placeholder="Search balance sheet account" label="Search balance sheet" />
+      <div className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-border text-muted-foreground">
+              <th className="px-4 py-2.5 text-left font-medium">Account ({formatDate(asOf)})</th>
+              <th className="px-4 py-2.5 text-right font-medium">Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr className="bg-muted/35">
+              <td colSpan={2} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Assets</td>
+            </tr>
+            {assets.map((r) => (
+              <tr key={r.account.id} className="border-b border-border/60">
+                <td className="px-4 py-2"><span className="text-muted-foreground">{r.account.code}</span> {r.account.name}</td>
+                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={r.balance} currency={currency} /></td>
+              </tr>
+            ))}
+            <tr className="border-b border-border bg-muted/20 font-medium">
+              <td className="px-4 py-2">Total Assets</td>
+              <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={bs.totalAssets} currency={currency} /></td>
+            </tr>
+            <tr className="bg-muted/35">
+              <td colSpan={2} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Liabilities</td>
+            </tr>
+            {liabilities.map((r) => (
+              <tr key={r.account.id} className="border-b border-border/60">
+                <td className="px-4 py-2"><span className="text-muted-foreground">{r.account.code}</span> {r.account.name}</td>
+                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={r.balance} currency={currency} /></td>
+              </tr>
+            ))}
+            <tr className="border-b border-border bg-muted/20 font-medium">
+              <td className="px-4 py-2">Total Liabilities</td>
+              <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={bs.totalLiabilities} currency={currency} /></td>
+            </tr>
+            <tr className="bg-muted/35">
+              <td colSpan={2} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Equity</td>
+            </tr>
+            {equity.map((r) => (
+              <tr key={r.account.id} className="border-b border-border/60">
+                <td className="px-4 py-2"><span className="text-muted-foreground">{r.account.code}</span> {r.account.name}</td>
+                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={r.balance} currency={currency} signed /></td>
+              </tr>
+            ))}
+            {match("", "Current-period net income") ? (
+              <tr className="border-b border-border/60">
+                <td className="px-4 py-2">Current-period net income</td>
+                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={bs.currentEarnings} currency={currency} signed /></td>
+              </tr>
+            ) : null}
+            <tr className="border-b border-border bg-muted/20 font-medium">
+              <td className="px-4 py-2">Total Equity</td>
+              <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={bs.totalEquity} currency={currency} signed /></td>
+            </tr>
+            <tr className="font-semibold">
+              <td className="px-4 py-2.5">Total Liabilities &amp; Equity</td>
+              <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap"><Money amount={bs.totalLiabilitiesAndEquity} currency={currency} /></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
+function CashFlowView({
+  cf,
+  currency,
+  query,
+  onQuery,
+  from,
+  to,
+}: {
+  cf: CashFlowReport;
+  currency: string;
+  query: string;
+  onQuery: (v: string) => void;
+  from: string;
+  to: string;
+}) {
+  const filterRows = (rows: CashFlowReport["operating"]) =>
+    !query ? rows : rows.filter((r) => `${r.description} ${r.sourceType} ${r.date}`.toLowerCase().includes(query));
+  const sections = [
+    { title: "Operating activities", rows: filterRows(cf.operating), net: cf.netOperating },
+    { title: "Investing activities", rows: filterRows(cf.investing), net: cf.netInvesting },
+    { title: "Financing activities", rows: filterRows(cf.financing), net: cf.netFinancing },
+  ];
+  return (
+    <div className="space-y-4">
+      <div className="stat-grid stat-grid-4">
+        <div className="stat-card">
+          <p className="eyebrow">Beginning cash</p>
+          <p className="stat-value"><Money amount={cf.beginningCash} currency={currency} /></p>
+        </div>
+        <div className="stat-card">
+          <p className="eyebrow">Operating</p>
+          <p className="stat-value"><Money amount={cf.netOperating} currency={currency} signed /></p>
+        </div>
+        <div className="stat-card">
+          <p className="eyebrow">Net change</p>
+          <p className="stat-value"><Money amount={cf.netChange} currency={currency} signed /></p>
+        </div>
+        <div className="stat-card">
+          <p className="eyebrow">Ending cash ({formatDate(to)})</p>
+          <p className="stat-value"><Money amount={cf.endingCash} currency={currency} /></p>
+        </div>
+      </div>
+      <ListToolbar query={query} onQuery={onQuery} placeholder="Search cash flow activity" label="Search cash flow" />
+      <p className="text-xs text-muted-foreground">
+        Period {formatDate(from)} – {formatDate(to)} · {cf.reconciled ? "Cash bridge reconciles cleanly" : "Cash bridge discrepancy detected"}.
+      </p>
+      <div className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
+        <table className="w-full text-sm">
+          <thead>
+            <tr className="border-b border-border text-muted-foreground">
+              <th className="px-4 py-2.5 text-left font-medium">Date</th>
+              <th className="px-4 py-2.5 text-left font-medium">Activity / Description</th>
+              <th className="px-4 py-2.5 text-right font-medium">Amount</th>
+            </tr>
+          </thead>
+          <tbody>
+            {sections.map((sec) => (
+              <Fragment key={sec.title}>
+                <tr className="bg-muted/35">
+                  <td colSpan={3} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{sec.title}</td>
+                </tr>
+                {sec.rows.length === 0 ? (
+                  <tr className="border-b border-border/60 text-muted-foreground">
+                    <td className="px-4 py-2">—</td>
+                    <td className="px-4 py-2">No cash entries</td>
+                    <td className="px-4 py-2 text-right tabular-nums"><Money amount={0} currency={currency} /></td>
+                  </tr>
+                ) : (
+                  sec.rows.map((r) => (
+                    <tr key={r.id} className="border-b border-border/60">
+                      <td className="px-4 py-2 whitespace-nowrap tabular-nums text-muted-foreground">{formatDate(r.date)}</td>
+                      <td className="px-4 py-2">{r.description}</td>
+                      <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={r.amount} currency={currency} signed /></td>
+                    </tr>
+                  ))
+                )}
+                <tr className="border-b border-border bg-muted/20 font-medium">
+                  <td className="px-4 py-2" />
+                  <td className="px-4 py-2">Net {sec.title.toLowerCase()}</td>
+                  <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={sec.net} currency={currency} signed /></td>
+                </tr>
+              </Fragment>
+            ))}
+            <tr className="font-semibold">
+              <td className="px-4 py-2.5" />
+              <td className="px-4 py-2.5">Ending cash</td>
+              <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap"><Money amount={cf.endingCash} currency={currency} /></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -1141,18 +1692,22 @@ function PayrollPanel({
             ],
             amount: <Money amount={r.parts.net} currency={currency} />,
           })}
-          footer={
+          footer={(visibleIds) => (
             <tr className="border-t border-border font-medium">
-              <td className="px-4 py-3 text-left">Roster total</td>
-              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.monthlyGross} currency={currency} /></td>
-              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.sssEe} currency={currency} /></td>
-              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.philEe} currency={currency} /></td>
-              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.pagEe} currency={currency} /></td>
-              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.bir} currency={currency} /></td>
-              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.net} currency={currency} /></td>
-              <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap"><Money amount={roster.monthly.employerCost} currency={currency} /></td>
+              {visibleIds.has("name") ? <td className="px-4 py-3 text-left" data-col="name">Roster total (period)</td> : null}
+              {visibleIds.has("gross") ? (
+                <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap" data-col="gross">
+                  <Money amount={roster.rows.reduce((s, r) => s + r.periodGross, 0)} currency={currency} />
+                </td>
+              ) : null}
+              {visibleIds.has("sss") ? <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap" data-col="sss"><Money amount={roster.period.sssEe} currency={currency} /></td> : null}
+              {visibleIds.has("ph") ? <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap" data-col="ph"><Money amount={roster.period.philEe} currency={currency} /></td> : null}
+              {visibleIds.has("hdmf") ? <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap" data-col="hdmf"><Money amount={roster.period.pagEe} currency={currency} /></td> : null}
+              {visibleIds.has("wht") ? <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap" data-col="wht"><Money amount={roster.period.bir} currency={currency} /></td> : null}
+              {visibleIds.has("net") ? <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap" data-col="net"><Money amount={roster.period.net} currency={currency} /></td> : null}
+              {visibleIds.has("er") ? <td className="px-4 py-3 text-center tabular-nums whitespace-nowrap" data-col="er"><Money amount={roster.period.employerCost} currency={currency} /></td> : null}
             </tr>
-          }
+          )}
         />
       ) : null}
 

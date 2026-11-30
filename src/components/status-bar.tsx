@@ -5,7 +5,7 @@ import { ProwtegeMascot } from "@/components/app-mark";
 import { Tip } from "@/components/ui/tooltip";
 import { useBackupFolderName } from "@/lib/finance/backup-folder";
 import { usePersistStatus } from "@/lib/finance/persist-status";
-import { formatGlobalPeriodLabel, useGlobalPeriod } from "@/lib/period-store";
+import { formatGlobalPeriodLabel, PERIOD_BAR_ROUTES, useGlobalPeriod } from "@/lib/period-store";
 import { runtimePlatformTag } from "@/lib/runtime";
 import { cn } from "@/lib/utils";
 import { APP_VERSION_LABEL } from "@/lib/version";
@@ -225,6 +225,8 @@ export function DesktopStatusBar() {
   const folderName = useBackupFolderName();
   const { preset, from, to } = useGlobalPeriod();
   const periodLabel = formatGlobalPeriodLabel(preset, from, to);
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const showPeriod = PERIOD_BAR_ROUTES.has(pathname);
   const navLoading = useRouterState({
     select: (s) => s.status === "pending" || s.isLoading,
   });
@@ -279,16 +281,22 @@ export function DesktopStatusBar() {
             ? `${saveLabel || "Saving…"}${pctLabel}`
             : isPending
               ? saveLabel || "Pending save…"
-              : lastSaveMs > 0
-                ? `Saved (${lastSaveMs.toFixed(0)}ms)`
-                : "Saved";
+              : phase === "idle" && !lastSavedAt
+                ? "Ready"
+                : lastSaveMs > 0
+                  ? `Saved (${lastSaveMs.toFixed(0)}ms)`
+                  : "Saved";
 
-  const savedTip = lastSavedAt
-    ? `Last persisted at ${new Date(lastSavedAt).toLocaleTimeString()} via ${engineLabel}`
-    : `Persistence engine: ${engineLabel}`;
+  const savedTip =
+    phase === "idle" && !lastSavedAt
+      ? `Persistence engine: ${engineLabel} (waiting for first write)`
+      : lastSavedAt
+        ? `Last persisted at ${new Date(lastSavedAt).toLocaleTimeString()} via ${engineLabel}`
+        : `Persistence engine: ${engineLabel}`;
 
   return (
     <footer
+      data-status-bar
       aria-label="Application status bar"
       aria-busy={showTrack ? "true" : undefined}
       className="no-print hidden h-7 shrink-0 items-center justify-between gap-4 border-t border-border/80 bg-muted/35 px-4 text-[11px] text-muted-foreground md:flex"
@@ -302,7 +310,11 @@ export function DesktopStatusBar() {
               <span
                 className={cn(
                   "size-1.5 shrink-0 rounded-full",
-                  phase === "error" ? "bg-destructive" : "bg-emerald-500",
+                  phase === "error"
+                    ? "bg-destructive"
+                    : phase === "idle" && !lastSavedAt
+                      ? "bg-muted-foreground/60"
+                      : "bg-credit",
                 )}
               />
             )}
@@ -310,24 +322,24 @@ export function DesktopStatusBar() {
             {showTrack ? <InlineProgressTrack progress={navLoading ? null : progress} className="ml-1" /> : null}
           </span>
         </Tip>
-        <span className="text-border">·</span>
+        <span aria-hidden="true" className="text-muted-foreground/75">·</span>
         <Tip label="Open local storage & SQLite WAL diagnostics" side="top">
           <Link
             to="/settings"
             hash="opt-storage"
-            className="truncate hover:text-foreground hover:underline"
+            className="inline-flex max-w-full items-center hover:text-foreground hover:underline"
           >
-            {engineLabel} · {runtimePlatformTag()}
+            <span className="truncate">{engineLabel} · {runtimePlatformTag()}</span>
           </Link>
         </Tip>
-        <span className="text-border">·</span>
+        <span aria-hidden="true" className="text-muted-foreground/75">·</span>
         <Tip label="Configure local JSON backup folder" side="top">
           <Link
             to="/settings"
             hash="opt-backup"
-            className="truncate hover:text-foreground hover:underline"
+            className="inline-flex max-w-full items-center hover:text-foreground hover:underline"
           >
-            {folderName ? `Backup: ${folderName}` : "Backup: manual JSON"}
+            <span className="truncate">{folderName ? `Backup: ${folderName}` : "Backup: manual JSON"}</span>
           </Link>
         </Tip>
       </div>
@@ -337,11 +349,15 @@ export function DesktopStatusBar() {
             <span>
               {activeRowCount} {activeViewLabel}
             </span>
-            <span className="text-border">·</span>
+            <span aria-hidden="true" className="text-muted-foreground/75">·</span>
           </>
         ) : null}
-        <span>{periodLabel}</span>
-        <span className="text-border">·</span>
+        {showPeriod ? (
+          <>
+            <span>{periodLabel}</span>
+            <span aria-hidden="true" className="text-muted-foreground/75">·</span>
+          </>
+        ) : null}
         <span>{APP_VERSION_LABEL}</span>
       </div>
     </footer>

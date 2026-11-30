@@ -18,11 +18,12 @@ import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatDate, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import { formatDate, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { allocateOldest, customerOpenBalance, invoiceBalance, invoiceTotal } from "@/lib/finance/ledger";
 import { methodNeedsReference, methodRefLabel, PAYMENT_METHODS } from "@/lib/finance/methods";
-import { findDuplicateCashLine } from "@/lib/finance/register";
+import { cashLineTypeLabel, detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/register";
+import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { EMPTY_CUSTOMER, type FinanceData, type ReceiptMethod } from "@/lib/finance/types";
@@ -83,8 +84,7 @@ export function CustomerPayment({
   const amountRef = useRef<HTMLInputElement>(null);
 
   const [deleting, setDeleting] = useState(false);
-  const [cardOpen, setCardOpen] = useState(false);
-  const [card, setCard] = useState({ number: "", exp: "", name: "", cvc: "" });
+  const [pendingDup, setPendingDup] = useState<{ match: DuplicateMatch; restoreVoid: boolean } | null>(null);
   const [form, setForm] = useState({
     customerId: "",
     receivedFrom: "",
@@ -159,7 +159,6 @@ export function CustomerPayment({
   }, [receipt?.id, seedInvoice?.id, seedCustomerId]);
 
   const customerId = form.customerId;
-  const customer = data.customers.find((c) => c.id === customerId);
   const openInvoices = useMemo(() => {
     if (!customerId) return [];
     return openCustomerInvoices(data, customerId, receipt?.invoiceId);
@@ -193,6 +192,18 @@ export function CustomerPayment({
 
   const isVoid = receipt?.status === "void";
   const isReconciled = receipt?.recon === "reconciled";
+  const isWalkInCashSale = receipt?.kind === "cash-sale";
+  const isSafekeep = receipt?.kind === "safekeep";
+  const docLabel = receipt
+    ? isSafekeep
+      ? "Safekeep Check"
+      : cashLineTypeLabel({
+          kind: receipt.kind === "payment" ? "payment" : "receipt",
+          method: form.method,
+        })
+    : "Receive payment";
+  const shortNoun = receipt && receipt.kind !== "payment" ? "receipt" : "payment";
+  const capNoun = shortNoun === "receipt" ? "Receipt" : "Payment";
   const balance = customerId ? customerOpenBalance(data, customerId) : 0;
   const appliedTotal = Object.values(applied).reduce((sum, raw) => sum + (parseAmountToCents(raw) || 0), 0);
   const payAmount = parseAmountToCents(form.amount) || 0;
@@ -200,8 +211,8 @@ export function CustomerPayment({
   const saleLines = receipt?.kind === "cash-sale" ? receipt.lines : [];
 
   function setMethod(method: ReceiptMethod) {
+    if (isReconciled) return;
     setForm((prev) => ({ ...prev, method }));
-    if (method === "card") setCardOpen(true);
   }
 
   function applyAmount(cents: number, invoices = openInvoices) {
@@ -216,12 +227,12 @@ export function CustomerPayment({
 
   function chooseCustomer(id: string, name: string) {
     setForm((prev) => ({ ...prev, customerId: id, receivedFrom: name }));
-    applyAmount(parseAmountToCents(form.amount) || 0, openCustomerInvoices(data, id));
+    if (!receipt) applyAmount(parseAmountToCents(form.amount) || 0, openCustomerInvoices(data, id));
   }
 
   function changeAmount(raw: string) {
     setForm((prev) => ({ ...prev, amount: raw }));
-    applyAmount(parseAmountToCents(raw) || 0);
+    if (!receipt) applyAmount(parseAmountToCents(raw) || 0);
   }
 
   function toggleInvoice(id: string, due: number) {
@@ -236,18 +247,6 @@ export function CustomerPayment({
     });
   }
 
-  function finishCard() {
-    const digits = card.number.replace(/\D/g, "");
-    if (digits.length < 4) {
-      toast.error("Enter the card number, or tap Swipe card.");
-      return;
-    }
-    const last4 = digits.slice(-4);
-    setForm((prev) => ({ ...prev, method: "card", checkNumber: last4 }));
-    setCardOpen(false);
-    toast.success(`Card •••• ${last4} ready.`);
-  }
-
   function resetForNext() {
     setForm((prev) => ({ ...prev, amount: "", checkNumber: "", memo: "" }));
     setApplied({});
@@ -257,47 +256,76 @@ export function CustomerPayment({
     });
   }
 
-  function save(restoreVoid = false) {
+  function save(restoreVoid = false, bypassDuplicate = false) {
     try {
-      if (!form.customerId) {
-        toast.error("Type a customer, then Quick Add.");
+      if (!form.customerId && !(isWalkInCashSale && form.receivedFrom.trim())) {
+        toast.error(isWalkInCashSale ? "Enter who paid or pick a customer." : "Type a customer, then Quick Add.");
         customerRef.current?.focus();
-        return;
-      }
-      if (form.method === "card" && !form.checkNumber) {
-        setCardOpen(true);
         return;
       }
       if (methodNeedsReference(form.method) && !form.checkNumber.trim()) {
         throw new Error(`Enter the ${methodRefLabel(form.method).toLowerCase()}.`);
       }
       if (receipt) {
+        const parsedEditAmt = parseStrictAmountCents(form.amount);
+        if (!parsedEditAmt.ok) {
+          amountRef.current?.focus();
+          throw new Error(parsedEditAmt.error);
+        }
+        const nextAmount = parsedEditAmt.cents;
+        const nextPostDate =
+          receipt.postDate && receipt.postDate !== receipt.date ? receipt.postDate : form.date;
+        const isMemoOnly =
+          form.date === receipt.date &&
+          nextPostDate === receipt.postDate &&
+          form.bankId === receipt.bankId &&
+          (form.customerId || "") === (receipt.customerId || "") &&
+          form.receivedFrom.trim() === receipt.receivedFrom.trim() &&
+          nextAmount === receipt.amount &&
+          form.method === receipt.method &&
+          form.checkNumber.trim() === receipt.checkNumber.trim() &&
+          !restoreVoid;
+        if (
+          !bypassDuplicate &&
+          form.checkNumber.trim() &&
+          form.checkNumber.trim().toLowerCase() !== receipt.checkNumber.trim().toLowerCase()
+        ) {
+          const dup = detectPreSaveDuplicate(data, {
+            bankId: form.bankId,
+            date: form.date,
+            amount: nextAmount,
+            direction: "in",
+            party: form.receivedFrom.trim(),
+            kind: receipt.kind === "payment" ? "payment" : "receipt",
+            refKind: "receipt",
+            refNumber: form.checkNumber.trim(),
+            excludeSourceId: receipt.id,
+          });
+          if (dup) {
+            setPendingDup({ match: dup, restoreVoid });
+            return;
+          }
+        }
         updateReceipt(receipt.id, {
           date: form.date,
-          postDate: form.date,
-          receivedFrom: form.receivedFrom,
-          amount: payAmount || receipt.amount,
+          postDate: nextPostDate,
+          receivedFrom: form.receivedFrom.trim(),
+          customerId: form.customerId || undefined,
+          amount: nextAmount,
           memo: form.memo,
           method: form.method,
-          checkNumber: form.checkNumber,
+          checkNumber: form.checkNumber.trim(),
           bankId: form.bankId,
-          allowReconciled: true,
+          allowReconciled: isReconciled && isMemoOnly,
           restore: restoreVoid,
         });
-        const extra = Object.entries(applied)
-          .filter(([id, raw]) => id !== receipt.invoiceId && (parseAmountToCents(raw) || 0) > 0)
-          .map(([id, raw]) => ({ invoiceId: id, amount: parseAmountToCents(raw) || 0 }));
-        if (extra.length) {
-          applyCustomerPayments({
-            date: form.date,
-            bankId: form.bankId,
-            memo: form.memo,
-            method: form.method,
-            checkNumber: form.checkNumber,
-            applications: extra,
-          });
-        }
-        toast.success(restoreVoid ? "Payment restored and saved." : "Payment saved.");
+        toast.success(
+          restoreVoid
+            ? `${docLabel} restored and saved.`
+            : isReconciled
+              ? "Memo saved."
+              : `${docLabel} saved.`,
+        );
         onClose();
         return;
       }
@@ -305,16 +333,41 @@ export function CustomerPayment({
         .map(([id, raw]) => ({ invoiceId: id, amount: parseAmountToCents(raw) || 0 }))
         .filter((row) => row.amount > 0);
       if (applications.length === 0) throw new Error("Apply this payment to at least one invoice.");
-      if (payAmount > 0 && appliedTotal !== payAmount) {
-        throw new Error("Apply the full amount, or lower it to what the open invoices can take.");
+      for (const app of applications) {
+        const inv = openInvoices.find((i) => i.id === app.invoiceId);
+        if (inv && app.amount > inv.due) {
+          throw new Error(
+            `Applied amount for ${inv.number} exceeds remaining balance of ${formatMoney(inv.due, data.settings.currency)}.`,
+          );
+        }
       }
-      const dup = findDuplicateCashLine(data, {
-        date: form.date,
-        bankId: form.bankId,
-        amount: payAmount || applications.reduce((s, a) => s + a.amount, 0),
-        party: form.receivedFrom,
-        kind: "payment",
-      });
+      if (form.amount.trim()) {
+        const parsedPay = parseStrictAmountCents(form.amount);
+        if (!parsedPay.ok) {
+          amountRef.current?.focus();
+          throw new Error(parsedPay.error);
+        }
+        if (appliedTotal !== parsedPay.cents) {
+          throw new Error("Apply the full amount, or lower it to what the open invoices can take.");
+        }
+      }
+      const finalTotal = payAmount > 0 ? payAmount : applications.reduce((s, a) => s + a.amount, 0);
+      if (!bypassDuplicate) {
+        const dup = detectPreSaveDuplicate(data, {
+          bankId: form.bankId,
+          date: form.date,
+          amount: finalTotal,
+          direction: "in",
+          party: form.receivedFrom,
+          kind: "payment",
+          refKind: form.checkNumber.trim() ? "receipt" : undefined,
+          refNumber: form.checkNumber.trim() || undefined,
+        });
+        if (dup) {
+          setPendingDup({ match: dup, restoreVoid });
+          return;
+        }
+      }
       applyCustomerPayments({
         date: form.date,
         bankId: form.bankId,
@@ -323,9 +376,12 @@ export function CustomerPayment({
         checkNumber: form.checkNumber,
         applications,
       });
-      toast.success("Payment recorded.", {
-        description: dup ? "Same customer, amount, and date already on this bank. Both kept." : undefined,
-      });
+      const bankName = data.banks.find((b) => b.id === form.bankId)?.nickname ?? "bank";
+      const label = cashLineTypeLabel({ kind: "payment", method: form.method });
+      const refBit = form.checkNumber.trim() ? ` (#${form.checkNumber.trim()})` : "";
+      toast.success(
+        `${label}${refBit} — ${formatMoney(finalTotal, data.settings.currency)} deposited to ${bankName}.`,
+      );
       resetForNext();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not save payment.");
@@ -343,73 +399,11 @@ export function CustomerPayment({
   if (receiptId && !receipt) return null;
   if (invoiceId && !seedInvoice) return null;
 
-  if (cardOpen) {
-    return (
-      <>
-        <div className="mb-4">
-          <p className="font-display text-xl font-medium tracking-tight">Process credit card</p>
-          <p className="text-sm text-muted-foreground">Card details stay on this screen. Only the last four digits are kept on the books.</p>
-        </div>
-        <p className="stat-value mb-4">
-          <Money amount={payAmount || appliedTotal} currency={data.settings.currency} />
-        </p>
-        <div className="grid gap-3">
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() =>
-              setCard({
-                number: "4242424242424242",
-                exp: "12/28",
-                name: form.receivedFrom || customer?.name || "",
-                cvc: "",
-              })
-            }
-          >
-            Swipe card
-          </Button>
-          <Field label="Card number">
-            <Input
-              value={card.number}
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="•••• •••• •••• ••••"
-              onChange={(e) => setCard({ ...card, number: e.target.value })}
-            />
-          </Field>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Field label="Expiration">
-              <Input value={card.exp} placeholder="MM/YY" onChange={(e) => setCard({ ...card, exp: e.target.value })} />
-            </Field>
-            <Field label="Security code">
-              <Input
-                value={card.cvc}
-                inputMode="numeric"
-                autoComplete="off"
-                placeholder="CVC"
-                onChange={(e) => setCard({ ...card, cvc: e.target.value })}
-              />
-            </Field>
-          </div>
-          <Field label="Name on card">
-            <Input value={card.name} onChange={(e) => setCard({ ...card, name: e.target.value })} />
-          </Field>
-        </div>
-        <DialogFooter className="mt-6">
-          <Button variant="outline" onClick={() => setCardOpen(false)}>
-            Cancel
-          </Button>
-          <Button onClick={finishCard}>Process payment</Button>
-        </DialogFooter>
-      </>
-    );
-  }
-
   return (
     <div onKeyDown={onFormKey}>
       <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <p className="font-display text-2xl font-medium tracking-tight">Receive payment</p>
+          <p className="font-display text-2xl font-medium tracking-tight">{docLabel}</p>
           <p className="text-sm text-muted-foreground">
             {receipt
               ? receipt.number
@@ -432,12 +426,14 @@ export function CustomerPayment({
         )
       ) : null}
       {isReconciled ? (
-        <div className="mt-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
-          Reconciled on a bank statement — saving edits resets reconciliation status to Pending and logs to Audit.
+        <div className="mt-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
+          Reconciled on a bank statement — Date, Deposit bank, Customer, Amount, Method, Reference, and Delete are
+          locked. Only Memo can be edited without disturbing reconciliation; undo this period in Reconcile to unlock all
+          fields.
         </div>
       ) : null}
       {isVoid ? (
-        <div className="mt-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-900 dark:text-amber-200">
+        <div className="mt-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
           This payment is voided. Save keeps its reversal balanced, or click Restore &amp; Save to re-activate it.
         </div>
       ) : null}
@@ -445,6 +441,7 @@ export function CustomerPayment({
       <div className="txn-context mt-4">
         <Field label="Date">
           <DateInput
+            disabled={isReconciled}
             value={form.date}
             tabIndex={-1}
             onChange={(date) => setForm((prev) => ({ ...prev, date }))}
@@ -452,6 +449,7 @@ export function CustomerPayment({
         </Field>
         <Field label="Deposit to">
           <BankCombo
+            disabled={isReconciled}
             valueId={form.bankId}
             onChoose={(id) => setForm((prev) => ({ ...prev, bankId: id }))}
             label="Deposit to"
@@ -461,15 +459,16 @@ export function CustomerPayment({
       </div>
 
       <div className="grid gap-3 sm:grid-cols-2">
-        <Field label="Customer">
+        <Field label={isWalkInCashSale ? "Received from" : "Customer"}>
           <PartyCombo
             items={data.customers}
+            disabled={isReconciled}
             valueId={customerId}
             valueName={form.receivedFrom}
             inputRef={customerRef}
-            label="Customer"
-            placeholder="Type a customer"
-            invalid={!form.customerId && Boolean(form.receivedFrom)}
+            label={isWalkInCashSale ? "Received from" : "Customer"}
+            placeholder={isWalkInCashSale ? "Customer or walk-in name" : "Type a customer"}
+            invalid={!form.customerId && !isWalkInCashSale && Boolean(form.receivedFrom)}
             onChoose={chooseCustomer}
             onName={(receivedFrom) => setForm((prev) => ({ ...prev, receivedFrom, customerId: "" }))}
             onCreate={(name) => {
@@ -482,6 +481,7 @@ export function CustomerPayment({
         <Field label="Payment amount">
           <Input
             ref={amountRef}
+            disabled={isReconciled}
             value={form.amount}
             inputMode="decimal"
             autoComplete="off"
@@ -490,8 +490,9 @@ export function CustomerPayment({
         </Field>
         <Field label={methodRefLabel(form.method)}>
           <Input
+            disabled={isReconciled}
             value={form.checkNumber}
-            placeholder={form.method === "card" ? "Last 4" : "Check / ref no."}
+            placeholder={form.method === "card" ? "Last 4 / terminal ref" : "Check / ref no."}
             autoComplete="off"
             onChange={(e) => setForm((prev) => ({ ...prev, checkNumber: e.target.value }))}
           />
@@ -506,10 +507,11 @@ export function CustomerPayment({
               <button
                 key={opt.value}
                 type="button"
+                disabled={isReconciled}
                 tabIndex={-1}
                 onClick={() => setMethod(opt.value)}
                 className={cn(
-                  "flex min-h-11 min-w-0 w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-medium",
+                  "flex min-h-11 min-w-0 w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-medium disabled:pointer-events-none disabled:opacity-60",
                   on ? "bg-primary text-primary-foreground" : "bg-muted text-foreground hover:bg-accent",
                 )}
               >
@@ -518,6 +520,22 @@ export function CustomerPayment({
               </button>
             );
           })}
+      </div>
+
+      {form.method === "card" ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          Record-only: enter the card&apos;s last 4 digits or terminal approval reference. No live card charge is processed.
+        </p>
+      ) : null}
+
+      <div className="mt-3">
+        <Field label="Memo">
+          <Input
+            value={form.memo}
+            placeholder="Optional memo"
+            onChange={(e) => setForm((prev) => ({ ...prev, memo: e.target.value }))}
+          />
+        </Field>
       </div>
 
       {saleLines.length > 0 ? (
@@ -538,7 +556,17 @@ export function CustomerPayment({
         </div>
       ) : null}
 
-      {customerId && openInvoices.length > 0 ? (
+      {receipt ? (
+        receipt.invoiceId ? (
+          <p className="mt-4 text-sm text-muted-foreground">
+            Applied to invoice{" "}
+            <strong className="font-medium text-foreground">
+              {data.invoices.find((i) => i.id === receipt.invoiceId)?.number ?? receipt.invoiceId}
+            </strong>
+            .
+          </p>
+        ) : null
+      ) : customerId && openInvoices.length > 0 ? (
         <div className="mt-4">
           <p className="mb-2 text-sm font-medium">Open invoices</p>
           <div className="mb-2 flex flex-col gap-2 sm:flex-row sm:items-center no-print">
@@ -735,7 +763,7 @@ export function CustomerPayment({
             Back
           </Button>
         ) : null}
-        {isVoid ? (
+        {isVoid && !isReconciled ? (
           <Button type="button" variant="outline" onClick={() => save(true)}>
             Restore &amp; Save
           </Button>
@@ -748,7 +776,7 @@ export function CustomerPayment({
               try {
                 if (next === "void") {
                   voidReceipt(receipt.id);
-                  toast.success("Payment voided.");
+                  toast.success(`${capNoun} voided.`);
                   return;
                 }
                 const recon = next === "cleared" ? "cleared" : "pending";
@@ -773,7 +801,12 @@ export function CustomerPayment({
             ))
           : null}
         {receipt ? (
-          <Button variant="ghost" onClick={() => setDeleting(true)}>
+          <Button
+            variant="ghost"
+            disabled={isReconciled}
+            title={isReconciled ? "Undo reconciliation in Reconcile first" : undefined}
+            onClick={() => setDeleting(true)}
+          >
             Delete
           </Button>
         ) : null}
@@ -781,16 +814,26 @@ export function CustomerPayment({
           Close
         </Button>
       </DialogFooter>
+      <DuplicateWarningDialog
+        match={pendingDup?.match ?? null}
+        currency={data.settings.currency}
+        onCancel={() => setPendingDup(null)}
+        onConfirm={() => {
+          const next = pendingDup;
+          setPendingDup(null);
+          if (next) save(next.restoreVoid, true);
+        }}
+      />
       {receipt ? (
         <ConfirmDelete
           open={deleting}
-          title="Delete this payment?"
+          title={`Delete this ${shortNoun}?`}
           body="Removes the ticket from the books so you can enter it again."
           onClose={() => setDeleting(false)}
           onConfirm={() => {
             try {
               removeReceipt(receipt.id);
-              toast.success("Payment deleted.");
+              toast.success(`${capNoun} deleted.`);
               onClose();
             } catch (err) {
               toast.error(err instanceof Error ? err.message : "Could not delete.");

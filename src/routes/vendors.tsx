@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { Printer } from "lucide-react";
+import { useMemo, useState } from "react";
 import { AppShell } from "@/components/app-shell";
 import { useColVisible } from "@/components/column-chips";
 import { CsvButton } from "@/components/export-menu";
@@ -12,18 +13,33 @@ import { Money } from "@/components/money";
 import { vendorRows } from "@/lib/finance/export";
 import { formatMoney } from "@/lib/finance/format";
 import { vendorOpenBalance } from "@/lib/finance/ledger";
+import { vendorTotalSpend } from "@/lib/finance/party-history";
+import { isEmployeeShadowVendor } from "@/lib/finance/types";
 import { useFinanceData } from "@/lib/finance/store";
 import { useReportViewCount } from "@/components/status-bar";
 
 export const Route = createFileRoute("/vendors")({ component: VendorsPage });
 
-const DIR_VIS = ["name", "contact", "email", "phone", "balance"] as const;
+const DIR_VIS = ["name", "contact", "email", "phone", "balance", "total"] as const;
 
 function VendorsPage() {
   const data = useFinanceData();
-  const vis = useColVisible("prowtege-vendor-dir-vis", DIR_VIS);
-  const totalOpen = data.vendors.reduce((sum, v) => sum + vendorOpenBalance(data, v.id), 0);
-  useReportViewCount("vendors", data.vendors.length);
+  const vis = useColVisible("prowtege-vendor-dir-vis-v2", DIR_VIS);
+  const [visibleIds, setVisibleIds] = useState<string[] | null>(null);
+  const realVendors = useMemo(
+    () => data.vendors.filter((v) => !isEmployeeShadowVendor(v)),
+    [data.vendors],
+  );
+  const totalOpen = realVendors.reduce((sum, v) => sum + vendorOpenBalance(data, v.id), 0);
+  const totalSpend = realVendors.reduce((sum, v) => sum + vendorTotalSpend(data, v.id), 0);
+  const displayedVendors = useMemo(() => {
+    if (!visibleIds) {
+      return [...realVendors].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+    }
+    const byId = new Map(realVendors.map((v) => [v.id, v]));
+    return visibleIds.map((id) => byId.get(id)).filter((v): v is NonNullable<typeof v> => Boolean(v));
+  }, [realVendors, visibleIds]);
+  useReportViewCount("vendors", displayedVendors.length);
 
   return (
     <AppShell
@@ -32,7 +48,7 @@ function VendorsPage() {
       wide
       actions={
         <>
-          <CsvButton filename="vendors.csv" rows={vendorRows(data)} visible={vis.on} />
+          <CsvButton filename="vendors.csv" rows={vendorRows({ ...data, vendors: displayedVendors })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -40,7 +56,7 @@ function VendorsPage() {
         </>
       }
     >
-      <section className="stat-grid mb-4">
+      <section className="stat-grid stat-grid-3 mb-4">
         <Card>
           <CardContent>
             <p className="eyebrow">Total open</p>
@@ -49,13 +65,19 @@ function VendorsPage() {
         </Card>
         <Card>
           <CardContent>
+            <p className="eyebrow">Total spend</p>
+            <Money amount={totalSpend} currency={data.settings.currency} className="stat-value" />
+          </CardContent>
+        </Card>
+        <Card>
+          <CardContent>
             <p className="eyebrow">Vendors</p>
-            <p className="stat-value">{data.vendors.length}</p>
+            <p className="stat-value">{realVendors.length}</p>
           </CardContent>
         </Card>
       </section>
-      <div className="page-scroll-x min-w-0">
-        <VendorCenter />
+      <div className="min-w-0">
+        <VendorCenter onVisibleIdsChange={setVisibleIds} />
       </div>
       <ListPrint
         title="Vendors"
@@ -66,16 +88,16 @@ function VendorsPage() {
           { key: "email", label: "Email" },
           { key: "phone", label: "Phone" },
           { key: "balance", label: "Open", align: "right" },
+          { key: "total", label: "Total spend", align: "right" },
         ]}
-        rows={[...data.vendors]
-          .sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }))
-          .map((v) => ({
-            name: v.name,
-            contact: v.contact,
-            email: v.email,
-            phone: v.phone,
-            balance: formatMoney(vendorOpenBalance(data, v.id), data.settings.currency),
-          }))}
+        rows={displayedVendors.map((v) => ({
+          name: v.name,
+          contact: v.contact,
+          email: v.email,
+          phone: v.phone,
+          balance: formatMoney(vendorOpenBalance(data, v.id), data.settings.currency),
+          total: formatMoney(vendorTotalSpend(data, v.id), data.settings.currency),
+        }))}
       />
     </AppShell>
   );

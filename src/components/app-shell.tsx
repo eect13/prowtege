@@ -54,6 +54,7 @@ import { ThemeToggle } from "./theme-toggle";
 import { DisplayZoomHeaderControl } from "./ui-zoom-controls";
 import { applyTheme, useTheme } from "@/lib/theme";
 import { applyStickyHeaderAttr, readStickyHeader } from "@/lib/list-prefs";
+import { PERIOD_BAR_ROUTES } from "@/lib/period-store";
 import { APP_VERSION_LABEL } from "@/lib/version";
 import { isTypingTarget, redoShortcutLabel, undoShortcutLabel } from "@/lib/hotkey";
 import { AppTutorial, openTutorial } from "./app-tutorial";
@@ -170,7 +171,7 @@ function NavLinks({
                 className={cn(
                   "flex min-h-11 items-center rounded-xl text-sm",
                   rail ? "size-11 justify-center" : "gap-3 px-3",
-                  active ? "bg-primary/15 text-foreground" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                  active ? "bg-primary text-primary-foreground font-medium shadow-xs" : "text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
                 aria-current={active ? "page" : undefined}
               >
@@ -238,7 +239,7 @@ function SidebarBody({
             "flex min-h-11 items-center rounded-xl text-sm",
             rail ? "size-11 justify-center" : "gap-3 px-3",
             pathname.startsWith("/settings")
-              ? "bg-card text-foreground elevation"
+              ? "bg-primary text-primary-foreground font-medium shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground",
           )}
         >
@@ -283,6 +284,7 @@ function installTauriCloseGuard() {
       const { getCurrentWindow } = await import("@tauri-apps/api/window");
       const win = getCurrentWindow();
       let destroying = false;
+      let hasForceClosePrompted = false;
       await win.onCloseRequested(async (event) => {
         const needsFlush = hasPendingPersistence();
         const needsCheckpoint = hasNativeWritesSinceCheckpoint();
@@ -290,13 +292,26 @@ function installTauriCloseGuard() {
         if (destroying || (!needsFlush && !needsCheckpoint)) return;
         event.preventDefault();
         destroying = true;
+        let timedOut = false;
         await Promise.race([
           (async () => {
             if (needsFlush) await flushPendingPersistence();
             if (needsFlush || needsCheckpoint) await nativeCheckpointDb();
           })(),
-          new Promise<void>((resolve) => window.setTimeout(resolve, 1500)),
+          new Promise<void>((resolve) =>
+            window.setTimeout(() => {
+              timedOut = true;
+              resolve();
+            }, 3500),
+          ),
         ]).catch(() => undefined);
+        const persistFailed = timedOut || usePersistStatus.getState().phase === "error";
+        if (persistFailed && !hasForceClosePrompted) {
+          hasForceClosePrompted = true;
+          toast.error("Last save could not finish — export a backup or click Close again to exit anyway.");
+          destroying = false;
+          return;
+        }
         try {
           await win.destroy();
         } catch {
@@ -420,6 +435,8 @@ export function AppShell({
     });
   }
 
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const showPeriodBar = PERIOD_BAR_ROUTES.has(pathname);
   const bootLabel = usePersistStatus((s) => s.busyLabel);
   const bootProgress = usePersistStatus((s) => s.progress);
 
@@ -440,6 +457,9 @@ export function AppShell({
   return (
     <TooltipProvider delayDuration={400} skipDelayDuration={0}>
     <div className="app-zoom-root flex h-dvh min-h-0 min-w-0 overflow-hidden bg-background text-foreground">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
       <ThemeSync />
       <aside
         className={cn(
@@ -462,10 +482,9 @@ export function AppShell({
               </SheetTrigger>
               <SheetContent
                 side="left"
-                className={cn("sheet-nav", rail ? "w-16 max-w-16 [&_.sheet-close]:hidden" : "w-[min(18rem,100%)]")}
+                className="sheet-nav w-[min(18rem,100%)]"
               >
-                {/* Collapse toggles the same rail state as the md sidebar (icons-only + narrow sheet). */}
-                <SidebarBody rail={rail} onNavigate={() => setOpen(false)} onToggleRail={toggleRail} />
+                <SidebarBody rail={false} onNavigate={() => setOpen(false)} />
               </SheetContent>
             </Sheet>
             <div className="app-header-company min-w-0 flex-1">
@@ -510,7 +529,7 @@ export function AppShell({
               </div>
               {/* Desktop keeps full chrome; phone folds Find / zoom / theme / export into More */}
               <div className="hidden items-center gap-2 md:flex">
-                <GlobalPeriodBar variant="header" />
+                {showPeriodBar ? <GlobalPeriodBar variant="header" /> : null}
                 <FindButton onClick={() => setFindOpen(true)} />
                 <DisplayZoomHeaderControl />
                 <ThemeToggle compact />
@@ -614,9 +633,11 @@ export function AppShell({
             </div>
           </div>
         </header>
-        <GlobalPeriodBar variant="mobile-strip" />
+        {showPeriodBar ? <GlobalPeriodBar variant="mobile-strip" /> : null}
 
         <main
+          id="main-content"
+          tabIndex={-1}
           data-workspace-scroll
           className={cn(
             "mx-auto w-full min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 py-3 sm:px-4 sm:py-6 md:px-8 md:py-8",
@@ -624,7 +645,7 @@ export function AppShell({
           )}
         >
           {allowEditClosedPeriods && closedThrough ? (
-            <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-900 dark:text-amber-200">
+            <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3.5 py-2 text-xs text-warning">
               <span>
                 Closed-period override active (closed through {closedThrough}) — edits are logged in Audit.
               </span>
@@ -646,7 +667,7 @@ export function AppShell({
               align === "center" ? "items-stretch text-left sm:items-center sm:text-center" : "sm:flex-row sm:items-end sm:justify-between",
             )}
           >
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <h1
                 className={cn(
                   "app-page-title font-display font-medium tracking-tight",
@@ -661,7 +682,11 @@ export function AppShell({
                 </p>
               ) : null}
             </div>
-            {actions ? <div className={cn("page-actions", align === "center" && "sm:justify-center")}>{actions}</div> : null}
+            {actions ? (
+              <div className={cn("page-actions sm:shrink-0", align === "center" ? "sm:justify-center" : "sm:justify-end")}>
+                {actions}
+              </div>
+            ) : null}
           </div>
           <div className="page-scroll-x min-w-0 max-w-full">{children}</div>
         </main>

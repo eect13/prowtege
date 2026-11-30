@@ -102,7 +102,14 @@ export function useColWidths<K extends string>(
     [min, max],
   );
 
+  const resetWidths = useCallback(() => {
+    autoFittedRef.current = true;
+    const fresh = { ...defaultsRef.current };
+    setWidths(fresh);
+    writeStoragePref(storageKey, JSON.stringify({ ...fresh, _fit: FIT_VERSION }));
+  }, [storageKey]);
+
   const tableWidth = (Object.keys(defaults) as K[]).reduce((sum, key) => sum + (widths[key] ?? defaults[key]), 0);
 
-  return { widths, setWidth, tableWidth, tableRef };
+  return { widths, setWidth, resetWidths, tableWidth, tableRef };
 }
