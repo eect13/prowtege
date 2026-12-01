@@ -226,6 +226,68 @@ function ReceiptsPage() {
     setCreateOpen(true);
   }
 
+  function commitSale(bypassDuplicate = false) {
+    try {
+      const parsedLines = form.lines.map((l) => {
+        const p = parseStrictAmountCents(l.unitPrice);
+        return {
+          description: l.description,
+          quantity: Number(l.quantity) || 0,
+          unitPrice: p.ok ? p.cents : 0,
+          valid: p.ok,
+          err: p.ok ? "" : p.error,
+        };
+      });
+      const bad = parsedLines.find((l) => !l.valid || l.quantity <= 0);
+      if (bad) {
+        toast.error(bad.err || "Enter valid quantities and amounts.");
+        return;
+      }
+      const taxRate = data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0;
+      const totalCents = receiptTotal(parsedLines, taxRate, taxRate > 0);
+      const customerName = form.customerId ? data.customers.find((c) => c.id === form.customerId)?.name : "";
+      const receivedFrom = form.receivedFrom.trim() || customerName || "";
+      if (!bypassDuplicate) {
+        const dup = detectPreSaveDuplicate(data, {
+          bankId: form.bankId,
+          date: form.date,
+          amount: totalCents,
+          direction: "in",
+          party: receivedFrom || undefined,
+          kind: "receipt",
+          refKind: form.checkNumber.trim() ? "receipt" : undefined,
+          refNumber: form.checkNumber.trim() || undefined,
+        });
+        if (dup) {
+          setPendingDup(dup);
+          return;
+        }
+      }
+      createCashSale({
+        date: form.date,
+        bankId: form.bankId,
+        customerId: form.customerId,
+        receivedFrom: form.receivedFrom,
+        notes: form.notes,
+        taxRate,
+        method: form.method,
+        checkNumber: form.checkNumber,
+        lines: parsedLines.map(({ description, quantity, unitPrice }) => ({
+          description,
+          quantity,
+          unitPrice,
+        })),
+      });
+      const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
+      const label = cashLineTypeLabel({ kind: "receipt", method: form.method });
+      const refBit = form.checkNumber.trim() ? ` (#${form.checkNumber.trim()})` : "";
+      toast.success(`${label}${refBit} — ${formatMoney(totalCents, data.settings.currency)} deposited to ${bankName}.`);
+      setCreateOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not post receipt.");
+    }
+  }
+
   function receiptContextMenu(e: React.MouseEvent, receipt: Receipt) {
     const items: ContextMenuEntry[] = [
       { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("receipt", receipt.id) },
@@ -674,72 +736,7 @@ function ReceiptsPage() {
             </Field>
           </div>
           <DialogFooter>
-            <Button
-              onClick={() => {
-                function commitSale(bypassDuplicate = false) {
-                  try {
-                    const parsedLines = form.lines.map((l) => {
-                      const p = parseStrictAmountCents(l.unitPrice);
-                      return {
-                        description: l.description,
-                        quantity: Number(l.quantity) || 0,
-                        unitPrice: p.ok ? p.cents : 0,
-                        valid: p.ok,
-                        err: p.ok ? "" : p.error,
-                      };
-                    });
-                    const bad = parsedLines.find((l) => !l.valid || l.quantity <= 0);
-                    if (bad) {
-                      toast.error(bad.err || "Enter valid quantities and amounts.");
-                      return;
-                    }
-                    const taxRate = data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0;
-                    const totalCents = receiptTotal(parsedLines, taxRate, taxRate > 0);
-                    const customerName = form.customerId ? data.customers.find((c) => c.id === form.customerId)?.name : "";
-                    const receivedFrom = form.receivedFrom.trim() || customerName || "";
-                    if (!bypassDuplicate) {
-                      const dup = detectPreSaveDuplicate(data, {
-                        bankId: form.bankId,
-                        date: form.date,
-                        amount: totalCents,
-                        direction: "in",
-                        party: receivedFrom || undefined,
-                        kind: "receipt",
-                        refKind: form.checkNumber.trim() ? "receipt" : undefined,
-                        refNumber: form.checkNumber.trim() || undefined,
-                      });
-                      if (dup) {
-                        setPendingDup(dup);
-                        return;
-                      }
-                    }
-                    createCashSale({
-                      date: form.date,
-                      bankId: form.bankId,
-                      customerId: form.customerId,
-                      receivedFrom: form.receivedFrom,
-                      notes: form.notes,
-                      taxRate,
-                      method: form.method,
-                      checkNumber: form.checkNumber,
-                      lines: parsedLines.map(({ description, quantity, unitPrice }) => ({
-                        description,
-                        quantity,
-                        unitPrice,
-                      })),
-                    });
-                    const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
-                    const label = cashLineTypeLabel({ kind: "receipt", method: form.method });
-                    const refBit = form.checkNumber.trim() ? ` (#${form.checkNumber.trim()})` : "";
-                    toast.success(`${label}${refBit} — ${formatMoney(totalCents, data.settings.currency)} deposited to ${bankName}.`);
-                    setCreateOpen(false);
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Could not post receipt.");
-                  }
-                }
-                commitSale(false);
-              }}
-            >
+            <Button onClick={() => commitSale(false)}>
               Post receipt
             </Button>
           </DialogFooter>
@@ -753,36 +750,7 @@ function ReceiptsPage() {
         onCancel={() => setPendingDup(null)}
         onConfirm={() => {
           setPendingDup(null);
-          try {
-            const parsedLines = form.lines.map((l) => {
-              const p = parseStrictAmountCents(l.unitPrice);
-              return {
-                description: l.description,
-                quantity: Number(l.quantity) || 0,
-                unitPrice: p.ok ? p.cents : 0,
-              };
-            });
-            const taxRate = data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0;
-            const totalCents = receiptTotal(parsedLines, taxRate, taxRate > 0);
-            createCashSale({
-              date: form.date,
-              bankId: form.bankId,
-              customerId: form.customerId,
-              receivedFrom: form.receivedFrom,
-              notes: form.notes,
-              taxRate,
-              method: form.method,
-              checkNumber: form.checkNumber,
-              lines: parsedLines,
-            });
-            const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
-            const label = cashLineTypeLabel({ kind: "receipt", method: form.method });
-            const refBit = form.checkNumber.trim() ? ` (#${form.checkNumber.trim()})` : "";
-            toast.success(`${label}${refBit} — ${formatMoney(totalCents, data.settings.currency)} deposited to ${bankName}.`);
-            setCreateOpen(false);
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : "Could not post receipt.");
-          }
+          commitSale(true);
         }}
       />
 

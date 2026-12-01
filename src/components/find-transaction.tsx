@@ -122,9 +122,12 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
   const totalMatches = hasFilter ? filtered.length : Math.min(raw.length, 12);
   const results = useMemo(
     () =>
-      hasFilter
-        ? filtered.slice(0, RESULT_CAP)
-        : [...raw].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id)).slice(0, 12),
+      (hasFilter
+        ? [...filtered]
+        : [...raw]
+      )
+        .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
+        .slice(0, hasFilter ? RESULT_CAP : 12),
     [hasFilter, filtered, raw],
   );
 

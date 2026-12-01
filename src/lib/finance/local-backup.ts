@@ -135,7 +135,7 @@ export function hasSubstantiveBooks(data: FinanceData | null | undefined): boole
 
 /** One timestamped snapshot per company. Survives Remove company / Remove sample / Start blank. */
 export async function writeLocalBackup(id: string, data: FinanceData, force = false): Promise<void> {
-  if (!id || !data?.settings) return;
+  if (typeof indexedDB === "undefined" || !id || !data?.settings) return;
   const run = backupQueue.then(async () => {
     if (!force && lastCompanyRef.get(id) === data) return;
     const hash = fingerprintData(data);
@@ -161,6 +161,7 @@ export async function writeLocalBackup(id: string, data: FinanceData, force = fa
 }
 
 export async function writeLocalBackups(companies: Record<string, FinanceData>): Promise<void> {
+  if (typeof indexedDB === "undefined") return;
   const run = backupQueue.then(async () => {
     const entries = Object.entries(companies).filter(([, data]) => data?.settings);
     const changed: Array<[string, FinanceData, string]> = [];

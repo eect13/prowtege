@@ -137,8 +137,9 @@ function EmployeesPage() {
   const payEmployee = useFinanceStore((s) => s.payEmployee);
   const payEmployees = useFinanceStore((s) => s.payEmployees);
   const banks = data.banks.filter((b) => !b.archived);
-  const lumpPayroll = staffPayrollLumpCovers(data, todayIso());
-  const paidToday = salariedPayAlreadyPosted(data, todayIso());
+  const today = todayIso();
+  const lumpPayroll = useMemo(() => staffPayrollLumpCovers(data, today), [data, today]);
+  const paidToday = useMemo(() => salariedPayAlreadyPosted(data, today), [data, today]);
 
   const [query, setQuery] = useState("");
   const [view, setView] = useListView("employees");
@@ -213,8 +214,8 @@ function EmployeesPage() {
   const [runDate, setRunDate] = useState(todayIso());
   const [runBankId, setRunBankId] = useState("");
   const [payStatutory, setPayStatutory] = useState(true);
-  const lumpThisRun = staffPayrollLumpCovers(data, runDate);
-  const paidThisRun = salariedPayAlreadyPosted(data, runDate);
+  const lumpThisRun = useMemo(() => staffPayrollLumpCovers(data, runDate), [data, runDate]);
+  const paidThisRun = useMemo(() => salariedPayAlreadyPosted(data, runDate), [data, runDate]);
   const runBlocked = lumpThisRun || paidThisRun;
 
   const editing = editId ? (data.employees ?? []).find((e) => e.id === editId) : null;
@@ -368,7 +369,7 @@ function EmployeesPage() {
         <>
           <CsvButton
             filename="employees.csv"
-            rows={employeeRows({ ...data, employees: sort.sorted })}
+            rows={() => employeeRows({ ...data, employees: sort.sorted })}
             visible={vis.on}
           />
           <Button variant="outline" onClick={requestPrint}>
@@ -379,7 +380,7 @@ function EmployeesPage() {
             variant="outline"
             onClick={() => {
               setRunDate(todayIso());
-              setRunBankId(banks[0]?.id ?? "");
+              setRunBankId(banks.find((b) => b.nickname === "Payroll")?.id ?? banks[0]?.id ?? "");
               setRunOpen(true);
             }}
             disabled={salariedActiveCount === 0}
@@ -776,7 +777,7 @@ function EmployeesPage() {
                     if (!v.trim() || !Number.isFinite(h) || h <= 0) {
                       setPayAmount("");
                     } else if (payingEmp.rate) {
-                      setPayAmount(String((h * payingEmp.rate) / 100));
+                      setPayAmount(String(Math.round(h * payingEmp.rate) / 100));
                     }
                   }}
                 />

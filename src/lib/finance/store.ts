@@ -221,6 +221,12 @@ export interface FinanceState {
   resetDemo: () => void;
   startFresh: () => void;
   importBackup: (raw: string) => "company" | "workspace";
+  openCompanyFileAsNew: (raw: string) => {
+    kind: "company" | "workspace";
+    addedIds: string[];
+    activeId: string;
+    names: string[];
+  };
   mergeCompanyFile: (raw: string) => { added: number; skipped: number };
   restoreLocalCopy: () => Promise<{ name: string; savedAt: string; revived: boolean }>;
   addCompany: (name: string) => string;
@@ -419,6 +425,73 @@ export const useFinanceStore = create<FinanceState>()(
             ...clearHistory(),
           });
           return "company";
+        },
+        openCompanyFileAsNew: (raw) => {
+          const file = parseBackupFile(raw);
+          const s = get();
+          const usedNames = new Set(
+            Object.values(s.companies).map((c) => (c.settings?.companyName ?? "").trim().toLowerCase()),
+          );
+          const uniqueName = (rawName: string) => {
+            const base = rawName.trim() || "Untitled company";
+            if (!usedNames.has(base.toLowerCase())) {
+              usedNames.add(base.toLowerCase());
+              return base;
+            }
+            let n = 2;
+            while (usedNames.has(`${base} (${n})`.toLowerCase())) n += 1;
+            const candidate = `${base} (${n})`;
+            usedNames.add(candidate.toLowerCase());
+            return candidate;
+          };
+          if (file.type === "workspace") {
+            const sourceIds = file.companyOrder.length ? file.companyOrder : Object.keys(file.companies);
+            const newCompanies: Record<string, FinanceData> = {};
+            const addedIds: string[] = [];
+            const names: string[] = [];
+            const idMap = new Map<string, string>();
+            for (const oldId of sourceIds) {
+              const rawCompany = file.companies[oldId];
+              if (!rawCompany) continue;
+              const freshId = newId();
+              const clean = sliceData(rawCompany);
+              const finalName = uniqueName(clean.settings.companyName);
+              newCompanies[freshId] = {
+                ...clean,
+                settings: { ...clean.settings, companyName: finalName },
+              };
+              addedIds.push(freshId);
+              names.push(finalName);
+              idMap.set(oldId, freshId);
+            }
+            if (addedIds.length === 0) throw new Error("That file has no company.");
+            const nextActive = idMap.get(file.activeCompanyId) ?? addedIds[0];
+            set({
+              companies: { ...s.companies, ...newCompanies },
+              companyOrder: [...s.companyOrder, ...addedIds],
+              activeCompanyId: nextActive,
+              hydrated: true,
+              openRecord: null,
+              ...clearHistory(),
+            });
+            return { kind: "workspace", addedIds, activeId: nextActive, names };
+          }
+          const freshId = newId();
+          const clean = sliceData(file.data);
+          const finalName = uniqueName(clean.settings.companyName);
+          const nextCompany: FinanceData = {
+            ...clean,
+            settings: { ...clean.settings, companyName: finalName },
+          };
+          set({
+            companies: { ...s.companies, [freshId]: nextCompany },
+            companyOrder: [...s.companyOrder, freshId],
+            activeCompanyId: freshId,
+            hydrated: true,
+            openRecord: null,
+            ...clearHistory(),
+          });
+          return { kind: "company", addedIds: [freshId], activeId: freshId, names: [finalName] };
         },
         mergeCompanyFile: (raw) => {
           const file = parseBackupFile(raw);

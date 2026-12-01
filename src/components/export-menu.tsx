@@ -246,12 +246,17 @@ export function CsvButton({
   visible,
 }: {
   filename: string;
-  rows: Array<Record<string, string | number>>;
+  rows: Array<Record<string, string | number>> | (() => Array<Record<string, string | number>>);
   label?: string;
   visible?: Record<string, boolean>;
 }) {
   return (
-    <Button variant="outline" onClick={() => saveCsv(filename, () => visibleCsv(rows, visible))}>
+    <Button
+      variant="outline"
+      onClick={() =>
+        saveCsv(filename, () => visibleCsv(typeof rows === "function" ? rows() : rows, visible))
+      }
+    >
       <Download />
       {label}
     </Button>

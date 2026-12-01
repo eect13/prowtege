@@ -3825,14 +3825,18 @@ function bumpMonthly(iso: string, dayOfMonth: number): string {
 export function postRecurring(data: FinanceData, id: string): FinanceData {
   const item = (data.recurrences ?? []).find((r) => r.id === id);
   if (!item || !item.active) throw new Error("Recurring item not found.");
-  const vendor = data.vendors.find((v) => v.id === item.vendorId);
-  if (!vendor) throw new Error("Vendor is no longer on file.");
+  const vendor = item.vendorId ? data.vendors.find((v) => v.id === item.vendorId) : undefined;
+  if (item.kind === "bill") {
+    if (!vendor) throw new Error("Vendor is no longer on file.");
+  } else if (item.vendorId && !vendor) {
+    throw new Error("Vendor is no longer on file.");
+  }
   let next = data;
   if (item.kind === "check") {
     next = issueCheck(next, {
       bankId: item.bankId,
-      payee: vendor.name,
-      vendorId: vendor.id,
+      payee: vendor?.name ?? item.name,
+      vendorId: vendor?.id,
       issueDate: item.nextDate,
       postDate: item.nextDate,
       amount: item.amount,
@@ -3840,6 +3844,7 @@ export function postRecurring(data: FinanceData, id: string): FinanceData {
       accountId: item.accountId,
     });
   } else {
+    if (!vendor) throw new Error("Vendor is no longer on file.");
     next = createBill(next, {
       vendorId: vendor.id,
       date: item.nextDate,

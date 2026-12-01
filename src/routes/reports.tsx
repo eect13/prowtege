@@ -33,12 +33,10 @@ import { useGlobalPeriod } from "@/lib/period-store";
 import { useReportViewCount, useSyncBusyStatus } from "@/components/status-bar";
 import {
   balanceSheet,
+  cashByBankId,
   cashFlowStatement,
   fiscalStartOn,
   incomeStatement,
-  safekeepingCash,
-  spendableCash,
-  totalCash,
   trialBalance,
   vatBalances,
   type BalanceSheetReport,
@@ -133,21 +131,63 @@ function ReportsPage() {
   const [ageSortVal, setAgeSortVal] = useState("due:asc");
   const [tbSortVal, setTbSortVal] = useState("account:asc");
   const [plSortVal, setPlSortVal] = useState("account:asc");
-  const tb = useMemo(() => trialBalance(data, asOf), [data, asOf]);
+const EMPTY_BS: BalanceSheetReport = {
+  assets: [],
+  liabilities: [],
+  equity: [],
+  totalAssets: 0,
+  totalLiabilities: 0,
+  totalEquity: 0,
+  currentEarnings: 0,
+  totalLiabilitiesAndEquity: 0,
+  balanced: true,
+};
+const EMPTY_CF: CashFlowReport = {
+  beginningCash: 0,
+  endingCash: 0,
+  netChange: 0,
+  operating: [],
+  investing: [],
+  financing: [],
+  netOperating: 0,
+  netInvesting: 0,
+  netFinancing: 0,
+  reconciled: true,
+};
+const EMPTY_PL: ReturnType<typeof incomeStatement> = {
+  income: 0,
+  expense: 0,
+  net: 0,
+  byAccount: [],
+};
+
+  const tb = useMemo(() => (tab === "tb" ? trialBalance(data, asOf) : []), [tab, data, asOf]);
   const plFrom = useMemo(() => {
     if (globalPeriod.from && (!asOf || globalPeriod.from <= asOf)) return globalPeriod.from;
     return fiscalStartOn(data, asOf);
   }, [globalPeriod.from, asOf, data]);
-  const pl = useMemo(() => incomeStatement(data, asOf, plFrom), [data, asOf, plFrom]);
-  const bs = useMemo(() => balanceSheet(data, asOf), [data, asOf]);
-  const cf = useMemo(() => cashFlowStatement(data, plFrom, asOf), [data, plFrom, asOf]);
-  const cashSpendable = useMemo(() => spendableCash(data, asOf), [data, asOf]);
-  const cashSafekeeping = useMemo(() => safekeepingCash(data, asOf), [data, asOf]);
-  const cashTotal = useMemo(() => totalCash(data, asOf), [data, asOf]);
-  const debit = tb.reduce((s, r) => s + r.debit, 0);
-  const credit = tb.reduce((s, r) => s + r.credit, 0);
-  const ar = useMemo(() => arAging(data, asOf), [data, asOf]);
-  const ap = useMemo(() => apAging(data, asOf), [data, asOf]);
+  const pl = useMemo(() => (tab === "pl" ? incomeStatement(data, asOf, plFrom) : EMPTY_PL), [tab, data, asOf, plFrom]);
+  const bs = useMemo(() => (tab === "bs" ? balanceSheet(data, asOf) : EMPTY_BS), [tab, data, asOf]);
+  const cf = useMemo(() => (tab === "cf" ? cashFlowStatement(data, plFrom, asOf) : EMPTY_CF), [tab, data, plFrom, asOf]);
+  const { spendable: cashSpendable, safekeeping: cashSafekeeping, total: cashTotal } = useMemo(() => {
+    if (tab !== "tb") return { spendable: 0, safekeeping: 0, total: 0 };
+    const byBank = cashByBankId(data, asOf);
+    let spendable = 0;
+    let safekeeping = 0;
+    let total = 0;
+    for (const bank of data.banks) {
+      const bal = byBank[bank.id] ?? 0;
+      if (bank.archived && (!asOf || bal === 0)) continue;
+      total += bal;
+      if (bank.isSafekeeping) safekeeping += bal;
+      else spendable += bal;
+    }
+    return { spendable, safekeeping, total };
+  }, [tab, data, asOf]);
+  const debit = useMemo(() => tb.reduce((s, r) => s + r.debit, 0), [tb]);
+  const credit = useMemo(() => tb.reduce((s, r) => s + r.credit, 0), [tb]);
+  const ar = useMemo(() => (tab === "aging" ? arAging(data, asOf) : []), [tab, data, asOf]);
+  const ap = useMemo(() => (tab === "aging" ? apAging(data, asOf) : []), [tab, data, asOf]);
   const q = deferredQuery.trim().toLowerCase();
   const arVisible = useMemo(
     () =>
@@ -195,7 +235,7 @@ function ReportsPage() {
         : pl.net,
     [plFiltered, plVisible, pl.net],
   );
-  const payrollCsvRows = useMemo(() => {
+  const buildPayrollCsvRows = () => {
     if (showPhPayroll) {
       const p = payrollRemittance(data, asOf);
       if (!remittanceIsEmpty(p)) {
@@ -212,7 +252,12 @@ function ReportsPage() {
       if (roster.rows.length > 0) return rosterStatutoryCsvRows(roster);
     }
     return employeeRows(data);
-  }, [showPhPayroll, data, asOf]);
+  };
+  const payrollCount = useMemo(
+    () => (tab === "payroll" ? buildPayrollCsvRows().length : 0),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [tab, showPhPayroll, data, asOf],
+  );
   useReportViewCount(
     "report lines",
     tab === "aging"
@@ -228,7 +273,7 @@ function ReportsPage() {
               : tab === "fx"
                 ? settings.fxRates.length
                 : tab === "payroll"
-                  ? payrollCsvRows.length
+                  ? payrollCount
                   : tbVisible.length,
   );
   const packed = packedThrough(data);
@@ -258,7 +303,7 @@ function ReportsPage() {
                             ? `fx-rates-${asOf}.csv`
                             : `trial-balance-${asOf}.csv`
             }
-            rows={
+            rows={() =>
               tab === "aging"
                 ? [
                     ...arVisible.map((r) => ({ side: "Receivable", row: r })),
@@ -287,7 +332,7 @@ function ReportsPage() {
                           ? genericVatCsvRows(data, asOf)
                           : vatSummaryRows(data, asOf)
                         : tab === "payroll"
-                          ? payrollCsvRows
+                          ? buildPayrollCsvRows()
                           : tab === "fx"
                             ? settings.fxRates.map((fx) => ({
                                 From: fx.from,
@@ -1251,6 +1296,27 @@ function PlTable({
   );
 }
 
+const BS_CHIPS = [
+  { id: "account", label: "Account" },
+  { id: "balance", label: "Balance" },
+] as const;
+const BS_VIS_IDS = BS_CHIPS.map((c) => c.id);
+const BS_COLS = {
+  account: 300,
+  balance: 180,
+} as const;
+const CF_CHIPS = [
+  { id: "date", label: "Date" },
+  { id: "description", label: "Activity" },
+  { id: "amount", label: "Amount" },
+] as const;
+const CF_VIS_IDS = CF_CHIPS.map((c) => c.id);
+const CF_COLS = {
+  date: 112,
+  description: 300,
+  amount: 176,
+} as const;
+
 function BalanceSheetView({
   bs,
   currency,
@@ -1264,11 +1330,81 @@ function BalanceSheetView({
   onQuery: (v: string) => void;
   asOf: string;
 }) {
+  const { openMenu } = useContextMenu();
+  const [view, setView] = useListView("reports-bs");
+  const [sectionFilter, setSectionFilter] = useState<"all" | "assets" | "liabilities" | "equity">("all");
+  const [sortVal, setSortVal] = useState("default");
+  const cols = useColWidths("prowtege-bs-cols", BS_COLS);
+  const colAligns = useColAligns("prowtege-bs-col-aligns", Object.keys(BS_COLS) as Array<keyof typeof BS_COLS>, {
+    account: "left",
+    balance: "right",
+  });
+  const vis = useColVisible("prowtege-bs-vis", BS_VIS_IDS);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  function fit(id: keyof typeof BS_COLS, label: string) {
+    const table = gridRef.current?.querySelector("table");
+    if (!table) return;
+    cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
+  }
+  function fitAll() {
+    if (vis.on.account !== false) fit("account", `Account (${formatDate(asOf)})`);
+    if (vis.on.balance !== false) fit("balance", "Balance");
+  }
+
+  const toggleSort = (col: string) => {
+    const parsed = sortVal === "default" ? null : parseSortVal(sortVal, "account", "asc");
+    if (parsed && parsed.key === col) {
+      setSortVal(`${col}:${parsed.dir === "asc" ? "desc" : "asc"}`);
+    } else {
+      setSortVal(`${col}:${col === "account" ? "asc" : "desc"}`);
+    }
+  };
+  const activeSort = sortVal === "default" ? null : parseSortVal(sortVal, "account", "asc");
+
   const match = (code: string, name: string) =>
-    !query || `${code} ${name}`.toLowerCase().includes(query);
-  const assets = bs.assets.filter((r) => match(r.account.code, r.account.name));
-  const liabilities = bs.liabilities.filter((r) => match(r.account.code, r.account.name));
-  const equity = bs.equity.filter((r) => match(r.account.code, r.account.name));
+    !query || `${code} ${name}`.toLowerCase().includes(query.toLowerCase());
+  const sortRows = <T extends { account: { code: string; name: string }; balance: number }>(rows: T[]) => {
+    if (!activeSort) return rows;
+    return sortEntries(rows, activeSort.key, activeSort.dir, {
+      account: (r) => `${r.account.code} ${r.account.name}`,
+      balance: (r) => r.balance,
+    });
+  };
+  const assets = sortRows(bs.assets.filter((r) => match(r.account.code, r.account.name)));
+  const liabilities = sortRows(bs.liabilities.filter((r) => match(r.account.code, r.account.name)));
+  const equity = sortRows(bs.equity.filter((r) => match(r.account.code, r.account.name)));
+
+  const showAssets = sectionFilter === "all" || sectionFilter === "assets";
+  const showLiabilities = sectionFilter === "all" || sectionFilter === "liabilities";
+  const showEquity = sectionFilter === "all" || sectionFilter === "equity";
+
+  const cardItems = useMemo(() => {
+    const out: Array<{ id: string; section: string; label: string; amount: number; signed?: boolean; total?: boolean }> = [];
+    if (showAssets) {
+      for (const r of assets) out.push({ id: `a:${r.account.id}`, section: "Assets", label: `${r.account.code} ${r.account.name}`, amount: r.balance });
+      out.push({ id: "a:total", section: "Assets", label: "Total Assets", amount: bs.totalAssets, total: true });
+    }
+    if (showLiabilities) {
+      for (const r of liabilities) out.push({ id: `l:${r.account.id}`, section: "Liabilities", label: `${r.account.code} ${r.account.name}`, amount: r.balance });
+      out.push({ id: "l:total", section: "Liabilities", label: "Total Liabilities", amount: bs.totalLiabilities, total: true });
+    }
+    if (showEquity) {
+      for (const r of equity) out.push({ id: `e:${r.account.id}`, section: "Equity", label: `${r.account.code} ${r.account.name}`, amount: r.balance, signed: true });
+      if (match("", "Current-period net income")) {
+        out.push({ id: "e:earnings", section: "Equity", label: "Current-period net income", amount: bs.currentEarnings, signed: true });
+      }
+      out.push({ id: "e:total", section: "Equity", label: "Total Equity", amount: bs.totalEquity, signed: true, total: true });
+    }
+    out.push({ id: "le:total", section: "Summary", label: "Total Liabilities & Equity", amount: bs.totalLiabilitiesAndEquity, total: true });
+    return out;
+  }, [assets, liabilities, equity, showAssets, showLiabilities, showEquity, bs.totalAssets, bs.totalLiabilities, bs.currentEarnings, bs.totalEquity, bs.totalLiabilitiesAndEquity, query]);
+
+  const visibleKeys = (Object.keys(BS_COLS) as Array<keyof typeof BS_COLS>).filter((id) => vis.on[id] !== false);
+  const colSpan = Math.max(1, visibleKeys.length);
+  const accountAlign = colAligns.aligns.account ?? "left";
+  const balanceAlign = colAligns.aligns.balance ?? "right";
+
   return (
     <div className="space-y-4">
       <div className="stat-grid stat-grid-4">
@@ -1291,68 +1427,238 @@ function BalanceSheetView({
           </p>
         </div>
       </div>
-      <ListToolbar query={query} onQuery={onQuery} placeholder="Search balance sheet account" label="Search balance sheet" />
-      <div className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              <th className="px-4 py-2.5 text-left font-medium">Account ({formatDate(asOf)})</th>
-              <th className="px-4 py-2.5 text-right font-medium">Balance</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr className="bg-muted/35">
-              <td colSpan={2} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Assets</td>
-            </tr>
-            {assets.map((r) => (
-              <tr key={r.account.id} className="border-b border-border/60">
-                <td className="px-4 py-2"><span className="text-muted-foreground">{r.account.code}</span> {r.account.name}</td>
-                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={r.balance} currency={currency} /></td>
+      <ListToolbar query={query} onQuery={onQuery} placeholder="Search balance sheet account" label="Search balance sheet">
+        <ListFilters
+          selects={[
+            {
+              label: "Section",
+              value: sectionFilter,
+              options: [
+                { value: "all", label: "All sections" },
+                { value: "assets", label: "Assets" },
+                { value: "liabilities", label: "Liabilities" },
+                { value: "equity", label: "Equity" },
+              ],
+              onChange: (v) => setSectionFilter(v as typeof sectionFilter),
+            },
+          ]}
+          sortValue={sortVal}
+          sortOptions={[
+            { value: "default", label: "Statement order" },
+            { value: "account:asc", label: "Account A–Z" },
+            { value: "account:desc", label: "Account Z–A" },
+            { value: "balance:desc", label: "Balance · high–low" },
+            { value: "balance:asc", label: "Balance · low–high" },
+          ]}
+          onSort={setSortVal}
+          onClear={() => {
+            setSectionFilter("all");
+            setSortVal("default");
+            onQuery("");
+          }}
+        />
+        <ListViewMenu
+          layout={view}
+          onLayout={setView}
+          hiddenCount={view === "list" ? vis.hiddenCount : undefined}
+          extra={view === "list" ? viewColumnExtra(BS_CHIPS, vis) : undefined}
+          onFitAll={view === "list" ? fitAll : undefined}
+          onResetWidths={view === "list" ? cols.resetWidths : undefined}
+        />
+      </ListToolbar>
+      {view === "grid" ? (
+        <CardGrid items={cardItems} empty="No matching accounts." getId={(item) => item.id}>
+          {(item) => (
+            <div className={cn("item-card", item.total && "bg-muted/25")}>
+              <span className="item-card-meta text-xs text-muted-foreground">{item.section}</span>
+              <span className={cn("item-card-title block min-w-0 break-words", item.total ? "font-semibold" : "font-medium")}>
+                {item.label}
+              </span>
+              <Money amount={item.amount} currency={currency} signed={item.signed} className="item-card-amount mt-1 font-medium tabular-nums" />
+            </div>
+          )}
+        </CardGrid>
+      ) : (
+        <div ref={gridRef} className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
+          <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
+            <colgroup>
+              {visibleKeys.map((id) => (
+                <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
+              ))}
+            </colgroup>
+            <thead>
+              <tr className="border-b border-border text-muted-foreground">
+                {vis.on.account !== false ? (
+                  <SortHeader
+                    label={`Account (${formatDate(asOf)})`}
+                    column="account"
+                    sortKey={activeSort?.key ?? ""}
+                    dir={activeSort?.dir ?? "asc"}
+                    onToggle={toggleSort}
+                    width={cols.widths.account}
+                    onWidth={(n) => cols.setWidth("account", n)}
+                    onFit={() => fit("account", `Account (${formatDate(asOf)})`)}
+                    align={accountAlign}
+                    onAlign={(a) => colAligns.setAlign("account", a)}
+                    fill
+                  />
+                ) : null}
+                {vis.on.balance !== false ? (
+                  <SortHeader
+                    label="Balance"
+                    column="balance"
+                    sortKey={activeSort?.key ?? ""}
+                    dir={activeSort?.dir ?? "desc"}
+                    onToggle={toggleSort}
+                    width={cols.widths.balance}
+                    onWidth={(n) => cols.setWidth("balance", n)}
+                    onFit={() => fit("balance", "Balance")}
+                    align={balanceAlign}
+                    onAlign={(a) => colAligns.setAlign("balance", a)}
+                    fill={vis.on.account === false}
+                  />
+                ) : null}
               </tr>
-            ))}
-            <tr className="border-b border-border bg-muted/20 font-medium">
-              <td className="px-4 py-2">Total Assets</td>
-              <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={bs.totalAssets} currency={currency} /></td>
-            </tr>
-            <tr className="bg-muted/35">
-              <td colSpan={2} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Liabilities</td>
-            </tr>
-            {liabilities.map((r) => (
-              <tr key={r.account.id} className="border-b border-border/60">
-                <td className="px-4 py-2"><span className="text-muted-foreground">{r.account.code}</span> {r.account.name}</td>
-                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={r.balance} currency={currency} /></td>
+            </thead>
+            <tbody>
+              {showAssets ? (
+                <>
+                  <tr className="bg-muted/35">
+                    <td colSpan={colSpan} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Assets</td>
+                  </tr>
+                  {assets.map((r) => (
+                    <tr
+                      key={r.account.id}
+                      className="border-b border-border/60"
+                      onContextMenu={(e) =>
+                        openMenu(e, [
+                          { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${r.account.code} ${r.account.name}`, "account") },
+                          ...copyMoneyEntries(r.balance, currency, "balance"),
+                        ])
+                      }
+                    >
+                      {vis.on.account !== false ? (
+                        <td className={cn("px-4 py-2", alignClass(accountAlign))} data-col="account" data-align={accountAlign}>
+                          <span className="text-muted-foreground">{r.account.code}</span> {r.account.name}
+                        </td>
+                      ) : null}
+                      {vis.on.balance !== false ? (
+                        <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
+                          <Money amount={r.balance} currency={currency} />
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                  <tr className="border-b border-border bg-muted/20 font-medium">
+                    {vis.on.account !== false ? <td className="px-4 py-2">Total Assets</td> : null}
+                    {vis.on.balance !== false ? (
+                      <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
+                        <Money amount={bs.totalAssets} currency={currency} />
+                      </td>
+                    ) : null}
+                  </tr>
+                </>
+              ) : null}
+              {showLiabilities ? (
+                <>
+                  <tr className="bg-muted/35">
+                    <td colSpan={colSpan} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Liabilities</td>
+                  </tr>
+                  {liabilities.map((r) => (
+                    <tr
+                      key={r.account.id}
+                      className="border-b border-border/60"
+                      onContextMenu={(e) =>
+                        openMenu(e, [
+                          { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${r.account.code} ${r.account.name}`, "account") },
+                          ...copyMoneyEntries(r.balance, currency, "balance"),
+                        ])
+                      }
+                    >
+                      {vis.on.account !== false ? (
+                        <td className={cn("px-4 py-2", alignClass(accountAlign))} data-col="account" data-align={accountAlign}>
+                          <span className="text-muted-foreground">{r.account.code}</span> {r.account.name}
+                        </td>
+                      ) : null}
+                      {vis.on.balance !== false ? (
+                        <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
+                          <Money amount={r.balance} currency={currency} />
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                  <tr className="border-b border-border bg-muted/20 font-medium">
+                    {vis.on.account !== false ? <td className="px-4 py-2">Total Liabilities</td> : null}
+                    {vis.on.balance !== false ? (
+                      <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
+                        <Money amount={bs.totalLiabilities} currency={currency} />
+                      </td>
+                    ) : null}
+                  </tr>
+                </>
+              ) : null}
+              {showEquity ? (
+                <>
+                  <tr className="bg-muted/35">
+                    <td colSpan={colSpan} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Equity</td>
+                  </tr>
+                  {equity.map((r) => (
+                    <tr
+                      key={r.account.id}
+                      className="border-b border-border/60"
+                      onContextMenu={(e) =>
+                        openMenu(e, [
+                          { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${r.account.code} ${r.account.name}`, "account") },
+                          ...copyMoneyEntries(r.balance, currency, "balance"),
+                        ])
+                      }
+                    >
+                      {vis.on.account !== false ? (
+                        <td className={cn("px-4 py-2", alignClass(accountAlign))} data-col="account" data-align={accountAlign}>
+                          <span className="text-muted-foreground">{r.account.code}</span> {r.account.name}
+                        </td>
+                      ) : null}
+                      {vis.on.balance !== false ? (
+                        <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
+                          <Money amount={r.balance} currency={currency} signed />
+                        </td>
+                      ) : null}
+                    </tr>
+                  ))}
+                  {match("", "Current-period net income") ? (
+                    <tr className="border-b border-border/60">
+                      {vis.on.account !== false ? (
+                        <td className={cn("px-4 py-2", alignClass(accountAlign))} data-col="account" data-align={accountAlign}>Current-period net income</td>
+                      ) : null}
+                      {vis.on.balance !== false ? (
+                        <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
+                          <Money amount={bs.currentEarnings} currency={currency} signed />
+                        </td>
+                      ) : null}
+                    </tr>
+                  ) : null}
+                  <tr className="border-b border-border bg-muted/20 font-medium">
+                    {vis.on.account !== false ? <td className="px-4 py-2">Total Equity</td> : null}
+                    {vis.on.balance !== false ? (
+                      <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
+                        <Money amount={bs.totalEquity} currency={currency} signed />
+                      </td>
+                    ) : null}
+                  </tr>
+                </>
+              ) : null}
+              <tr className="font-semibold">
+                {vis.on.account !== false ? <td className="px-4 py-2.5">Total Liabilities &amp; Equity</td> : null}
+                {vis.on.balance !== false ? (
+                  <td className={cn("px-4 py-2.5 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
+                    <Money amount={bs.totalLiabilitiesAndEquity} currency={currency} />
+                  </td>
+                ) : null}
               </tr>
-            ))}
-            <tr className="border-b border-border bg-muted/20 font-medium">
-              <td className="px-4 py-2">Total Liabilities</td>
-              <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={bs.totalLiabilities} currency={currency} /></td>
-            </tr>
-            <tr className="bg-muted/35">
-              <td colSpan={2} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Equity</td>
-            </tr>
-            {equity.map((r) => (
-              <tr key={r.account.id} className="border-b border-border/60">
-                <td className="px-4 py-2"><span className="text-muted-foreground">{r.account.code}</span> {r.account.name}</td>
-                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={r.balance} currency={currency} signed /></td>
-              </tr>
-            ))}
-            {match("", "Current-period net income") ? (
-              <tr className="border-b border-border/60">
-                <td className="px-4 py-2">Current-period net income</td>
-                <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={bs.currentEarnings} currency={currency} signed /></td>
-              </tr>
-            ) : null}
-            <tr className="border-b border-border bg-muted/20 font-medium">
-              <td className="px-4 py-2">Total Equity</td>
-              <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={bs.totalEquity} currency={currency} signed /></td>
-            </tr>
-            <tr className="font-semibold">
-              <td className="px-4 py-2.5">Total Liabilities &amp; Equity</td>
-              <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap"><Money amount={bs.totalLiabilitiesAndEquity} currency={currency} /></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
@@ -1372,13 +1678,74 @@ function CashFlowView({
   from: string;
   to: string;
 }) {
-  const filterRows = (rows: CashFlowReport["operating"]) =>
-    !query ? rows : rows.filter((r) => `${r.description} ${r.sourceType} ${r.date}`.toLowerCase().includes(query));
-  const sections = [
-    { title: "Operating activities", rows: filterRows(cf.operating), net: cf.netOperating },
-    { title: "Investing activities", rows: filterRows(cf.investing), net: cf.netInvesting },
-    { title: "Financing activities", rows: filterRows(cf.financing), net: cf.netFinancing },
+  const { openMenu } = useContextMenu();
+  const [view, setView] = useListView("reports-cf");
+  const [sectionFilter, setSectionFilter] = useState<"all" | "operating" | "investing" | "financing">("all");
+  const [sortVal, setSortVal] = useState("default");
+  const cols = useColWidths("prowtege-cf-cols", CF_COLS);
+  const colAligns = useColAligns("prowtege-cf-col-aligns", Object.keys(CF_COLS) as Array<keyof typeof CF_COLS>, {
+    date: "left",
+    description: "left",
+    amount: "right",
+  });
+  const vis = useColVisible("prowtege-cf-vis", CF_VIS_IDS);
+  const gridRef = useRef<HTMLDivElement>(null);
+
+  function fit(id: keyof typeof CF_COLS, label: string) {
+    const table = gridRef.current?.querySelector("table");
+    if (!table) return;
+    cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
+  }
+  function fitAll() {
+    if (vis.on.date !== false) fit("date", "Date");
+    if (vis.on.description !== false) fit("description", "Activity / Description");
+    if (vis.on.amount !== false) fit("amount", "Amount");
+  }
+
+  const toggleSort = (col: string) => {
+    const parsed = sortVal === "default" ? null : parseSortVal(sortVal, "date", "asc");
+    if (parsed && parsed.key === col) {
+      setSortVal(`${col}:${parsed.dir === "asc" ? "desc" : "asc"}`);
+    } else {
+      setSortVal(`${col}:${col === "amount" ? "desc" : "asc"}`);
+    }
+  };
+  const activeSort = sortVal === "default" ? null : parseSortVal(sortVal, "date", "asc");
+
+  const filterRows = (rows: CashFlowReport["operating"]) => {
+    const q = query.toLowerCase();
+    const filtered = !q ? rows : rows.filter((r) => `${r.description} ${r.sourceType} ${r.date}`.toLowerCase().includes(q));
+    if (!activeSort) return filtered;
+    return sortEntries(filtered, activeSort.key, activeSort.dir, {
+      date: (r) => r.date,
+      description: (r) => r.description,
+      amount: (r) => r.amount,
+    });
+  };
+  const allSections = [
+    { key: "operating" as const, title: "Operating activities", rows: filterRows(cf.operating), net: cf.netOperating },
+    { key: "investing" as const, title: "Investing activities", rows: filterRows(cf.investing), net: cf.netInvesting },
+    { key: "financing" as const, title: "Financing activities", rows: filterRows(cf.financing), net: cf.netFinancing },
   ];
+  const sections = sectionFilter === "all" ? allSections : allSections.filter((s) => s.key === sectionFilter);
+  const cardItems = useMemo(() => {
+    const out: Array<{ id: string; section: string; date?: string; label: string; amount: number; signed?: boolean; total?: boolean }> = [];
+    for (const sec of sections) {
+      for (const r of sec.rows) {
+        out.push({ id: r.id, section: sec.title, date: formatDate(r.date), label: r.description, amount: r.amount, signed: true });
+      }
+      out.push({ id: `${sec.key}:net`, section: sec.title, label: `Net ${sec.title.toLowerCase()}`, amount: sec.net, signed: true, total: true });
+    }
+    out.push({ id: "cf:ending", section: "Summary", label: `Ending cash (${formatDate(to)})`, amount: cf.endingCash, total: true });
+    return out;
+  }, [sections, cf.endingCash, to]);
+
+  const visibleKeys = (Object.keys(CF_COLS) as Array<keyof typeof CF_COLS>).filter((id) => vis.on[id] !== false);
+  const colSpan = Math.max(1, visibleKeys.length);
+  const dateAlign = colAligns.aligns.date ?? "left";
+  const descAlign = colAligns.aligns.description ?? "left";
+  const amountAlign = colAligns.aligns.amount ?? "right";
+
   return (
     <div className="space-y-4">
       <div className="stat-grid stat-grid-4">
@@ -1399,55 +1766,189 @@ function CashFlowView({
           <p className="stat-value"><Money amount={cf.endingCash} currency={currency} /></p>
         </div>
       </div>
-      <ListToolbar query={query} onQuery={onQuery} placeholder="Search cash flow activity" label="Search cash flow" />
+      <ListToolbar query={query} onQuery={onQuery} placeholder="Search cash flow activity" label="Search cash flow">
+        <ListFilters
+          selects={[
+            {
+              label: "Section",
+              value: sectionFilter,
+              options: [
+                { value: "all", label: "All activities" },
+                { value: "operating", label: "Operating" },
+                { value: "investing", label: "Investing" },
+                { value: "financing", label: "Financing" },
+              ],
+              onChange: (v) => setSectionFilter(v as typeof sectionFilter),
+            },
+          ]}
+          sortValue={sortVal}
+          sortOptions={[
+            { value: "default", label: "Statement order" },
+            { value: "date:desc", label: "Newest date" },
+            { value: "date:asc", label: "Oldest date" },
+            { value: "description:asc", label: "Activity A–Z" },
+            { value: "amount:desc", label: "Amount · high–low" },
+            { value: "amount:asc", label: "Amount · low–high" },
+          ]}
+          onSort={setSortVal}
+          onClear={() => {
+            setSectionFilter("all");
+            setSortVal("default");
+            onQuery("");
+          }}
+        />
+        <ListViewMenu
+          layout={view}
+          onLayout={setView}
+          hiddenCount={view === "list" ? vis.hiddenCount : undefined}
+          extra={view === "list" ? viewColumnExtra(CF_CHIPS, vis) : undefined}
+          onFitAll={view === "list" ? fitAll : undefined}
+          onResetWidths={view === "list" ? cols.resetWidths : undefined}
+        />
+      </ListToolbar>
       <p className="text-xs text-muted-foreground">
         Period {formatDate(from)} – {formatDate(to)} · {cf.reconciled ? "Cash bridge reconciles cleanly" : "Cash bridge discrepancy detected"}.
       </p>
-      <div className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              <th className="px-4 py-2.5 text-left font-medium">Date</th>
-              <th className="px-4 py-2.5 text-left font-medium">Activity / Description</th>
-              <th className="px-4 py-2.5 text-right font-medium">Amount</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sections.map((sec) => (
-              <Fragment key={sec.title}>
-                <tr className="bg-muted/35">
-                  <td colSpan={3} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{sec.title}</td>
-                </tr>
-                {sec.rows.length === 0 ? (
-                  <tr className="border-b border-border/60 text-muted-foreground">
-                    <td className="px-4 py-2">—</td>
-                    <td className="px-4 py-2">No cash entries</td>
-                    <td className="px-4 py-2 text-right tabular-nums"><Money amount={0} currency={currency} /></td>
+      {view === "grid" ? (
+        <CardGrid items={cardItems} empty="No cash entries." getId={(item) => item.id}>
+          {(item) => (
+            <div className={cn("item-card", item.total && "bg-muted/25")}>
+              <span className="item-card-meta text-xs text-muted-foreground">
+                {item.section}{item.date ? ` · ${item.date}` : ""}
+              </span>
+              <span className={cn("item-card-title block min-w-0 break-words", item.total ? "font-semibold" : "font-medium")}>
+                {item.label}
+              </span>
+              <Money amount={item.amount} currency={currency} signed={item.signed} className="item-card-amount mt-1 font-medium tabular-nums" />
+            </div>
+          )}
+        </CardGrid>
+      ) : (
+        <div ref={gridRef} className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
+          <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
+            <colgroup>
+              {visibleKeys.map((id) => (
+                <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
+              ))}
+            </colgroup>
+            <thead>
+              <tr className="border-b border-border text-muted-foreground">
+                {vis.on.date !== false ? (
+                  <SortHeader
+                    label="Date"
+                    column="date"
+                    sortKey={activeSort?.key ?? ""}
+                    dir={activeSort?.dir ?? "asc"}
+                    onToggle={toggleSort}
+                    width={cols.widths.date}
+                    onWidth={(n) => cols.setWidth("date", n)}
+                    onFit={() => fit("date", "Date")}
+                    align={dateAlign}
+                    onAlign={(a) => colAligns.setAlign("date", a)}
+                  />
+                ) : null}
+                {vis.on.description !== false ? (
+                  <SortHeader
+                    label="Activity / Description"
+                    column="description"
+                    sortKey={activeSort?.key ?? ""}
+                    dir={activeSort?.dir ?? "asc"}
+                    onToggle={toggleSort}
+                    width={cols.widths.description}
+                    onWidth={(n) => cols.setWidth("description", n)}
+                    onFit={() => fit("description", "Activity / Description")}
+                    align={descAlign}
+                    onAlign={(a) => colAligns.setAlign("description", a)}
+                    fill
+                  />
+                ) : null}
+                {vis.on.amount !== false ? (
+                  <SortHeader
+                    label="Amount"
+                    column="amount"
+                    sortKey={activeSort?.key ?? ""}
+                    dir={activeSort?.dir ?? "desc"}
+                    onToggle={toggleSort}
+                    width={cols.widths.amount}
+                    onWidth={(n) => cols.setWidth("amount", n)}
+                    onFit={() => fit("amount", "Amount")}
+                    align={amountAlign}
+                    onAlign={(a) => colAligns.setAlign("amount", a)}
+                    fill={vis.on.description === false}
+                  />
+                ) : null}
+              </tr>
+            </thead>
+            <tbody>
+              {sections.map((sec) => (
+                <Fragment key={sec.title}>
+                  <tr className="bg-muted/35">
+                    <td colSpan={colSpan} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{sec.title}</td>
                   </tr>
-                ) : (
-                  sec.rows.map((r) => (
-                    <tr key={r.id} className="border-b border-border/60">
-                      <td className="px-4 py-2 whitespace-nowrap tabular-nums text-muted-foreground">{formatDate(r.date)}</td>
-                      <td className="px-4 py-2">{r.description}</td>
-                      <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={r.amount} currency={currency} signed /></td>
+                  {sec.rows.length === 0 ? (
+                    <tr className="border-b border-border/60 text-muted-foreground">
+                      {vis.on.date !== false ? <td className="px-4 py-2">—</td> : null}
+                      {vis.on.description !== false ? <td className="px-4 py-2">No cash entries</td> : null}
+                      {vis.on.amount !== false ? (
+                        <td className={cn("px-4 py-2 tabular-nums", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
+                          <Money amount={0} currency={currency} />
+                        </td>
+                      ) : null}
                     </tr>
-                  ))
-                )}
-                <tr className="border-b border-border bg-muted/20 font-medium">
-                  <td className="px-4 py-2" />
-                  <td className="px-4 py-2">Net {sec.title.toLowerCase()}</td>
-                  <td className="px-4 py-2 text-right tabular-nums whitespace-nowrap"><Money amount={sec.net} currency={currency} signed /></td>
-                </tr>
-              </Fragment>
-            ))}
-            <tr className="font-semibold">
-              <td className="px-4 py-2.5" />
-              <td className="px-4 py-2.5">Ending cash</td>
-              <td className="px-4 py-2.5 text-right tabular-nums whitespace-nowrap"><Money amount={cf.endingCash} currency={currency} /></td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+                  ) : (
+                    sec.rows.map((r) => (
+                      <tr
+                        key={r.id}
+                        className="border-b border-border/60"
+                        onContextMenu={(e) =>
+                          openMenu(e, [
+                            { label: "Copy activity", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${formatDate(r.date)} ${r.description}`, "activity") },
+                            ...copyMoneyEntries(r.amount, currency, "amount"),
+                          ])
+                        }
+                      >
+                        {vis.on.date !== false ? (
+                          <td className={cn("px-4 py-2 whitespace-nowrap tabular-nums text-muted-foreground", alignClass(dateAlign))} data-col="date" data-align={dateAlign}>
+                            {formatDate(r.date)}
+                          </td>
+                        ) : null}
+                        {vis.on.description !== false ? (
+                          <td className={cn("px-4 py-2", alignClass(descAlign))} data-col="description" data-align={descAlign}>
+                            {r.description}
+                          </td>
+                        ) : null}
+                        {vis.on.amount !== false ? (
+                          <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
+                            <Money amount={r.amount} currency={currency} signed />
+                          </td>
+                        ) : null}
+                      </tr>
+                    ))
+                  )}
+                  <tr className="border-b border-border bg-muted/20 font-medium">
+                    {vis.on.date !== false ? <td className="px-4 py-2" /> : null}
+                    {vis.on.description !== false ? <td className="px-4 py-2">Net {sec.title.toLowerCase()}</td> : null}
+                    {vis.on.amount !== false ? (
+                      <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
+                        <Money amount={sec.net} currency={currency} signed />
+                      </td>
+                    ) : null}
+                  </tr>
+                </Fragment>
+              ))}
+              <tr className="font-semibold">
+                {vis.on.date !== false ? <td className="px-4 py-2.5" /> : null}
+                {vis.on.description !== false ? <td className="px-4 py-2.5">Ending cash</td> : null}
+                {vis.on.amount !== false ? (
+                  <td className={cn("px-4 py-2.5 tabular-nums whitespace-nowrap", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
+                    <Money amount={cf.endingCash} currency={currency} />
+                  </td>
+                ) : null}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

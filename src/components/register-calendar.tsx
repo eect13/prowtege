@@ -785,7 +785,7 @@ function DayPanel({
       {lines.length === 0 ? (
         <p className="px-4 py-5 text-center text-sm text-muted-foreground">No cash transactions on this day.</p>
       ) : (
-        <ul>
+        <ul className="max-h-[calc(100vh-12rem)] overflow-y-auto">
           {lines.map((line) => {
             const bank = banksById.get(line.bankId);
             const movable = canReschedule(line);

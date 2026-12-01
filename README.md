@@ -1,4 +1,4 @@
-# Prowtege v5.8.1
+# Prowtege v5.8.2
 
 **Offline-first double-entry treasury & accounting ledger** built for desktop (Tauri 2), Android (APK), and local static web — with zero cloud dependency, accounts, or subscriptions.
 
@@ -28,8 +28,8 @@ Pacific Harbor Trading is the built-in **5-year Philippine sample company** (**1
 ## Download Latest Release
 
 Prebuilt offline installers are published on [GitHub Releases](https://github.com/eect13/prowtege/releases/latest):
-- **Windows:** `Prowtege_5.8.1_x64-setup.exe` (NSIS) or `Prowtege_5.8.1_x64_en-US.msi` (MSI)
-- **Android:** `prowtege-v5.8.1-arm64-release.apk`
+- **Windows:** `Prowtege_5.8.2_x64-setup.exe` (NSIS) or `Prowtege_5.8.2_x64_en-US.msi` (MSI)
+- **Android:** `prowtege-v5.8.2-arm64-release.apk`
 - **Web (Static):** Built via `npm run deploy:web` or `node scripts/pack-web.mjs` (`builds/web/`, serve with `node builds/web/serve.mjs`)
 
 ## Install & Build Output (`builds/`)

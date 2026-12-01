@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { DateInput } from "@/components/date-input";
 import { FilterPills } from "@/components/filter-pills";
+import { ListViewMenu } from "@/components/list-view-menu";
 import { PartyCombo } from "@/components/party-combo";
 import { BankCombo } from "@/components/bank-combo";
 import { toast } from "sonner";
@@ -189,6 +190,20 @@ export function CustomerPayment({
   const allocCols = useColWidths("prowtege-receive-alloc-cols", ALLOC_COLS);
   const allocAligns = useColAligns("prowtege-receive-alloc-col-aligns", Object.keys(ALLOC_COLS) as Array<keyof typeof ALLOC_COLS>);
   const allocRef = useRef<HTMLDivElement>(null);
+  function fitAllAlloc() {
+    const table = allocRef.current?.querySelector("table");
+    if (!table) return;
+    const headers: Record<keyof typeof ALLOC_COLS, string> = {
+      date: "Date",
+      number: "Invoice no.",
+      orig: "Orig",
+      due: "Due",
+      payment: "Apply",
+    };
+    (Object.keys(ALLOC_COLS) as Array<keyof typeof ALLOC_COLS>).forEach((id) => {
+      allocCols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: headers[id] }));
+    });
+  }
 
   const isVoid = receipt?.status === "void";
   const isReconciled = receipt?.recon === "reconciled";
@@ -470,7 +485,16 @@ export function CustomerPayment({
             placeholder={isWalkInCashSale ? "Customer or walk-in name" : "Type a customer"}
             invalid={!form.customerId && !isWalkInCashSale && Boolean(form.receivedFrom)}
             onChoose={chooseCustomer}
-            onName={(receivedFrom) => setForm((prev) => ({ ...prev, receivedFrom, customerId: "" }))}
+            onName={(receivedFrom) =>
+              setForm((prev) => {
+                const curCust = data.customers.find((c) => c.id === prev.customerId);
+                const keepId =
+                  curCust && curCust.name.trim().toLowerCase() === receivedFrom.trim().toLowerCase()
+                    ? prev.customerId
+                    : "";
+                return { ...prev, receivedFrom, customerId: keepId };
+              })
+            }
             onCreate={(name) => {
               const id = newId();
               addCustomer({ ...EMPTY_CUSTOMER, id, name });
@@ -577,17 +601,22 @@ export function CustomerPayment({
               aria-label="Search open invoices"
               className="max-w-md"
             />
-            <FilterPills
-              className="sm:ml-auto"
-              value={invFilter}
-              onChange={setInvFilter}
-              label="Invoice filter"
-              options={[
-                { id: "all", label: "All" },
-                { id: "open", label: "Unapplied" },
-                { id: "applied", label: "Applied" },
-              ]}
-            />
+            <div className="flex items-center gap-2 sm:ml-auto">
+              <FilterPills
+                value={invFilter}
+                onChange={setInvFilter}
+                label="Invoice filter"
+                options={[
+                  { id: "all", label: "All" },
+                  { id: "open", label: "Unapplied" },
+                  { id: "applied", label: "Applied" },
+                ]}
+              />
+              <ListViewMenu
+                onFitAll={fitAllAlloc}
+                onResetWidths={allocCols.resetWidths}
+              />
+            </div>
           </div>
           <div className="receive-alloc">
             <div ref={allocRef} className="list-grid">

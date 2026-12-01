@@ -1,6 +1,22 @@
-import { observeElementRect, useVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import { observeElementRect, useVirtualizer, useWindowVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { getWorkspaceScrollElement, listScrollMargin } from "@/lib/workspace-scroll";
+
+const CARD_VIRT_THRESHOLD = 60;
+
+function isWorkspaceWindowScrolled(): boolean {
+  if (typeof document === "undefined" || typeof getComputedStyle === "undefined") return false;
+  if (document.documentElement.dataset.stickyHeader === "off") return true;
+  const ws = getWorkspaceScrollElement();
+  if (!ws) return true;
+  const overflowY = getComputedStyle(ws).overflowY;
+  return overflowY === "visible" || overflowY === "clip";
+}
+
+function windowScrollMargin(node: HTMLElement | null): number {
+  if (!node || typeof window === "undefined") return 0;
+  return Math.max(0, node.getBoundingClientRect().top + window.scrollY);
+}
 
 /** Prevent initial 0-height collapsed table/grid containers from deadlocking virtual range at 0 rows. */
 export function observeNonZeroElementRect(
@@ -48,9 +64,11 @@ export function cardEstimateSize(baseComfortable = 110): number {
  * Walk ancestors — CardGrid lives inside `.party-pane-list` (max-height + overflow auto),
  * so using only the wrap node bound virt to the workspace and painted a huge empty pad.
  */
-function resolveScrollParent(node: HTMLElement | null): HTMLElement | null {
+function resolveScrollMode(node: HTMLElement | null): { el: HTMLElement | null; useWindow: boolean } {
   const workspace = getWorkspaceScrollElement();
-  if (!node || typeof getComputedStyle === "undefined") return workspace;
+  if (!node || typeof getComputedStyle === "undefined") {
+    return isWorkspaceWindowScrolled() ? { el: null, useWindow: true } : { el: workspace, useWindow: false };
+  }
   let el: HTMLElement | null = node;
   while (el && el !== workspace) {
     if (!el.classList.contains("page-scroll-x")) {
@@ -59,20 +77,18 @@ function resolveScrollParent(node: HTMLElement | null): HTMLElement | null {
       if (canY) {
         const maxH = style.maxHeight;
         const capped = maxH !== "none" && maxH !== "" && Number.parseFloat(maxH) > 0;
-        if (capped) return el;
+        if (capped) return { el, useWindow: false };
       }
     }
     el = el.parentElement;
   }
-  return workspace;
+  if (isWorkspaceWindowScrolled()) return { el: null, useWindow: true };
+  return { el: workspace, useWindow: false };
 }
 
 /**
  * Register-style windowing for ListCard / in-flow tables. Do not use on Register.
- * Live node when that node is the Y scroller; otherwise workspace so first paint
- * is not empty. Measure only when count / size / scroller change — never on virt
- * identity (that loops). getItemKey and estimateSize are read from refs so
- * parent identity changes do not rebuild the range.
+ * Live node when that node is the Y scroller; otherwise workspace or window.
  */
 export function useListVirtualizer(
   count: number,
@@ -82,7 +98,10 @@ export function useListVirtualizer(
   enabled = true,
 ) {
   const resolvedSize = estimateSize ?? listRowEstimateSize();
-  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
+  const [scrollMode, setScrollMode] = useState<{ el: HTMLElement | null; useWindow: boolean }>({
+    el: null,
+    useWindow: false,
+  });
   const keyRef = useRef(getItemKey);
   keyRef.current = getItemKey;
   const sizeRef = useRef(resolvedSize);
@@ -90,16 +109,25 @@ export function useListVirtualizer(
   const stableEstimateSize = useCallback(() => sizeRef.current, []);
   const stableItemKey = useCallback((index: number) => keyRef.current(index), []);
   useLayoutEffect(() => {
-    const scroller = resolveScrollParent(scrollRef.current);
-    setScrollEl((prev) => (prev === scroller ? prev : scroller));
+    const sync = () => {
+      const next = resolveScrollMode(scrollRef.current);
+      setScrollMode((prev) =>
+        prev.el === next.el && prev.useWindow === next.useWindow ? prev : next,
+      );
+    };
+    sync();
+    if (typeof document === "undefined") return;
+    const mo = new MutationObserver(sync);
+    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-sticky-header"] });
+    return () => mo.disconnect();
   }, [scrollRef, enabled, count]);
   const getScrollElement = useCallback(
-    () => scrollEl ?? resolveScrollParent(scrollRef.current),
-    [scrollEl, scrollRef],
+    () => scrollMode.el ?? resolveScrollMode(scrollRef.current).el,
+    [scrollMode.el, scrollRef],
   );
-  const virt = useVirtualizer({
+  const elVirt = useVirtualizer({
     count,
-    enabled,
+    enabled: enabled && !scrollMode.useWindow,
     getScrollElement,
     initialRect: { width: 1200, height: 640 },
     observeElementRect: observeNonZeroElementRect,
@@ -108,13 +136,22 @@ export function useListVirtualizer(
     getItemKey: stableItemKey,
     useFlushSync: false,
   });
+  const winVirt = useWindowVirtualizer({
+    count,
+    enabled: enabled && scrollMode.useWindow,
+    initialRect: { width: 390, height: 800 },
+    estimateSize: stableEstimateSize,
+    overscan: 12,
+    getItemKey: stableItemKey,
+    useFlushSync: false,
+  });
+  const activeVirt = scrollMode.useWindow ? winVirt : elVirt;
   useEffect(() => {
     if (!enabled) return;
-    virt.measure();
-    // Layout / count / size / scroller — virt identity would remeasure every render.
+    activeVirt.measure();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [count, resolvedSize, scrollEl, enabled]);
-  const rawItems = virt.getVirtualItems();
+  }, [count, resolvedSize, scrollMode.el, scrollMode.useWindow, enabled]);
+  const rawItems = activeVirt.getVirtualItems();
   const fallbackEmpty = enabled && count > 0 && rawItems.length === 0;
   const items = fallbackEmpty
     ? Array.from({ length: Math.min(count, 25) }, (_, i) => ({
@@ -134,7 +171,7 @@ export function useListVirtualizer(
     padBottom: fallbackEmpty
       ? Math.max(0, (count - items.length) * resolvedSize)
       : last
-        ? Math.max(0, virt.getTotalSize() - last.end)
+        ? Math.max(0, activeVirt.getTotalSize() - last.end)
         : 0,
   };
 }
@@ -198,8 +235,12 @@ export function useCardVirtualizer(
   lanes = 1,
   enabled = true,
 ) {
+  const virtualized = enabled && count > CARD_VIRT_THRESHOLD;
   const resolvedSize = estimateSize ?? cardEstimateSize();
-  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null);
+  const [scrollMode, setScrollMode] = useState<{ el: HTMLElement | null; useWindow: boolean }>({
+    el: null,
+    useWindow: false,
+  });
   const [scrollMargin, setScrollMargin] = useState(0);
   const keyRef = useRef(getItemKey);
   keyRef.current = getItemKey;
@@ -208,32 +249,49 @@ export function useCardVirtualizer(
   const stableEstimateSize = useCallback(() => sizeRef.current, []);
   const stableItemKey = useCallback((index: number) => keyRef.current(index), []);
   useLayoutEffect(() => {
+    if (!virtualized) return;
     const node = scrollRef.current;
-    const scroller = resolveScrollParent(node);
-    setScrollEl((prev) => (prev === scroller ? prev : scroller));
-    const measureMargin = () => {
-      const next = listScrollMargin(scrollRef.current, scroller);
+    let mode = resolveScrollMode(node);
+    const syncMode = () => {
+      mode = resolveScrollMode(scrollRef.current);
+      setScrollMode((prev) =>
+        prev.el === mode.el && prev.useWindow === mode.useWindow ? prev : mode,
+      );
+      const next = mode.useWindow
+        ? windowScrollMargin(scrollRef.current)
+        : listScrollMargin(scrollRef.current, mode.el);
       setScrollMargin((prev) => (Math.abs(prev - next) < 1 ? prev : next));
     };
-    measureMargin();
-    if (!enabled) return;
-    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(measureMargin) : null;
-    if (scroller) ro?.observe(scroller);
-    window.addEventListener("resize", measureMargin);
+    syncMode();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(syncMode) : null;
+    if (mode.el) ro?.observe(mode.el);
+    if (node) ro?.observe(node);
+    const ws = getWorkspaceScrollElement();
+    if (ws && ws !== mode.el) ro?.observe(ws);
+    if (typeof document !== "undefined" && document.body) ro?.observe(document.body);
+    const mo =
+      typeof document !== "undefined"
+        ? new MutationObserver(syncMode)
+        : null;
+    if (mo && typeof document !== "undefined") {
+      mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-sticky-header"] });
+    }
+    window.addEventListener("resize", syncMode);
     return () => {
       ro?.disconnect();
-      window.removeEventListener("resize", measureMargin);
+      mo?.disconnect();
+      window.removeEventListener("resize", syncMode);
     };
-  }, [scrollRef, enabled, count, lanes]);
+  }, [scrollRef, virtualized, count, lanes]);
   const getScrollElement = useCallback(
-    () => scrollEl ?? resolveScrollParent(scrollRef.current),
-    [scrollEl, scrollRef],
+    () => scrollMode.el ?? resolveScrollMode(scrollRef.current).el,
+    [scrollMode.el, scrollRef],
   );
   const laneCount = Math.max(1, lanes);
   const gapPx = cardVirtGapPx();
-  const virt = useVirtualizer({
+  const elVirt = useVirtualizer({
     count,
-    enabled,
+    enabled: virtualized && !scrollMode.useWindow,
     getScrollElement,
     initialRect: { width: 1200, height: 640 },
     observeElementRect: observeNonZeroElementRect,
@@ -245,16 +303,52 @@ export function useCardVirtualizer(
     scrollMargin,
     useFlushSync: false,
   });
+  const winVirt = useWindowVirtualizer({
+    count,
+    enabled: virtualized && scrollMode.useWindow,
+    initialRect: { width: 390, height: 800 },
+    estimateSize: stableEstimateSize,
+    overscan: 8,
+    lanes: laneCount,
+    gap: gapPx,
+    getItemKey: stableItemKey,
+    scrollMargin,
+    useFlushSync: false,
+  });
+  const activeVirt = scrollMode.useWindow ? winVirt : elVirt;
   useEffect(() => {
-    if (!enabled) return;
-    virt.measure();
+    if (!virtualized) return;
+    activeVirt.measure();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [count, resolvedSize, scrollEl, enabled, laneCount, gapPx]);
+  }, [count, resolvedSize, scrollMode.el, scrollMode.useWindow, virtualized, laneCount, gapPx]);
+  const rawItems = virtualized ? activeVirt.getVirtualItems() : [];
+  const fallbackEmpty = virtualized && count > 0 && rawItems.length === 0;
+  const items = fallbackEmpty
+    ? Array.from({ length: Math.min(count, 25) }, (_, i) => {
+        const row = Math.floor(i / laneCount);
+        const lane = i % laneCount;
+        const step = resolvedSize + gapPx;
+        return {
+          index: i,
+          key: keyRef.current(i),
+          start: scrollMargin + row * step,
+          end: scrollMargin + row * step + resolvedSize,
+          size: resolvedSize,
+          lane,
+        };
+      })
+    : rawItems;
+  const totalSize = fallbackEmpty
+    ? Math.ceil(count / laneCount) * (resolvedSize + gapPx)
+    : virtualized
+      ? activeVirt.getTotalSize()
+      : 0;
   return {
-    items: virt.getVirtualItems(),
-    totalSize: virt.getTotalSize(),
+    virtualized,
+    items,
+    totalSize,
     scrollMargin,
     gap: gapPx,
-    measureElement: virt.measureElement,
+    measureElement: activeVirt.measureElement,
   };
 }

@@ -7,12 +7,15 @@ import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/
 import { useListView } from "@/components/view-toggle";
 import { CardGrid } from "@/components/doc-cards";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Building2, Calculator, Copy, HardDrive, HelpCircle, Pencil, Play, Plus, Repeat, SlidersHorizontal, Trash2 } from "lucide-react";
+import { Building2, Calculator, Copy, HardDrive, HelpCircle, Pencil, Play, Plus, Printer, Repeat, SlidersHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { AccountCombo } from "@/components/account-combo";
 import { BankCombo } from "@/components/bank-combo";
 import { PartyCombo } from "@/components/party-combo";
+import { CsvButton } from "@/components/export-menu";
+import { ListPrint } from "@/components/list-print";
+import { requestPrint } from "@/components/print-preview";
 import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { CompanySwitcher, NewCompanyDialog } from "@/components/company-switcher";
@@ -41,11 +44,11 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { canPickBackupFolder, chooseBackupFolder, clearBackupFolder, getBackupFolderName, hydrateBackupFolder, saveCompanyFilePreferFolder, useBackupFolderName } from "@/lib/finance/backup-folder";
-import { backupPayload, parseBackupFile, saveCompanyFile } from "@/lib/finance/export";
+import { backupPayload, saveCompanyFile } from "@/lib/finance/export";
 import { listLocalBackups, readLocalBackup } from "@/lib/finance/local-backup";
 import { isOutdatedPacificHarborSample, SAMPLE_COMPANY_ID } from "@/lib/finance/seed";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatDate, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import { formatDate, formatMoney, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { useEntrySort } from "@/lib/finance/sort";
 import { UNDO_MAX, getActiveBooks, useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { browserStorage, countEntries, formatBytes, jsonSize } from "@/lib/finance/storage-usage";
@@ -380,13 +383,11 @@ function SettingsPage() {
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const resetDemo = useFinanceStore((s) => s.resetDemo);
   const startFresh = useFinanceStore((s) => s.startFresh);
-  const importBackup = useFinanceStore((s) => s.importBackup);
+  const openCompanyFileAsNew = useFinanceStore((s) => s.openCompanyFileAsNew);
   const mergeCompanyFile = useFinanceStore((s) => s.mergeCompanyFile);
   const restoreLocalCopy = useFinanceStore((s) => s.restoreLocalCopy);
   const fileRef = useRef<HTMLInputElement>(null);
   const mergeRef = useRef<HTMLInputElement>(null);
-  const pendingOpenRef = useRef<string | null>(null);
-  const [openScope, setOpenScope] = useState<"company" | "workspace">("company");
   const [countryPackId, setCountryPackId] = useState("");
   /** When applying a country tax pack, also set home currency to the pack’s currency. */
   const [updateCurrencyWithPack, setUpdateCurrencyWithPack] = useState(true);
@@ -405,7 +406,7 @@ function SettingsPage() {
   );
   const [newOpen, setNewOpen] = useState(false);
   const [booksConfirm, setBooksConfirm] = useState<
-    { kind: "blank" } | { kind: "reload" } | { kind: "restore" } | { kind: "open" } | { kind: "drop"; id: string } | null
+    { kind: "blank" } | { kind: "reload" } | { kind: "restore" } | { kind: "drop"; id: string } | null
   >(null);
   const [localStamp, setLocalStamp] = useState<string | null>(null);
   const [backupStampTick, setBackupStampTick] = useState(0);
@@ -1045,9 +1046,9 @@ function SettingsPage() {
                   <OptionsDescMore>
                     This JSON is this company — banks, invoices, receipts, recon, close, and audit. There is no cloud sync;
                     all books live locally in {runtimeDevicePhrase()}. Pick a backup folder on this computer so Save writes JSON
-                    there; otherwise it uses the save picker or a download. Save exports. Open replaces this company with
-                    that file. Merge adds records that are not already here and leaves yours alone. Restore last local copy
-                    loads the local automatic snapshot kept on {runtimeDevicePhrase()}.
+                    there; otherwise it uses the save picker or a download. Save exports. Open loads a file as a new company
+                    alongside your existing companies and switches to it. Merge adds records that are not already here and leaves
+                    yours alone. Restore last local copy loads the local automatic snapshot kept on {runtimeDevicePhrase()}.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-4">
@@ -1089,7 +1090,7 @@ function SettingsPage() {
                     >
                       {savingFile ? "Saving…" : "Save company file"}
                     </Button>
-                    <Button variant="outline" onClick={() => fileRef.current?.click()} aria-label="Open company file — replace this company">
+                    <Button variant="outline" onClick={() => fileRef.current?.click()} aria-label="Open company file — add as a new company">
                       Open company file
                     </Button>
                     <Button variant="outline" onClick={() => mergeRef.current?.click()} aria-label="Merge company file — add missing records">
@@ -1110,13 +1111,15 @@ function SettingsPage() {
                       if (!file) return;
                       try {
                         const text = await file.text();
-                        const parsed = parseBackupFile(text);
-                        pendingOpenRef.current = text;
-                        setOpenScope(parsed.type);
-                        setBooksConfirm({ kind: "open" });
+                        const res = openCompanyFileAsNew(text);
+                        setBackupStampTick((n) => n + 1);
+                        if (res.kind === "workspace") {
+                          const activeName = res.names[res.addedIds.indexOf(res.activeId)] ?? res.names[0];
+                          toast.success(`Opened ${res.addedIds.length} companies from file. Switched to "${activeName}".`);
+                        } else {
+                          toast.success(`Opened "${res.names[0]}" as a new company.`);
+                        }
                       } catch (err) {
-                        pendingOpenRef.current = null;
-                        setOpenScope("company");
                         toast.error(err instanceof Error ? err.message : "Could not read that file.");
                       }
                     }}
@@ -1186,10 +1189,6 @@ function SettingsPage() {
               ? "Reload the sample company?"
               : booksConfirm?.kind === "restore"
                 ? "Restore last local copy?"
-                : booksConfirm?.kind === "open"
-                  ? openScope === "workspace"
-                    ? "Replace every company?"
-                    : "Replace this company?"
                 : booksConfirm?.kind === "drop" && booksConfirm.id === SAMPLE_COMPANY_ID
                   ? "Remove the sample company?"
                   : "Remove this company?"
@@ -1203,10 +1202,6 @@ function SettingsPage() {
                 ? localStamp
                   ? `Replaces the open company with the snapshot from ${new Date(localStamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. If you removed this company, it comes back. A downloaded JSON is not required.`
                   : `${runtimeDevicePhrase()} has not saved a local copy yet.`
-                : booksConfirm?.kind === "open"
-                  ? openScope === "workspace"
-                    ? `This file is a workspace backup. It replaces every company in ${runtimeDevicePhrase()}, not just the one you have open. Merge is the safe import — it only adds records that are not already here.`
-                    : "Opens that file in place of the company you are in. Banks and entries in this file are replaced. Other companies stay. Merge is the safe import — it only adds records that are not already here."
                 : booksConfirm?.kind === "drop" && booksConfirm.id === SAMPLE_COMPANY_ID
                   ? order.length <= 1
                     ? `Deletes Pacific Harbor from ${runtimeDevicePhrase()} and opens a blank company. Restore last local copy or Reload sample brings it back.`
@@ -1222,8 +1217,6 @@ function SettingsPage() {
               ? "Reload sample"
               : booksConfirm?.kind === "restore"
                 ? "Restore"
-                : booksConfirm?.kind === "open"
-                  ? "Open"
                 : "Remove"
         }
         requirePhrase={
@@ -1231,13 +1224,9 @@ function SettingsPage() {
             ? "DELETE"
             : booksConfirm?.kind === "restore"
               ? "RESTORE"
-              : booksConfirm?.kind === "open"
-                ? "REPLACE"
               : undefined
         }
         onClose={() => {
-          pendingOpenRef.current = null;
-          setOpenScope("company");
           setBooksConfirm(null);
         }}
         onConfirm={async () => {
@@ -1256,16 +1245,6 @@ function SettingsPage() {
                   ? `Restored ${result.name} from the last local copy.`
                   : `Restored ${result.name} to the last local copy.`,
               );
-            } else if (booksConfirm.kind === "open") {
-              const json = pendingOpenRef.current;
-              if (!json) {
-                toast.error("No company file selected.");
-              } else {
-                const kind = importBackup(json);
-                toast.success(kind === "workspace" ? "Opened companies from that file." : "Company file opened.");
-                pendingOpenRef.current = null;
-                setOpenScope("company");
-              }
             } else {
               removeCompany(booksConfirm.id);
               toast.success("Company removed.");
@@ -1452,6 +1431,10 @@ function RecurringCard() {
       toast.error("Choose a bank account for recurring checks.");
       return;
     }
+    if (recKind === "bill" && !recVendorId) {
+      toast.error("Choose a vendor for recurring bills.");
+      return;
+    }
     if (!recAccountId) {
       toast.error("Choose an expense account.");
       return;
@@ -1525,6 +1508,25 @@ function RecurringCard() {
     fit("amount", "Amount");
     fit("actions", "Actions");
   }
+  const csvRows = () =>
+    sort.sorted.map((item) => ({
+      Name: item.name,
+      Kind: item.kind === "bill" ? "Bill" : "Check",
+      Next: formatDate(item.nextDate),
+      Status: item.active ? (item.nextDate <= todayIso() ? "Due" : "Scheduled") : "Paused",
+      Amount: item.amount / 100,
+      Memo: item.memo || "",
+    }));
+  const printRows = useMemo(
+    () =>
+      sort.sorted.map((item) => ({
+        name: `${item.name} (${item.kind === "bill" ? "Bill" : "Check"})`,
+        next: formatDate(item.nextDate),
+        amount: formatMoney(item.amount, data.settings.currency),
+        actions: item.active ? (item.nextDate <= todayIso() ? "Due" : "Scheduled") : "Paused",
+      })),
+    [sort.sorted, data.settings.currency],
+  );
 
   return (
     <Card id="opt-recurring" className="xl:col-span-2 scroll-mt-16">
@@ -1536,11 +1538,34 @@ function RecurringCard() {
             date forward one month.
           </OptionsDescMore>
         </div>
-        <Button size="sm" onClick={() => openRecDialog("new")}>
-          <Plus className="size-3.5" />
-          Add recurring
-        </Button>
+        <div className="flex flex-wrap items-center gap-2 no-print">
+          <CsvButton
+            filename="recurring.csv"
+            rows={csvRows}
+            visible={recView === "list" ? recVis.on : undefined}
+          />
+          <Button size="sm" variant="outline" onClick={requestPrint}>
+            <Printer className="size-3.5" />
+            Print
+          </Button>
+          <Button size="sm" onClick={() => openRecDialog("new")}>
+            <Plus className="size-3.5" />
+            Add recurring
+          </Button>
+        </div>
       </CardHeader>
+      <ListPrint
+        title="Recurring schedule"
+        subtitle={`${sort.sorted.length} ${sort.sorted.length === 1 ? "item" : "items"}`}
+        columns={[
+          { key: "name", label: "Name" },
+          { key: "next", label: "Next due" },
+          { key: "amount", label: "Amount", align: "right" },
+          { key: "actions", label: "Status" },
+        ]}
+        rows={printRows}
+        visible={recView === "list" ? recVis.on : undefined}
+      />
       <CardContent>
         {items.length === 0 ? (
           <p className="text-sm text-muted-foreground">No recurring items in this company.</p>
@@ -1914,7 +1939,7 @@ function RecurringCard() {
               </Field>
             </div>
             <div className="sm:col-span-2">
-              <Field label="Vendor (optional)">
+              <Field label={recKind === "bill" ? "Vendor" : "Vendor / payee (optional)"}>
                 <PartyCombo
                   items={realVendors.map((v) => ({ id: v.id, name: v.name }))}
                   valueId={recVendorId}

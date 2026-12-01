@@ -790,7 +790,7 @@ function BanksPage() {
               <AccountCombo
                 valueId={moneyForm.accountId}
                 onChoose={(id) => setMoneyForm({ ...moneyForm, accountId: id })}
-                type={moneyForm.kind === "deposit" ? "income" : "expense"}
+                type="all"
                 label="Account"
                 placeholder="Type an account"
               />

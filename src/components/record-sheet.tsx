@@ -15,6 +15,7 @@ import { SortHeader } from "@/components/sort-header";
 import { useColWidths } from "@/components/use-col-widths";
 import { useColAligns, alignClass } from "@/components/use-col-aligns";
 import { listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
+import { ListViewMenu } from "@/components/list-view-menu";
 import { checkStatusMenuItems } from "@/components/check-status-menu";
 import { BillBadge, CheckBadge, InvoiceBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
@@ -459,11 +460,16 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
           <Button
             variant="outline"
             onClick={() => {
+              const parsedAmt = parseStrictAmountCents(edit.amount);
+              if (!parsedAmt.ok) {
+                toast.error(parsedAmt.error);
+                return;
+              }
               try {
                 updateBillRecord(bill.id, {
                   date: edit.date,
                   dueDate: edit.dueDate,
-                  amount: parseAmountToCents(edit.amount),
+                  amount: parsedAmt.cents,
                   memo: edit.memo,
                   taxRate: Number(edit.taxRate) || 0,
                   restore: true,
@@ -480,11 +486,16 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
         ) : null}
         <Button
           onClick={() => {
+            const parsedAmt = parseStrictAmountCents(edit.amount);
+            if (!parsedAmt.ok) {
+              toast.error(parsedAmt.error);
+              return;
+            }
             try {
               updateBillRecord(bill.id, {
                 date: edit.date,
                 dueDate: edit.dueDate,
-                amount: parseAmountToCents(edit.amount),
+                amount: parsedAmt.cents,
                 memo: edit.memo,
                 taxRate: Number(edit.taxRate) || 0,
               });
@@ -837,8 +848,8 @@ function CustomerBody({ id, onClose }: { id: string; onClose: () => void }) {
     const { id: _id, ...rest } = customer;
     setForm(rest);
   }, [customer, onClose]);
+  const history = useMemo(() => (customer ? customerHistory(data, customer.id) : []), [data, customer]);
   if (!customer) return null;
-  const history = customerHistory(data, customer.id);
 
   return (
     <>
@@ -909,8 +920,8 @@ function VendorBody({ id, onClose }: { id: string; onClose: () => void }) {
     const { id: _id, ...rest } = vendor;
     setForm(rest);
   }, [vendor, onClose]);
+  const history = useMemo(() => (vendor ? vendorHistory(data, vendor.id) : []), [data, vendor]);
   if (!vendor) return null;
-  const history = vendorHistory(data, vendor.id);
 
   return (
     <>
@@ -1253,6 +1264,11 @@ function JournalLineTable({
     if (!table) return;
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
   }
+  function fitAll() {
+    fit("account", "Account");
+    fit("debit", "Debit");
+    fit("credit", "Credit");
+  }
   const narrow = useNarrowUi();
   if (narrow) {
     return (
@@ -1286,10 +1302,14 @@ function JournalLineTable({
   }
   const tableStyle = listTableStyle(cols.tableWidth);
   return (
-    <div
-      ref={wrapRef}
-      className="journal-line-grid list-grid min-w-0 max-w-full overflow-x-auto"
-    >
+    <div className="space-y-2">
+      <div className="flex justify-end no-print">
+        <ListViewMenu onFitAll={fitAll} onResetWidths={cols.resetWidths} />
+      </div>
+      <div
+        ref={wrapRef}
+        className="journal-line-grid list-grid min-w-0 max-w-full overflow-x-auto"
+      >
       <table ref={cols.tableRef} className="text-sm" style={tableStyle}>
         <colgroup>
           {(Object.keys(JL_COLS) as Array<keyof typeof JL_COLS>).map((id) => (
@@ -1320,6 +1340,7 @@ function JournalLineTable({
           })}
         </tbody>
       </table>
+      </div>
     </div>
   );
 }

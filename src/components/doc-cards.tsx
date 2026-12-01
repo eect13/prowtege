@@ -1,5 +1,4 @@
-import type { MouseEvent, ReactNode } from "react";
-import { useRef } from "react";
+import { Fragment, useRef, type MouseEvent, type ReactNode } from "react";
 import { CardMoreButton, useCardLongPress } from "@/components/card-actions";
 import { ListEmpty } from "@/components/list-table";
 import { Money } from "@/components/money";
@@ -37,6 +36,15 @@ export function CardGrid<T>({
     items.length > 0,
   );
   if (items.length === 0) return <ListEmpty>{empty}</ListEmpty>;
+  if (!virt.virtualized) {
+    return (
+      <div ref={wrapRef} className={cn("item-cards", className)}>
+        {items.map((item) => (
+          <Fragment key={getId(item)}>{children(item)}</Fragment>
+        ))}
+      </div>
+    );
+  }
   const gap = virt.gap;
   const colWidth = lanes === 1 ? "100%" : `calc((100% - ${(lanes - 1) * gap}px) / ${lanes})`;
   return (

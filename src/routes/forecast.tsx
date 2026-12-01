@@ -993,18 +993,19 @@ function ForecastPage() {
             placeholder="Search name, kind, or start month…"
             label="Search budget items"
           >
-            <FilterPills
-              value={kindFilter}
-              onChange={setKindFilter}
-              label="Budget"
-              options={[
-                { id: "all", label: "All" },
-                { id: "outflow", label: "Out" },
-                { id: "inflow", label: "In" },
-              ]}
-            />
             <ListFilters
-              selects={[]}
+              selects={[
+                {
+                  label: "Budget",
+                  value: kindFilter,
+                  options: [
+                    { value: "all", label: "All" },
+                    { value: "outflow", label: "Out" },
+                    { value: "inflow", label: "In" },
+                  ],
+                  onChange: (v) => setKindFilter(v as typeof kindFilter),
+                },
+              ]}
               sortValue={`${budgetSort.key}:${budgetSort.dir}`}
               sortOptions={BUDGET_SORT}
               onSort={(v) => applySortValue(budgetSort.set, v)}

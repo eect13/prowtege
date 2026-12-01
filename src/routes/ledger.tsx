@@ -29,7 +29,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ledgerRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatDate, formatMoney } from "@/lib/finance/format";
-import { accountBalance, accountRegisterLines, trialBalance } from "@/lib/finance/ledger";
+import { accountRegisterLines, trialBalance } from "@/lib/finance/ledger";
 import { openProps, openTxn } from "@/lib/finance/open-record";
 import { useEntrySort, type EntrySort } from "@/lib/finance/sort";
 import { useFinanceData } from "@/lib/finance/store";
@@ -45,6 +45,11 @@ function LedgerPage() {
   const period = useListPeriod("month");
   const acctAsOf = period.to || undefined;
   const tb = useMemo(() => trialBalance(data, acctAsOf), [data, acctAsOf]);
+  const accountBalancesById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of tb) map.set(row.account.id, row.balance);
+    return map;
+  }, [tb]);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [view, setView] = useListView("ledger");
@@ -83,11 +88,11 @@ function LedgerPage() {
     const cq = deferredCoaQuery.trim().toLowerCase();
     return accounts.filter((a) => {
       if (coaType !== "all" && a.type !== coaType) return false;
-      if (coaNonZero === "nonzero" && accountBalance(data, a.id, acctAsOf) === 0) return false;
+      if (coaNonZero === "nonzero" && (accountBalancesById.get(a.id) ?? 0) === 0) return false;
       if (cq && !`${a.code} ${a.name} ${a.type}`.toLowerCase().includes(cq)) return false;
       return true;
     });
-  }, [accounts, coaType, coaNonZero, deferredCoaQuery, data, acctAsOf]);
+  }, [accounts, coaType, coaNonZero, deferredCoaQuery, accountBalancesById]);
 
   const filtered = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
@@ -119,9 +124,9 @@ function LedgerPage() {
       code: (a: Account) => a.code,
       name: (a: Account) => a.name,
       type: (a: Account) => a.type,
-      balance: (a: Account) => accountBalance(data, a.id, acctAsOf),
+      balance: (a: Account) => accountBalancesById.get(a.id) ?? 0,
     }),
-    [data, acctAsOf],
+    [accountBalancesById],
   );
   const coaSort = useEntrySort(filteredAccounts, "code", acctGetters, "asc");
   const filteredTb = useMemo(() => {
@@ -149,7 +154,7 @@ function LedgerPage() {
           code: a.code,
           name: a.name,
           type: a.type,
-          balance: formatMoney(accountBalance(data, a.id, acctAsOf), settings.currency),
+          balance: formatMoney(accountBalancesById.get(a.id) ?? 0, settings.currency),
         })),
       };
     }
@@ -221,13 +226,13 @@ function LedgerPage() {
                   ? `account-register-${acctReg.account?.code ?? "account"}.csv`
                   : "general-ledger.csv"
             }
-            rows={
+            rows={() =>
               tab === "accounts"
                 ? coaSort.sorted.map((a) => ({
                     Code: a.code,
                     Name: a.name,
                     Type: a.type,
-                    Balance: accountBalance(data, a.id, acctAsOf) / 100,
+                    Balance: (accountBalancesById.get(a.id) ?? 0) / 100,
                   }))
                 : tab === "register"
                   ? regVisibleLines.map((l) => ({
@@ -410,7 +415,7 @@ function LedgerPage() {
                 id: a.id,
                 title: `${a.code} · ${a.name}`,
                 meta: a.type,
-                amount: accountBalance(data, a.id, acctAsOf),
+                amount: accountBalancesById.get(a.id) ?? 0,
                 currency: settings.currency,
                 onOpen: () => openAccountRegister(a.id),
               }))}
@@ -420,8 +425,7 @@ function LedgerPage() {
               accounts={coaSort.sorted}
               sort={coaSort}
               currency={settings.currency}
-              data={data}
-              asOf={acctAsOf}
+              balancesById={accountBalancesById}
               vis={aVis}
               registerFit={(fn) => { coaFitRef.current = fn; }}
               registerReset={(fn) => { coaResetRef.current = fn; }}
@@ -688,8 +692,7 @@ function AccountsTable({
   accounts,
   sort,
   currency,
-  data,
-  asOf,
+  balancesById,
   vis,
   registerFit,
   registerReset,
@@ -699,8 +702,7 @@ function AccountsTable({
   accounts: Account[];
   sort: EntrySort<Account>;
   currency: string;
-  data: ReturnType<typeof useFinanceData>;
-  asOf?: string;
+  balancesById: Map<string, number>;
   vis: ReturnType<typeof useColVisible>;
   registerFit?: (fn: () => void) => void;
   registerReset?: (fn: () => void) => void;
@@ -770,7 +772,7 @@ function AccountsTable({
                     onDoubleClick={() => onOpenRegister(account.id)}
                     onContextMenu={(e) => {
                       pointer.setActiveId(account.id);
-                      const bal = accountBalance(data, account.id, asOf);
+                      const bal = balancesById.get(account.id) ?? 0;
                       openMenu(e, [
                         {
                           label: "View account register",
@@ -798,7 +800,7 @@ function AccountsTable({
                     {vis.on.balance !== false ? (
                       <td className={cn("px-4 py-3", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
                         <span className="inline-flex items-center gap-2">
-                          <Money amount={accountBalance(data, account.id, asOf)} currency={currency} />
+                          <Money amount={balancesById.get(account.id) ?? 0} currency={currency} />
                           <Button
                             type="button"
                             variant="ghost"
