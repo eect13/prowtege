@@ -704,22 +704,7 @@ pub fn save_company_tx(
 
     // Verify double-entry balance invariant before mutating SQLite tables.
     for j in &journals {
-        let j_id = str_field(j, "id");
-        let lines = j
-            .get("lines")
-            .and_then(|v| v.as_array())
-            .ok_or_else(|| format!("Journal {j_id} missing lines array"))?;
-        let mut debit_sum: i64 = 0;
-        let mut credit_sum: i64 = 0;
-        for line in lines {
-            debit_sum = debit_sum.saturating_add(i64_field(line, "debit"));
-            credit_sum = credit_sum.saturating_add(i64_field(line, "credit"));
-        }
-        if debit_sum != credit_sum {
-            return Err(format!(
-                "Unbalanced journal {j_id}: debit {debit_sum} != credit {credit_sum}"
-            ));
-        }
+        verify_journal_balance(j)?;
     }
 
     let now = now_epoch_ms() as i64;
@@ -1135,20 +1120,25 @@ pub fn save_company_tx(
             let desc = str_field(j, "description");
             let mut bank_id = String::new();
             let mut amt: i64 = 0;
+            let mut bank_net: i64 = 0;
             if let Some(lines) = j.get("lines").and_then(|v| v.as_array()) {
                 for l in lines {
                     let d = i64_field(l, "debit");
                     let c = i64_field(l, "credit");
                     amt += d;
                     let aid = str_field(l, "accountId");
-                    if bank_id.is_empty() {
-                        if let Some(found) = bank_by_account.get(&aid) {
-                            if (stype == "transfer" && c > 0) || stype != "transfer" {
-                                bank_id = found.clone();
-                            }
+                    if let Some(found) = bank_by_account.get(&aid) {
+                        if bank_id.is_empty() && ((stype == "transfer" && c > 0) || stype != "transfer") {
+                            bank_id = found.clone();
+                        }
+                        if stype != "transfer" {
+                            bank_net += d - c;
                         }
                     }
                 }
+            }
+            if stype != "transfer" && bank_net != 0 {
+                amt = bank_net.abs();
             }
             let bname = bank_names.get(&bank_id).cloned().unwrap_or_default();
             let body = format!("{desc} {stype} {bname} {date} {}", amt as f64 / 100.0);
@@ -1422,10 +1412,10 @@ pub fn save_company_delta_tx(
 
     // Journal upserts.
     if !journal_upserts.is_empty() {
-        for (j_idx, j) in journal_upserts.iter().enumerate() {
-            let mut j_id = str_field(j, "id");
+        for j in &journal_upserts {
+            let j_id = str_field(j, "id");
             if j_id.is_empty() {
-                j_id = format!("jrn-{j_idx}");
+                return Err("Journal upsert entry is missing id".to_string());
             }
             let date = str_field(j, "date");
             let source_type = str_field(j, "sourceType");
@@ -1668,15 +1658,18 @@ pub fn load_workspace_tx(conn: &Connection) -> Result<Option<WorkspaceSnapshot>,
         let mut map = Map::new();
         map.insert(
             "settings".to_string(),
-            serde_json::from_str(&settings_json).unwrap_or_else(|_| json!({})),
+            serde_json::from_str(&settings_json)
+                .map_err(|e| format!("Corrupt settings_json for company {cid}: {e}"))?,
         );
         map.insert(
             "nextNumbers".to_string(),
-            serde_json::from_str(&next_numbers_json).unwrap_or_else(|_| json!({})),
+            serde_json::from_str(&next_numbers_json)
+                .map_err(|e| format!("Corrupt next_numbers_json for company {cid}: {e}"))?,
         );
         map.insert(
             "registerOrder".to_string(),
-            serde_json::from_str(&register_order_json).unwrap_or_else(|_| json!({})),
+            serde_json::from_str(&register_order_json)
+                .map_err(|e| format!("Corrupt register_order_json for company {cid}: {e}"))?,
         );
         for kind in ENTITY_KINDS {
             map.insert((*kind).to_string(), Value::Array(Vec::new()));
@@ -1695,10 +1688,10 @@ pub fn load_workspace_tx(conn: &Connection) -> Result<Option<WorkspaceSnapshot>,
             .map_err(|e| e.to_string())?;
         for er in ent_rows {
             let (kind, payload) = er.map_err(|e| e.to_string())?;
-            if let Ok(val) = serde_json::from_str::<Value>(&payload) {
-                if let Some(Value::Array(arr)) = map.get_mut(&kind) {
-                    arr.push(val);
-                }
+            let val: Value = serde_json::from_str(&payload)
+                .map_err(|e| format!("Corrupt {kind} JSON payload in company {cid}: {e}"))?;
+            if let Some(Value::Array(arr)) = map.get_mut(&kind) {
+                arr.push(val);
             }
         }
 
@@ -1710,10 +1703,10 @@ pub fn load_workspace_tx(conn: &Connection) -> Result<Option<WorkspaceSnapshot>,
             .map_err(|e| e.to_string())?;
         for jr in j_rows {
             let payload = jr.map_err(|e| e.to_string())?;
-            if let Ok(val) = serde_json::from_str::<Value>(&payload) {
-                if let Some(Value::Array(arr)) = map.get_mut("journals") {
-                    arr.push(val);
-                }
+            let val: Value = serde_json::from_str(&payload)
+                .map_err(|e| format!("Corrupt journal JSON payload in company {cid}: {e}"))?;
+            if let Some(Value::Array(arr)) = map.get_mut("journals") {
+                arr.push(val);
             }
         }
 

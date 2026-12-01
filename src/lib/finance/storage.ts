@@ -143,7 +143,9 @@ function lsGetSafe(key: string): string | null {
   }
 }
 
-export async function readIdbKey(name: string): Promise<string | null> {
+export async function readIdbKeyWithSource(
+  name: string,
+): Promise<{ value: string | null; source: "indexeddb" | "localstorage" }> {
   let idbVal: string | null = null;
   let idbTs = 0;
   try {
@@ -182,9 +184,15 @@ export async function readIdbKey(name: string): Promise<string | null> {
   const lsVal = lsGetSafe(name);
   const lsTs = parseTimestamp(lsGetSafe(`${name}${LS_TS_SUFFIX}`));
   if (lsVal !== null && (idbVal === null || lsTs > idbTs)) {
-    return lsVal;
+    return { value: lsVal, source: "localstorage" };
   }
-  return idbVal ?? lsVal;
+  if (idbVal !== null) return { value: idbVal, source: "indexeddb" };
+  if (lsVal !== null) return { value: lsVal, source: "localstorage" };
+  return { value: null, source: "indexeddb" };
+}
+
+export async function readIdbKey(name: string): Promise<string | null> {
+  return (await readIdbKeyWithSource(name)).value;
 }
 
 export async function writeIdbKey(name: string, value: string): Promise<"indexeddb" | "localstorage"> {
@@ -298,8 +306,8 @@ export async function flushPendingPersistence(): Promise<void> {
   await Promise.all([...activeFlushers].map((fn) => fn().catch(() => undefined)));
 }
 
-function scheduleLocalBackupWrite(value: unknown) {
-  if (typeof window === "undefined") {
+function triggerLocalBackupWrite(value: unknown, immediate = false) {
+  if (immediate || typeof window === "undefined") {
     writeLocalBackupsFromPersist(value);
     return;
   }
@@ -327,9 +335,11 @@ export function createDebouncedPersistStorage<T>(
 ): PersistStorage<T> {
   let timer: ReturnType<typeof setTimeout> | null = null;
   let pending: { name: string; value: StorageValue<T> } | null = null;
+  let lastFailed: { name: string; value: StorageValue<T> } | null = null;
   let writeQueue: Promise<void> = Promise.resolve();
   let inFlightCount = 0;
   let lastErrorNoticeAt = 0;
+  let hydrated = false;
 
   const lastWritten = new Map<string, string>();
   const lastCompanyRefs = new Map<string, FinanceData>();
@@ -358,26 +368,51 @@ export function createDebouncedPersistStorage<T>(
     companies: Record<string, FinanceData>;
     companyOrder: string[];
     activeCompanyId: string;
+    source: "indexeddb" | "localstorage";
+    corruptCount: number;
   } | null> {
-    const metaRaw = await readIdbKey(`${name}${META_KEY_SUFFIX}`);
-    if (!metaRaw) return null;
+    const metaRes = await readIdbKeyWithSource(`${name}${META_KEY_SUFFIX}`);
+    if (!metaRes.value) return null;
+    let source: "indexeddb" | "localstorage" = metaRes.source;
+    let meta: SplitMeta;
     try {
-      const meta = JSON.parse(metaRaw) as SplitMeta;
-      const companies: Record<string, FinanceData> = {};
-      for (const cid of meta.companyOrder ?? []) {
-        const cRaw = await readIdbKey(`${name}${COMPANY_KEY_PREFIX}${cid}`);
-        if (cRaw) companies[cid] = JSON.parse(cRaw) as FinanceData;
-      }
-      if (Object.keys(companies).length === 0) return null;
-      return {
-        version: meta.version ?? 14,
-        companies,
-        companyOrder: meta.companyOrder ?? Object.keys(companies),
-        activeCompanyId: meta.activeCompanyId ?? Object.keys(companies)[0] ?? "",
-      };
+      meta = JSON.parse(metaRes.value) as SplitMeta;
     } catch {
+      nativeLoadBlocked = true;
+      usePersistStatus
+        .getState()
+        .setError("Could not parse saved workspace index — saving paused to protect your books.");
       return null;
     }
+    const companies: Record<string, FinanceData> = {};
+    let corruptCount = 0;
+    for (const cid of meta.companyOrder ?? []) {
+      const cRes = await readIdbKeyWithSource(`${name}${COMPANY_KEY_PREFIX}${cid}`);
+      if (!cRes.value) continue;
+      if (cRes.source === "localstorage") source = "localstorage";
+      try {
+        companies[cid] = JSON.parse(cRes.value) as FinanceData;
+      } catch {
+        corruptCount += 1;
+      }
+    }
+    if (corruptCount > 0) {
+      nativeLoadBlocked = true;
+      usePersistStatus
+        .getState()
+        .setError(
+          `Detected ${corruptCount} unreadable company record(s) in browser storage — saving paused to protect your data.`,
+        );
+    }
+    if (Object.keys(companies).length === 0) return null;
+    return {
+      version: meta.version ?? 14,
+      companies,
+      companyOrder: meta.companyOrder ?? Object.keys(companies),
+      activeCompanyId: meta.activeCompanyId ?? Object.keys(companies)[0] ?? "",
+      source,
+      corruptCount,
+    };
   }
 
   function finishWriteMetrics(
@@ -506,10 +541,16 @@ export function createDebouncedPersistStorage<T>(
   }
 
   function flush(forceBackup = false) {
+    if (!pending && forceBackup && lastFailed) {
+      pending = lastFailed;
+      lastFailed = null;
+    }
     if (!pending) return;
     if (nativeLoadBlocked) return;
-    const { name, value } = pending;
+    const item = pending;
+    const { name, value } = item;
     pending = null;
+    lastFailed = null;
     const engineWriteLabel = isTauriRuntime() ? "Saving to SQLite WAL…" : "Saving to IndexedDB…";
     usePersistStatus.getState().setSaving(engineWriteLabel, 55);
 
@@ -525,7 +566,7 @@ export function createDebouncedPersistStorage<T>(
           await persistIncrementalTauri(value.state as WorkspacePersistedShape);
           if (forceBackup || now - lastBackupSnapshotAt >= 15_000) {
             lastBackupSnapshotAt = now;
-            scheduleLocalBackupWrite(value);
+            triggerLocalBackupWrite(value, forceBackup);
           }
           return;
         }
@@ -534,7 +575,7 @@ export function createDebouncedPersistStorage<T>(
           await persistIncrementalWeb(name, value, value.state as WorkspacePersistedShape);
           if (shouldRefreshBackup) {
             lastBackupSnapshotAt = now;
-            scheduleLocalBackupWrite(value);
+            triggerLocalBackupWrite(value, forceBackup);
           }
           return;
         }
@@ -545,7 +586,7 @@ export function createDebouncedPersistStorage<T>(
         if (lastWritten.get(name) === hash) {
           if (shouldRefreshBackup) {
             lastBackupSnapshotAt = now;
-            scheduleLocalBackupWrite(value);
+            triggerLocalBackupWrite(value, forceBackup);
           }
           finishWriteMetrics(0);
           return;
@@ -556,9 +597,10 @@ export function createDebouncedPersistStorage<T>(
         finishWriteMetrics(elapsed);
         if (shouldRefreshBackup) {
           lastBackupSnapshotAt = now;
-          scheduleLocalBackupWrite(value);
+          triggerLocalBackupWrite(value, forceBackup);
         }
       } catch (err) {
+        if (!pending) lastFailed = item;
         reportPersistFailure(err);
       } finally {
         inFlightCount = Math.max(0, inFlightCount - 1);
@@ -566,7 +608,7 @@ export function createDebouncedPersistStorage<T>(
     });
   }
 
-  pendingChecks.add(() => Boolean(pending || timer || inFlightCount > 0));
+  pendingChecks.add(() => Boolean(pending || lastFailed || timer || inFlightCount > 0));
 
   activeFlushers.add(async () => {
     if (timer) {
@@ -587,7 +629,7 @@ export function createDebouncedPersistStorage<T>(
     };
     window.addEventListener("pagehide", flushNow);
     window.addEventListener("beforeunload", (e) => {
-      const hadPending = Boolean(pending || timer || inFlightCount > 0);
+      const hadPending = Boolean(pending || lastFailed || timer || inFlightCount > 0);
       flushNow();
       if (hadPending || inFlightCount > 0) {
         e.preventDefault();
@@ -625,6 +667,7 @@ export function createDebouncedPersistStorage<T>(
             }
             lastOrderKey = snap.companyOrder.join(",");
             lastActiveId = snap.activeCompanyId;
+            hydrated = true;
             return {
               version: 14,
               state: {
@@ -657,6 +700,7 @@ export function createDebouncedPersistStorage<T>(
               journalCount: info?.journalCount ?? countWorkspaceJournals(split.companies),
               ftsCount: info?.ftsCount ?? 0,
             });
+            hydrated = true;
             return {
               version: split.version,
               state: {
@@ -691,6 +735,7 @@ export function createDebouncedPersistStorage<T>(
               journalCount: info?.journalCount ?? 0,
               ftsCount: info?.ftsCount ?? 0,
             });
+            hydrated = true;
             return parsed as unknown as StorageValue<T>;
           }
 
@@ -702,6 +747,7 @@ export function createDebouncedPersistStorage<T>(
             journalCount: 0,
             ftsCount: 0,
           });
+          hydrated = true;
           return null;
         } catch (err) {
           nativeLoadBlocked = true;
@@ -710,6 +756,7 @@ export function createDebouncedPersistStorage<T>(
           usePersistStatus
             .getState()
             .setError(`Could not read SQLite (${msg}) — saving paused to protect your books.`);
+          hydrated = true;
           return null;
         }
       }
@@ -723,9 +770,10 @@ export function createDebouncedPersistStorage<T>(
           lastOrderKey = split.companyOrder.join(",");
           lastActiveId = split.activeCompanyId;
           usePersistStatus.getState().setEngineInfo({
-            engine: "indexeddb",
+            engine: split.source,
             journalCount: countWorkspaceJournals(split.companies),
           });
+          hydrated = true;
           return {
             version: split.version,
             state: {
@@ -735,26 +783,68 @@ export function createDebouncedPersistStorage<T>(
             } as unknown as T,
           };
         }
+        if (nativeLoadBlocked) {
+          hydrated = true;
+          return null;
+        }
       }
 
+      const directMeta = kv === booksStorage ? await readIdbKeyWithSource(name) : null;
       const raw = await kv.getItem(name);
-      if (!raw) return null;
+      if (!raw) {
+        hydrated = true;
+        return null;
+      }
       try {
         const parsed = JSON.parse(raw) as StorageValue<T>;
+        const legacySource: "indexeddb" | "localstorage" = directMeta?.value
+          ? directMeta.source
+          : kv === booksStorage
+            ? "localstorage"
+            : "indexeddb";
         if (isWorkspaceShape(parsed?.state)) {
           const st = parsed.state as WorkspacePersistedShape;
+          const companies = st.companies ?? {};
+          const order = st.companyOrder ?? Object.keys(companies);
+          for (const [cid, comp] of Object.entries(companies)) {
+            lastCompanyRefs.set(cid, comp);
+          }
+          lastOrderKey = order.join(",");
+          lastActiveId = st.activeCompanyId ?? order[0] ?? "";
           usePersistStatus.getState().setEngineInfo({
-            engine: "indexeddb",
-            journalCount: countWorkspaceJournals(st.companies ?? {}),
+            engine: legacySource,
+            journalCount: countWorkspaceJournals(companies),
           });
         }
+        hydrated = true;
         return parsed;
       } catch {
+        nativeLoadBlocked = true;
+        usePersistStatus
+          .getState()
+          .setError("Could not parse saved browser books JSON — saving paused to protect your data.");
+        hydrated = true;
         return null;
       }
     },
     setItem: (name, value) => {
       if (nativeLoadBlocked) return;
+      if (hydrated && !pending && !lastFailed && isWorkspaceShape(value.state)) {
+        const st = value.state as WorkspacePersistedShape;
+        const companies = st.companies ?? {};
+        const order = st.companyOrder ?? Object.keys(companies);
+        const activeId = st.activeCompanyId ?? order[0] ?? "";
+        const orderKey = order.join(",");
+        const entries = Object.entries(companies);
+        if (
+          orderKey === lastOrderKey &&
+          activeId === lastActiveId &&
+          entries.length === lastCompanyRefs.size &&
+          entries.every(([cid, comp]) => lastCompanyRefs.get(cid) === comp)
+        ) {
+          return;
+        }
+      }
       pending = { name, value };
       usePersistStatus.getState().setPendingSave("Pending save…");
       if (timer) clearTimeout(timer);
@@ -765,6 +855,8 @@ export function createDebouncedPersistStorage<T>(
     },
     removeItem: (name) => {
       pending = null;
+      lastFailed = null;
+      hydrated = false;
       if (timer) {
         clearTimeout(timer);
         timer = null;

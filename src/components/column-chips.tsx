@@ -142,7 +142,7 @@ export function ColumnChips({
           ) : null}
         </div>
       )}
-      <div className="flex flex-wrap gap-1" role="group" aria-label="Columns">
+      <div className="flex flex-wrap justify-center gap-1.5 sm:justify-start" role="group" aria-label="Columns">
         {columns.map((col) => {
           const on = map[col.id] !== false;
           return (
@@ -152,11 +152,11 @@ export function ColumnChips({
               aria-pressed={on}
               aria-label={`${on ? "Hide" : "Show"} ${col.label}`}
               className={cn(
-                "inline-flex items-center rounded-full px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                compact ? "h-9 min-h-9" : "h-10 min-h-10",
+                "inline-flex items-center justify-center rounded-full px-3 text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
+                compact ? "h-10 min-h-10 sm:h-9 sm:min-h-9" : "h-11 min-h-11 sm:h-10 sm:min-h-10",
                 on
                   ? "bg-primary text-primary-foreground shadow-xs"
-                  : "border border-border bg-muted text-foreground/80 hover:bg-accent",
+                  : "border border-border bg-muted text-foreground/85 hover:bg-accent",
               )}
               onClick={() => onToggle(col.id)}
             >
@@ -167,7 +167,7 @@ export function ColumnChips({
         {compact && onShowAll ? (
           <button
             type="button"
-            className="inline-flex h-9 min-h-9 items-center rounded-full px-3 text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+            className="inline-flex h-10 min-h-10 items-center justify-center rounded-full px-3 text-sm font-medium text-muted-foreground hover:text-foreground disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring sm:h-9 sm:min-h-9"
             disabled={allOn}
             onClick={onShowAll}
           >

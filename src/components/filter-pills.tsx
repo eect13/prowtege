@@ -46,7 +46,7 @@ export function FilterPills<T extends string>({
   return (
     <div
       className={cn(
-        "filter-pills no-print max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+        "filter-pills no-print inline-flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full bg-muted/75 p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
         className,
       )}
       role="group"
@@ -57,7 +57,10 @@ export function FilterPills<T extends string>({
           key={opt.id}
           type="button"
           size="sm"
-          className="min-h-11 shrink-0 rounded-full md:min-h-9"
+          className={cn(
+            "min-h-11 shrink-0 justify-center rounded-full md:min-h-9",
+            value !== opt.id && "text-foreground/85 hover:bg-background/60 hover:text-foreground",
+          )}
           variant={value === opt.id ? "default" : "ghost"}
           aria-pressed={value === opt.id}
           onClick={() => onChange(opt.id)}

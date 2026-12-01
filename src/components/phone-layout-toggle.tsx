@@ -15,7 +15,7 @@ export function PhoneLayoutToggle({
   return (
     <div
       className={cn(
-        "phone-layout-toggle inline-flex items-center rounded-xl border border-border bg-background p-0.5",
+        "phone-layout-toggle inline-flex items-center rounded-full border border-border bg-muted p-1",
         className,
       )}
       role="group"
@@ -26,8 +26,8 @@ export function PhoneLayoutToggle({
           type="button"
           data-phone-layout-btn
           className={cn(
-            "inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground",
-            value === "grid" && "bg-primary text-primary-foreground",
+            "inline-flex size-9 items-center justify-center rounded-full text-foreground/75 transition-colors",
+            value === "grid" && "bg-primary text-primary-foreground shadow-xs",
           )}
           aria-label="Grid cards"
           aria-pressed={value === "grid"}
@@ -41,8 +41,8 @@ export function PhoneLayoutToggle({
           type="button"
           data-phone-layout-btn
           className={cn(
-            "inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground",
-            value === "list" && "bg-primary text-primary-foreground",
+            "inline-flex size-9 items-center justify-center rounded-full text-foreground/75 transition-colors",
+            value === "list" && "bg-primary text-primary-foreground shadow-xs",
           )}
           aria-label="List rows"
           aria-pressed={value === "list"}

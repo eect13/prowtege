@@ -225,10 +225,14 @@ export function invoiceRows(data: FinanceData): Array<Record<string, string | nu
     });
 }
 
-export function customerRows(data: FinanceData): Array<Record<string, string | number>> {
-  return [...data.customers]
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
-    .map((c) => ({
+export function customerRows(
+  data: FinanceData,
+  opts?: { preserveOrder?: boolean },
+): Array<Record<string, string | number>> {
+  const list = opts?.preserveOrder
+    ? data.customers
+    : [...data.customers].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  return list.map((c) => ({
       Name: c.name,
       Contact: c.contact,
       Email: c.email,
@@ -241,11 +245,15 @@ export function customerRows(data: FinanceData): Array<Record<string, string | n
     }));
 }
 
-export function vendorRows(data: FinanceData): Array<Record<string, string | number>> {
-  return data.vendors
-    .filter((v) => !isEmployeeShadowVendor(v))
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
-    .map((v) => ({
+export function vendorRows(
+  data: FinanceData,
+  opts?: { preserveOrder?: boolean },
+): Array<Record<string, string | number>> {
+  const list = data.vendors.filter((v) => !isEmployeeShadowVendor(v));
+  const ordered = opts?.preserveOrder
+    ? list
+    : list.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  return ordered.map((v) => ({
       Name: v.name,
       Contact: v.contact,
       Email: v.email,

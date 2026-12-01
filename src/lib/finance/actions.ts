@@ -172,12 +172,26 @@ function dropLineFromReconHistory(
   let changed = false;
   const reconHistory = data.reconHistory.map((rec) => {
     if (bankId && rec.bankId !== bankId) return rec;
-    const filtered = rec.lines.filter(
-      (l) => !(l.sourceId === sourceId && (l.kind === kind || kind === "transfer")),
-    );
+    const isMatch = (l: { kind: string; sourceId: string }) =>
+      l.sourceId === sourceId && (l.kind === kind || kind === "transfer");
+    const filtered = rec.lines.filter((l) => !isMatch(l));
     if (filtered.length === rec.lines.length) return rec;
     changed = true;
-    return { ...rec, lines: filtered };
+    const droppedKeys = new Set(rec.lines.filter(isMatch).map((l) => `${l.kind}:${l.sourceId}`));
+    let removedIn = 0;
+    let removedOut = 0;
+    for (const cl of cashBook(data, rec.bankId).lines) {
+      if (droppedKeys.has(`${cl.kind}:${cl.sourceId}`)) {
+        removedIn += cl.deposit;
+        removedOut += cl.payment;
+      }
+    }
+    return {
+      ...rec,
+      lines: filtered,
+      clearedIn: Math.max(0, rec.clearedIn - removedIn),
+      clearedOut: Math.max(0, rec.clearedOut - removedOut),
+    };
   });
   return changed ? { ...data, reconHistory } : data;
 }
@@ -630,6 +644,9 @@ export function removeVendor(data: FinanceData, id: string): FinanceData {
   if (data.checks.some((c) => c.vendorId === id && c.status !== "voided" && c.status !== "bounced")) {
     throw new Error("This vendor has checks. Keep the record for the books.");
   }
+  if ((data.journals ?? []).some((j) => j.sourceType === "expense" && j.vendorId === id)) {
+    throw new Error("This vendor has direct expenses. Keep the record for the books.");
+  }
   if ((data.recurrences ?? []).some((r) => r.vendorId === id)) {
     throw new Error("This vendor has recurring items. Remove those first.");
   }
@@ -745,7 +762,7 @@ export function setCheckStatus(data: FinanceData, id: string, status: CheckStatu
     kind: "check",
     sourceId: id,
     bankId: check.bankId,
-    dates: isVoiding ? [date] : [],
+    dates: isVoiding ? [check.issueDate, date] : [check.issueDate],
   });
   if (isVoiding) {
     const original = data.journals.find((j) => j.id === check.journalId);
@@ -1604,12 +1621,17 @@ export function removeCashLine(data: FinanceData, line: CashPick): FinanceData {
     if (journal?.sourceType === "manual") {
       throw new Error("Manual journal entries cannot be deleted from Bank Register — open Ledger instead.");
     }
+    const locked = lineOnFinishedRecon(data, line.kind, line.sourceId);
+    if (locked) {
+      throw new Error(`This ${line.kind} is on the ${locked.statementDate} statement. Undo that rec first.`);
+    }
+    const revDates = assertReversalsOpen(data, [line.sourceId]);
     const next = appendAudit(
       dropJournalsAndReversals(data, [line.sourceId]),
       "delete-cash",
       `Deleted ${line.kind} ${journal?.description ?? ""}`.trim(),
     );
-    return finalizePeriodMutation(next, data, [date], "delete-cash", `Delete ${line.kind}`);
+    return finalizePeriodMutation(next, data, [date, ...revDates], "delete-cash", `Delete ${line.kind}`);
   }
   throw new Error("This line cannot be deleted.");
 }
@@ -3348,10 +3370,16 @@ export function reopenBooks(data: FinanceData, reason = ""): FinanceData {
       .map((s) => s.through)
       .sort()
       .at(-1) ?? "";
-  const journals =
+  const closingJournal =
     closingSnap?.fiscalYearClosed && closingSnap.journalId
-      ? data.journals.filter((j) => j.id !== closingSnap.journalId)
-      : data.journals;
+      ? data.journals.find((j) => j.id === closingSnap.journalId)
+      : undefined;
+  const journals = closingJournal
+    ? [
+        ...data.journals,
+        reverseJournal(closingJournal, closingJournal.date, `Reopen ${current} — ${note}`),
+      ]
+    : data.journals;
   return appendAudit(
     applySettingsPatch({ ...data, journals, closeHistory: history }, { closedThrough: prevClosed }),
     "reopen",
@@ -3653,12 +3681,18 @@ export function finishReconWithAdjustments(
   let next = data;
   const lines = [...input.lines];
   const snap = reconcileSnapshot(next, input.bankId, input.statementDate);
+  let discLine: { kind: CashLineKind; sourceId: string } | null = null;
   if (snap.drift !== 0) {
-    next = postReconDiscrepancy(next, {
+    const discRes = postReconDiscrepancy(next, {
       bankId: input.bankId,
       date: input.statementDate,
       memo: input.memo,
-    }).data;
+    });
+    next = discRes.data;
+    discLine = {
+      kind: snap.drift > 0 ? "deposit" : "expense",
+      sourceId: discRes.journalId,
+    };
   }
   const ticked = input.lines
     .map(
@@ -3683,12 +3717,19 @@ export function finishReconWithAdjustments(
       sourceId: res.journalId,
     });
   }
-  return finishRecon(next, {
+  const finished = finishRecon(next, {
     bankId: input.bankId,
     statementDate: input.statementDate,
     statementEnding: input.statementEnding,
     lines,
   });
+  if (!discLine) return finished;
+  return {
+    ...finished,
+    reconHistory: (finished.reconHistory ?? []).map((rec, idx, arr) =>
+      idx === arr.length - 1 ? { ...rec, lines: [...rec.lines, discLine!] } : rec,
+    ),
+  };
 }
 
 export function mergeCustomers(data: FinanceData, keepId: string, dropId: string): FinanceData {
@@ -3926,7 +3967,12 @@ export function removeEmployee(data: FinanceData, id: string): FinanceData {
   if (hasPaychecks) {
     throw new Error("This employee has paychecks. Keep the record for the books.");
   }
-  if (linked) {
+  const vendorReferenced =
+    linked &&
+    (data.bills.some((b) => b.vendorId === linked.id && b.status !== "void") ||
+      (data.recurrences ?? []).some((r) => r.vendorId === linked.id) ||
+      (data.journals ?? []).some((j) => j.sourceType === "expense" && j.vendorId === linked.id));
+  if (linked && !vendorReferenced) {
     return {
       ...data,
       employees: data.employees.filter((e) => e.id !== id),

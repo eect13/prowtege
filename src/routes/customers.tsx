@@ -25,6 +25,7 @@ function CustomersPage() {
   const data = useFinanceData();
   const vis = useColVisible("prowtege-customer-dir-vis-v2", DIR_VIS);
   const [visibleIds, setVisibleIds] = useState<string[] | null>(null);
+  const [printTarget, setPrintTarget] = useState<"list" | "statement">("list");
   const totalOpen = data.customers.reduce((sum, c) => sum + customerOpenBalance(data, c.id), 0);
   const totalSales = data.customers.reduce((sum, c) => sum + customerTotalSales(data, c.id), 0);
   const displayedCustomers = useMemo(() => {
@@ -34,17 +35,35 @@ function CustomersPage() {
     const byId = new Map(data.customers.map((c) => [c.id, c]));
     return visibleIds.map((id) => byId.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c));
   }, [data.customers, visibleIds]);
+  const csvVisible = useMemo(
+    () => ({
+      ...vis.on,
+      "Open balance": vis.on.balance !== false,
+      "Total sales": vis.on.total !== false,
+    }),
+    [vis.on],
+  );
   useReportViewCount("customers", displayedCustomers.length);
 
   return (
     <AppShell
       title="Customers"
-      description="Tap a name to open its history. On a wide screen, click selects; double-tap or double-click or Enter for Details. Filter All / Open / Zero."
+      description="Pick a customer to view transactions, edit details, or filter Balance inside Filters."
       wide
       actions={
         <>
-          <CsvButton filename="customers.csv" rows={customerRows({ ...data, customers: displayedCustomers })} visible={vis.on} />
-          <Button variant="outline" onClick={requestPrint}>
+          <CsvButton
+            filename="customers.csv"
+            rows={customerRows({ ...data, customers: displayedCustomers }, { preserveOrder: true })}
+            visible={csvVisible}
+          />
+          <Button
+            variant="outline"
+            onClick={() => {
+              setPrintTarget("list");
+              requestPrint();
+            }}
+          >
             <Printer />
             Print
           </Button>
@@ -72,28 +91,37 @@ function CustomersPage() {
         </Card>
       </section>
       <div className="min-w-0">
-        <CustomerCenter onVisibleIdsChange={setVisibleIds} />
+        <CustomerCenter
+          onVisibleIdsChange={setVisibleIds}
+          statementActive={printTarget === "statement"}
+          onPrintStatement={() => {
+            setPrintTarget("statement");
+            requestPrint();
+          }}
+        />
       </div>
-      <ListPrint
-        title="Customers"
-        visible={vis.on}
-        columns={[
-          { key: "name", label: "Name" },
-          { key: "contact", label: "Contact" },
-          { key: "email", label: "Email" },
-          { key: "phone", label: "Phone" },
-          { key: "balance", label: "Open", align: "right" },
-          { key: "total", label: "Total sales", align: "right" },
-        ]}
-        rows={displayedCustomers.map((c) => ({
-          name: c.name,
-          contact: c.contact,
-          email: c.email,
-          phone: c.phone,
-          balance: formatMoney(customerOpenBalance(data, c.id), data.settings.currency),
-          total: formatMoney(customerTotalSales(data, c.id), data.settings.currency),
-        }))}
-      />
+      {printTarget === "list" ? (
+        <ListPrint
+          title="Customers"
+          visible={vis.on}
+          columns={[
+            { key: "name", label: "Name" },
+            { key: "contact", label: "Contact" },
+            { key: "email", label: "Email" },
+            { key: "phone", label: "Phone" },
+            { key: "balance", label: "Open", align: "right" },
+            { key: "total", label: "Total sales", align: "right" },
+          ]}
+          rows={displayedCustomers.map((c) => ({
+            name: c.name,
+            contact: c.contact,
+            email: c.email,
+            phone: c.phone,
+            balance: formatMoney(customerOpenBalance(data, c.id), data.settings.currency),
+            total: formatMoney(customerTotalSales(data, c.id), data.settings.currency),
+          }))}
+        />
+      ) : null}
     </AppShell>
   );
 }

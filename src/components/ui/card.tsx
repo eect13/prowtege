@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 export function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
-      className={cn("rounded-3xl bg-card text-card-foreground elevation", className)}
+      className={cn("min-w-0 rounded-3xl bg-card text-card-foreground elevation", className)}
       {...props}
     />
   );

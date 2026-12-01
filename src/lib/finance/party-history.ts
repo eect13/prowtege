@@ -8,6 +8,8 @@ export type VendorTxnFilter = "all" | "bill" | "check" | "expense";
 
 export interface PartyTxn {
   id: string;
+  /** Unique React/virtualizer key (falls back to `${openKind}-${id}` when absent). */
+  rowKey?: string;
   openKind: PartyTxnKind;
   date: string;
   type: string;
@@ -119,6 +121,7 @@ export function vendorHistory(data: FinanceData, vendorId: string): PartyTxn[] {
     const voided = bill.status === "void";
     rows.push({
       id: bill.id,
+      rowKey: `bill-${bill.id}`,
       openKind: "bill",
       date: bill.date,
       type: "Bill",
@@ -136,6 +139,7 @@ export function vendorHistory(data: FinanceData, vendorId: string): PartyTxn[] {
       for (const pay of bill.payments) {
         rows.push({
           id: bill.id,
+          rowKey: `bill-payment-${pay.id}`,
           openKind: "bill",
           date: pay.date,
           type: "Bill Payment",

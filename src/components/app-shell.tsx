@@ -683,7 +683,7 @@ export function AppShell({
               ) : null}
             </div>
             {actions ? (
-              <div className={cn("page-actions sm:shrink-0", align === "center" ? "sm:justify-center" : "sm:justify-end")}>
+              <div className={cn("page-actions justify-center sm:shrink-0", align === "center" ? "sm:justify-center" : "sm:justify-end")}>
                 {actions}
               </div>
             ) : null}

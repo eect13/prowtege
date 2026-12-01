@@ -39,16 +39,28 @@ function VendorsPage() {
     const byId = new Map(realVendors.map((v) => [v.id, v]));
     return visibleIds.map((id) => byId.get(id)).filter((v): v is NonNullable<typeof v> => Boolean(v));
   }, [realVendors, visibleIds]);
+  const csvVisible = useMemo(
+    () => ({
+      ...vis.on,
+      "Open balance": vis.on.balance !== false,
+      "Total spend": vis.on.total !== false,
+    }),
+    [vis.on],
+  );
   useReportViewCount("vendors", displayedVendors.length);
 
   return (
     <AppShell
       title="Vendors"
-      description="Tap a name to open its history. On a wide screen, click selects; double-tap or double-click or Enter for Details. Filter All / Open / Zero."
+      description="Pick a vendor to view transactions, edit details, or filter Balance inside Filters."
       wide
       actions={
         <>
-          <CsvButton filename="vendors.csv" rows={vendorRows({ ...data, vendors: displayedVendors })} visible={vis.on} />
+          <CsvButton
+            filename="vendors.csv"
+            rows={vendorRows({ ...data, vendors: displayedVendors }, { preserveOrder: true })}
+            visible={csvVisible}
+          />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print

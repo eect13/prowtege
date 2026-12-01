@@ -103,16 +103,22 @@ function useTapOpens() {
   return tap;
 }
 
+function txnRowKey(row: Pick<PartyTxn, "rowKey" | "openKind" | "id">): string {
+  return row.rowKey ?? `${row.openKind}-${row.id}`;
+}
+
 export function PartyTxnTable({
   rows,
   currency,
   empty,
   typeSelect,
+  onExportChange,
 }: {
   rows: PartyTxn[];
   currency: string;
   empty: string;
   typeSelect?: FilterSelect;
+  onExportChange?: (rows: PartyTxn[], visible: Record<string, boolean>) => void;
 }) {
   const tapOpens = useTapOpens();
   const [view, setView] = useListView("party-txn");
@@ -140,10 +146,10 @@ export function PartyTxnTable({
     [],
   );
   const sort = useEntrySort(filtered, "date", getters, "desc");
-  const ids = useMemo(() => sort.sorted.map((row) => `${row.openKind}-${row.id}`), [sort.sorted]);
+  const ids = useMemo(() => sort.sorted.map(txnRowKey), [sort.sorted]);
   const openRow = useCallback(
     (key: string) => {
-      const row = rows.find((r) => `${r.openKind}-${r.id}` === key);
+      const row = rows.find((r) => txnRowKey(r) === key);
       if (row) openTxn(row.openKind, row.id);
     },
     [rows],
@@ -154,9 +160,21 @@ export function PartyTxnTable({
   const wrapRef = useRef<HTMLDivElement>(null);
   const cols = useColWidths("prowtege-party-txn-cols", TXN_COLS);
   const vis = useColVisible("prowtege-party-txn-vis", TXN_VIS_IDS);
+  const exportSigRef = useRef("");
+  const onExportRef = useRef(onExportChange);
+  onExportRef.current = onExportChange;
+  useEffect(() => {
+    if (!onExportRef.current) return;
+    const visSig = TXN_VIS_IDS.map((id) => `${id}:${vis.on[id] !== false ? 1 : 0}`).join(",");
+    const rowSig = ids.join("|");
+    const sig = `${visSig}::${rowSig}`;
+    if (sig === exportSigRef.current) return;
+    exportSigRef.current = sig;
+    onExportRef.current(sort.sorted, vis.on);
+  }, [ids, sort.sorted, vis.on]);
   const listVirt = useListVirtualizer(sort.sorted.length, wrapRef, (index) => {
     const row = sort.sorted[index];
-    return row ? `${row.openKind}-${row.id}` : index;
+    return row ? txnRowKey(row) : index;
   });
 
   function fit(id: keyof typeof TXN_COLS, label: string) {
@@ -168,7 +186,7 @@ export function PartyTxnTable({
   const txnGridRows = useMemo(
     () =>
       sort.sorted.map((row) => ({
-        id: `${row.openKind}-${row.id}`,
+        id: txnRowKey(row),
         title: `${row.type} ${row.number}`,
         meta: row.memo
           ? `${formatRegisterDate(row.date)} · ${row.memo}`
@@ -232,7 +250,11 @@ export function PartyTxnTable({
         />
       </ListToolbar>
       {sort.sorted.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-muted-foreground">{query.trim() ? "No transactions match." : empty}</p>
+        <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+          {query.trim() || period.preset !== "all" || (typeSelect && typeSelect.value !== "all")
+            ? "No transactions match the active filters."
+            : empty}
+        </p>
       ) : view === "grid" ? (
         <DocCards empty={empty} rows={txnGridRows} />
       ) : (
@@ -283,7 +305,7 @@ export function PartyTxnTable({
                   {listVirt.items.map((v) => {
                     const row = sort.sorted[v.index];
                     if (!row) return null;
-                    const key = `${row.openKind}-${row.id}`;
+                    const key = txnRowKey(row);
                     return (
                       <tr
                         key={key}
@@ -383,7 +405,15 @@ function TxnBadge({ row }: { row: PartyTxn }) {
   return null;
 }
 
-export function CustomerCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (ids: string[]) => void } = {}) {
+export function CustomerCenter({
+  onVisibleIdsChange,
+  statementActive = true,
+  onPrintStatement,
+}: {
+  onVisibleIdsChange?: (ids: string[]) => void;
+  statementActive?: boolean;
+  onPrintStatement?: () => void;
+} = {}) {
   const data = useFinanceData();
   const addCustomer = useFinanceStore((s) => s.addCustomer);
   const updateCustomer = useFinanceStore((s) => s.updateCustomer);
@@ -394,6 +424,7 @@ export function CustomerCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (i
   const [form, setForm] = useState(EMPTY_CUSTOMER);
   const [txnFilter, setTxnFilter] = useState<CustomerTxnFilter>("all");
   const [createKind, setCreateKind] = useState<CustomerCreateKind | null>(null);
+  const [openSignal, setOpenSignal] = useState(0);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -448,6 +479,7 @@ export function CustomerCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (i
         addCustomer(form);
         const list = useFinanceStore.getState().companies[useFinanceStore.getState().activeCompanyId]?.customers ?? [];
         setSelectedId(list[list.length - 1]?.id ?? null);
+        setOpenSignal((n) => n + 1);
         setCreating(false);
         toast.success("Customer added.");
       }}
@@ -458,6 +490,8 @@ export function CustomerCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (i
         setTxnFilter("all");
       }}
       emptyList="No customers yet."
+      isFiltered={Boolean(query.trim())}
+      openDetailSignal={openSignal}
       currency={data.settings.currency}
       detail={
         selected ? (
@@ -468,23 +502,21 @@ export function CustomerCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (i
             activityLabel="Total sales"
             activityTotal={totalSales}
             currency={data.settings.currency}
+            exportFilename={`${selected.name}-transactions.csv`}
             actions={
-              <>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button size="sm">
-                      New
-                      <ChevronDown className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => setCreateKind("invoice")}>Invoice</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setCreateKind("receive")}>Receive payment</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setCreateKind("cash-sale")}>Cash sale</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <CsvButton filename={`${selected.name}-transactions.csv`} rows={partyHistoryRows(visible)} />
-              </>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button className="h-11 min-h-11">
+                    New
+                    <ChevronDown className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => setCreateKind("invoice")}>Invoice</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setCreateKind("receive")}>Receive payment</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setCreateKind("cash-sale")}>Cash sale</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             }
             typeSelect={{
               label: "Type",
@@ -502,6 +534,8 @@ export function CustomerCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (i
             details={
               <CustomerDetails
                 customer={selected}
+                statementActive={statementActive}
+                onPrintStatement={onPrintStatement}
                 onSave={(next) => {
                   updateCustomer(selected.id, next);
                   toast.success("Customer updated.");
@@ -535,9 +569,10 @@ export function VendorCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (ids
   const [form, setForm] = useState(EMPTY_VENDOR);
   const [txnFilter, setTxnFilter] = useState<VendorTxnFilter>("all");
   const [createKind, setCreateKind] = useState<VendorCreateKind | null>(null);
+  const [openSignal, setOpenSignal] = useState(0);
 
   const realVendors = useMemo(
-    () => data.vendors.filter((v) => !(v.notes || "").includes("Employee payee (")),
+    () => data.vendors.filter((v) => !isEmployeeShadowVendor(v)),
     [data.vendors],
   );
 
@@ -607,6 +642,7 @@ export function VendorCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (ids
         addVendor(form);
         const list = useFinanceStore.getState().companies[useFinanceStore.getState().activeCompanyId]?.vendors ?? [];
         setSelectedId(list[list.length - 1]?.id ?? null);
+        setOpenSignal((n) => n + 1);
         setCreating(false);
         toast.success("Vendor added.");
       }}
@@ -617,6 +653,8 @@ export function VendorCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (ids
         setTxnFilter("all");
       }}
       emptyList="No vendors yet."
+      isFiltered={Boolean(query.trim())}
+      openDetailSignal={openSignal}
       currency={data.settings.currency}
       detail={
         selected ? (
@@ -627,22 +665,20 @@ export function VendorCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (ids
             activityLabel="Total spend"
             activityTotal={totalSpend}
             currency={data.settings.currency}
+            exportFilename={`${selected.name}-transactions.csv`}
             actions={
-              <>
-                <DropdownMenu>
-                  <DropdownMenuTrigger asChild>
-                    <Button size="sm">
-                      New
-                      <ChevronDown className="size-4" />
-                    </Button>
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end">
-                    <DropdownMenuItem onClick={() => setCreateKind("bill")}>Bill</DropdownMenuItem>
-                    <DropdownMenuItem onClick={() => setCreateKind("check")}>Write check</DropdownMenuItem>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-                <CsvButton filename={`${selected.name}-transactions.csv`} rows={partyHistoryRows(visible)} />
-              </>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button className="h-11 min-h-11">
+                    New
+                    <ChevronDown className="size-4" />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem onClick={() => setCreateKind("bill")}>Bill</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setCreateKind("check")}>Write check</DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
             }
             typeSelect={{
               label: "Type",
@@ -723,6 +759,7 @@ function PartyDirectoryTable({
   currency,
   vis,
   sort,
+  emptyText,
   registerFit,
   registerReset,
 }: {
@@ -736,6 +773,7 @@ function PartyDirectoryTable({
   currency: string;
   vis: ReturnType<typeof useColVisible>;
   sort: ReturnType<typeof useEntrySort<PartyDirRow>>;
+  emptyText: string;
   registerFit?: (fn: () => void) => void;
   registerReset?: (fn: () => void) => void;
 }) {
@@ -802,7 +840,7 @@ function PartyDirectoryTable({
           {sort.sorted.length === 0 ? (
             <tr>
               <td colSpan={Math.max(1, visibleDirIds.length)} className="px-4 py-8 text-center text-muted-foreground">
-                No {kindLabel}s yet.
+                {emptyText}
               </td>
             </tr>
           ) : (
@@ -880,6 +918,7 @@ function PartyDirectoryCards({
   onSelect,
   onOpen,
   currency,
+  emptyText,
 }: {
   kindLabel: string;
   list: PartyDirRow[];
@@ -887,13 +926,14 @@ function PartyDirectoryCards({
   onSelect: (id: string) => void;
   onOpen: (id: string) => void;
   currency: string;
+  emptyText: string;
 }) {
   const { openMenu } = useContextMenu();
   const totalLabel = kindLabel === "customer" ? "Total sales" : "Total spend";
   return (
     <CardGrid
       items={list}
-      empty={`No ${kindLabel}s yet.`}
+      empty={emptyText}
       getId={(item) => item.id}
       estimateSize={112}
       compact={Boolean(selectedId)}
@@ -954,6 +994,8 @@ function PartySplit({
   selectedId,
   onSelect,
   emptyList,
+  isFiltered = false,
+  openDetailSignal = 0,
   currency,
   detail,
   extra,
@@ -974,6 +1016,8 @@ function PartySplit({
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   emptyList: string;
+  isFiltered?: boolean;
+  openDetailSignal?: number;
   currency: string;
   detail: ReactNode;
   extra?: ReactNode;
@@ -995,6 +1039,28 @@ function PartySplit({
     if (balFilter === "zero") return list.filter((row) => row.balance === 0);
     return list;
   }, [list, balFilter]);
+
+  const effectiveEmpty =
+    isFiltered || balFilter !== "all" ? `No matching ${kindLabel}s.` : emptyList;
+
+  const onSelectRef = useRef(onSelect);
+  onSelectRef.current = onSelect;
+  useEffect(() => {
+    if (!selectedId) {
+      setMobileOpen(false);
+      return;
+    }
+    if (!visible.some((row) => row.id === selectedId)) {
+      onSelectRef.current(null);
+      setMobileOpen(false);
+    }
+  }, [selectedId, visible]);
+
+  useEffect(() => {
+    if (openDetailSignal > 0 && selectedId) {
+      setMobileOpen(true);
+    }
+  }, [openDetailSignal, selectedId]);
 
   const dirGetters = useMemo(
     () => ({
@@ -1041,7 +1107,7 @@ function PartySplit({
   }
 
   return (
-    <>
+    <div className="party-split-root min-w-0" data-mobile-pane={mobileOpen && selectedId ? "detail" : "list"}>
       <ListToolbar
         query={search}
         onQuery={onSearch}
@@ -1082,12 +1148,12 @@ function PartySplit({
           onResetWidths={view === "list" ? () => dirResetRef.current?.() : undefined}
         />
         {selectedId ? (
-          <Button variant="outline" className="no-print w-fit" onClick={hideDetail}>
+          <Button variant="outline" className="party-hide-btn no-print w-fit" onClick={hideDetail}>
             <PanelRightClose />
             Hide details
           </Button>
         ) : null}
-        <Button className="no-print w-fit" onClick={onAdd}>
+        <Button className="no-print h-11 min-h-11 w-fit" onClick={onAdd}>
           <Plus />
           {addLabel}
         </Button>
@@ -1096,10 +1162,10 @@ function PartySplit({
         <aside className={cn("party-pane-list min-w-0 rounded-3xl bg-card elevation", mobileOpen && "is-detail")}>
           {view === "grid" ? (
             <>
-              {list.length === 0 ? (
-                <p className="px-4 py-8 text-center text-sm text-muted-foreground">{emptyList}</p>
+              {visible.length === 0 ? (
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">{effectiveEmpty}</p>
               ) : (
-                <PartyDirectoryCards kindLabel={kindLabel} list={dirSort.sorted} selectedId={selectedId} onSelect={pick} onOpen={tapOpens ? pick : openDetails} currency={currency} />
+                <PartyDirectoryCards kindLabel={kindLabel} list={dirSort.sorted} selectedId={selectedId} onSelect={pick} onOpen={tapOpens ? pick : openDetails} currency={currency} emptyText={effectiveEmpty} />
               )}
             </>
           ) : (
@@ -1113,6 +1179,7 @@ function PartySplit({
               onHighlight={highlight}
               currency={currency}
               vis={dirVis}
+              emptyText={effectiveEmpty}
               registerFit={(fn) => { dirFitRef.current = fn; }}
               registerReset={(fn) => { dirResetRef.current = fn; }}
             />
@@ -1120,7 +1187,7 @@ function PartySplit({
         </aside>
         <section className={cn("party-pane-detail min-w-0 rounded-3xl bg-card elevation", !mobileOpen && "is-list")}>
           <div className="party-pane-back no-print border-b border-border px-3 py-2">
-            <Button variant="ghost" size="sm" onClick={hideDetail}>
+            <Button variant="ghost" className="h-11 min-h-11" onClick={hideDetail}>
               <ArrowLeft />
               All {kindLabel}s
             </Button>
@@ -1145,7 +1212,7 @@ function PartySplit({
         </DialogContent>
       </Dialog>
       {extra}
-    </>
+    </div>
   );
 }
 
@@ -1155,6 +1222,7 @@ function PartyDetail({
   activityLabel,
   activityTotal,
   currency,
+  exportFilename,
   actions,
   typeSelect,
   history,
@@ -1168,6 +1236,7 @@ function PartyDetail({
   activityLabel?: string;
   activityTotal?: number;
   currency: string;
+  exportFilename?: string;
   actions: ReactNode;
   typeSelect?: FilterSelect;
   history: PartyTxn[];
@@ -1176,11 +1245,13 @@ function PartyDetail({
   tab?: string;
   onTab?: (v: string) => void;
 }) {
+  const tapOpens = useTapOpens();
+  const [exportState, setExportState] = useState<{ rows: PartyTxn[]; visible: Record<string, boolean> } | null>(null);
   return (
     <div className="flex flex-col">
       <header className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <h2 className="font-display text-xl font-medium tracking-tight">{name}</h2>
+        <div className="min-w-0">
+          <h2 className="font-display text-xl font-medium tracking-tight break-words">{name}</h2>
           <p className="text-sm text-muted-foreground">
             Open balance <Money amount={open} currency={currency} className="inline font-medium text-foreground" />
             {activityLabel && activityTotal !== undefined ? (
@@ -1192,7 +1263,16 @@ function PartyDetail({
             ) : null}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2 no-print">{actions}</div>
+        <div className="flex flex-wrap items-center gap-2 no-print">
+          {actions}
+          {exportFilename ? (
+            <CsvButton
+              filename={exportFilename}
+              rows={partyHistoryRows(exportState?.rows ?? history)}
+              visible={exportState?.visible}
+            />
+          ) : null}
+        </div>
       </header>
       <Tabs
         className="min-w-0 max-w-full px-5 pb-5"
@@ -1204,10 +1284,15 @@ function PartyDetail({
         </TabsList>
         <TabsContent value="transactions">
           <p className="mb-3 text-xs text-muted-foreground no-print">
-            <span className="sm:hidden">Tap a line to open it.</span>
-            <span className="hidden sm:inline">Click to select. Double-tap or double-click or Enter to open.</span>
+            {tapOpens ? "Tap a line to open it." : "Click to select. Double-click or Enter to open."}
           </p>
-          <PartyTxnTable rows={history} currency={currency} empty={emptyHistory} typeSelect={typeSelect} />
+          <PartyTxnTable
+            rows={history}
+            currency={currency}
+            empty={emptyHistory}
+            typeSelect={typeSelect}
+            onExportChange={(rows, visible) => setExportState({ rows, visible })}
+          />
         </TabsContent>
         <TabsContent value="details">{details}</TabsContent>
       </Tabs>
@@ -1217,10 +1302,14 @@ function PartyDetail({
 
 function CustomerDetails({
   customer,
+  statementActive = true,
+  onPrintStatement,
   onSave,
   onDelete,
 }: {
   customer: Customer;
+  statementActive?: boolean;
+  onPrintStatement?: () => void;
   onSave: (next: Omit<Customer, "id">) => void;
   onDelete: () => void;
 }) {
@@ -1235,7 +1324,7 @@ function CustomerDetails({
     setForm(rest);
     setMergeId("");
   }, [customer]);
-  const stmt = customerStatement(data, customer.id, todayIso());
+  const stmt = statementActive ? customerStatement(data, customer.id, todayIso()) : null;
   return (
     <>
       {stmt ? <StatementPrint stmt={stmt} currency={data.settings.currency} /> : null}
@@ -1249,7 +1338,7 @@ function CustomerDetails({
         >
           Save
         </Button>
-        <Button variant="outline" onClick={requestPrint}>
+        <Button variant="outline" onClick={() => (onPrintStatement ? onPrintStatement() : requestPrint())}>
           <Printer />
           Statement
         </Button>
@@ -1400,7 +1489,7 @@ function VendorDetails({
       <ConfirmDelete
         open={deleting}
         title="Delete vendor?"
-        body={`${vendor.name} will be removed. This is blocked if bills still point here.`}
+        body={`${vendor.name} will be removed. This is blocked if bills, checks, expenses, or recurring items still point here.`}
         onClose={() => setDeleting(false)}
         onConfirm={() => {
           try {

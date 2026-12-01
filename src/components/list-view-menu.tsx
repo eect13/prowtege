@@ -54,7 +54,7 @@ export function ListViewMenu({
           <span className="text-sm font-medium">Alignment</span>
           <p className="text-[0.7rem] text-muted-foreground">Smart Gestalt or all centered</p>
         </div>
-        <div className="inline-flex shrink-0 rounded-xl bg-muted p-0.5" role="group" aria-label="Column alignment mode">
+        <div className="inline-flex shrink-0 rounded-full bg-muted p-1" role="group" aria-label="Column alignment mode">
           {(["smart", "center"] as const).map((mode) => (
             <button
               key={mode}
@@ -62,10 +62,10 @@ export function ListViewMenu({
               aria-pressed={alignMode === mode}
               onClick={() => setAlignMode(mode)}
               className={cn(
-                "rounded-lg px-2.5 py-1.5 text-xs font-medium capitalize transition-colors",
+                "inline-flex min-h-9 items-center justify-center rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors",
                 alignMode === mode
                   ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-foreground/75 hover:bg-background/60 hover:text-foreground",
+                  : "text-foreground/80 hover:bg-background/60 hover:text-foreground",
               )}
             >
               {mode === "smart" ? "Smart" : "Center"}
@@ -78,7 +78,7 @@ export function ListViewMenu({
           <span className="text-sm font-medium">Sticky headers</span>
           <p className="text-[0.7rem] text-muted-foreground">Pin toolbar & headers on scroll</p>
         </div>
-        <div className="inline-flex shrink-0 rounded-xl bg-muted p-0.5" role="group" aria-label="Sticky headers">
+        <div className="inline-flex shrink-0 rounded-full bg-muted p-1" role="group" aria-label="Sticky headers">
           {[true, false].map((val) => (
             <button
               key={String(val)}
@@ -86,10 +86,10 @@ export function ListViewMenu({
               aria-pressed={stickyHeader === val}
               onClick={() => setStickyHeader(val)}
               className={cn(
-                "rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors",
+                "inline-flex min-h-9 items-center justify-center rounded-full px-3 py-1 text-xs font-medium transition-colors",
                 stickyHeader === val
                   ? "bg-primary text-primary-foreground shadow-xs"
-                  : "text-foreground/75 hover:bg-background/60 hover:text-foreground",
+                  : "text-foreground/80 hover:bg-background/60 hover:text-foreground",
               )}
             >
               {val ? "On" : "Off"}

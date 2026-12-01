@@ -598,8 +598,10 @@ function classifyCashFlowJournal(
     journal.sourceType === "expense" ||
     journal.sourceType === "deposit"
   ) {
-    // Check if counterpart is equity or fixed/long-term asset
-    if (otherAccounts.some((a) => a.type === "equity")) return "financing";
+    // Check if counterpart is equity, long-term liability (loans 2400+), or fixed/long-term asset
+    if (otherAccounts.some((a) => a.type === "equity" || (a.type === "liability" && Number(a.code) >= 2400))) {
+      return "financing";
+    }
     if (otherAccounts.some((a) => a.type === "asset" && a.code !== "1200" && a.code !== "1300" && !a.bankId && Number(a.code) >= 1500)) {
       return "investing";
     }

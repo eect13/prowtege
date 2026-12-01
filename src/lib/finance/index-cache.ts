@@ -141,8 +141,17 @@ export function getFinanceIndex(data: FinanceData): FinanceIndex {
 
 function scanAccountTotals(journals: JournalEntry[], asOf?: string, from?: string, excludeClosing = false): Map<string, AccountTotals> {
   const map = new Map<string, AccountTotals>();
+  const closingIds = excludeClosing
+    ? new Set(journals.filter((e) => e.sourceType === "close").map((e) => e.id))
+    : null;
   for (const entry of journals) {
-    if (excludeClosing && entry.sourceType === "close") continue;
+    if (
+      excludeClosing &&
+      (entry.sourceType === "close" ||
+        (entry.sourceType === "reversal" && entry.sourceId && closingIds!.has(entry.sourceId)))
+    ) {
+      continue;
+    }
     if (asOf && entry.date > asOf) continue;
     if (from && entry.date < from) continue;
     for (const line of entry.lines) {

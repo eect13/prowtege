@@ -564,12 +564,12 @@ function ReconcilePage() {
               placeholder="Enter statement ending balance"
             />
           </Field>
-          <div className="mt-1.5 flex flex-wrap gap-1.5 no-print">
+          <div className="mt-1.5 flex flex-wrap justify-center gap-1.5 sm:justify-start no-print">
             <Button
               type="button"
               size="sm"
               variant="outline"
-              className="rounded-full"
+              className="h-auto min-h-11 justify-center rounded-full px-3.5 py-2 sm:h-9 sm:min-h-9 sm:py-1"
               onClick={() => setEnding(String(clearedEnding / 100))}
             >
               {`Fill from Cleared (${formatMoney(clearedEnding, data.settings.currency)})`}
@@ -579,7 +579,7 @@ function ReconcilePage() {
                 type="button"
                 size="sm"
                 variant="outline"
-                className="rounded-full"
+                className="h-auto min-h-11 justify-center rounded-full px-3.5 py-2 sm:h-9 sm:min-h-9 sm:py-1"
                 onClick={() => setEnding(String(book / 100))}
               >
                 Match book ({formatMoney(book, data.settings.currency)})
@@ -937,10 +937,25 @@ function ReconcilePage() {
           ) : (
             <>
               <p className="text-muted-foreground">
-                Difference of{" "}
-                <strong className="font-medium text-foreground">
-                  {formatMoney(effectiveDiff + drift, data.settings.currency, { useThousandSeparators: true })}
-                </strong>{" "}
+                {effectiveDiff !== 0 && drift !== 0 ? (
+                  <>
+                    Cleared difference of{" "}
+                    <strong className="font-medium text-foreground">
+                      {formatMoney(effectiveDiff, data.settings.currency, { useThousandSeparators: true })}
+                    </strong>{" "}
+                    plus prior-statement drift of{" "}
+                    <strong className="font-medium text-foreground">
+                      {formatMoney(drift, data.settings.currency, { useThousandSeparators: true })}
+                    </strong>
+                  </>
+                ) : (
+                  <>
+                    Difference of{" "}
+                    <strong className="font-medium text-foreground">
+                      {formatMoney(effectiveDiff + drift, data.settings.currency, { useThousandSeparators: true })}
+                    </strong>
+                  </>
+                )}{" "}
                 — tick more lines or click <strong className="font-medium text-foreground">Finish statement</strong> to auto-post an adjustment.
               </p>
               <div className="flex flex-wrap gap-1.5">

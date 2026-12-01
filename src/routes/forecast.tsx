@@ -565,7 +565,7 @@ function ForecastPage() {
                 />
               </label>
             </div>
-            <div className="inline-flex flex-wrap sm:flex-nowrap shrink-0 items-center gap-1" role="group" aria-label="Quick date presets">
+            <div className="inline-flex w-full flex-wrap items-center justify-center gap-1.5 sm:w-auto sm:flex-nowrap sm:justify-start sm:gap-1" role="group" aria-label="Quick date presets">
               {(
                 [
                   { id: "past30", label: "-30d" },
@@ -590,7 +590,7 @@ function ForecastPage() {
                     type="button"
                     size="sm"
                     variant={isActive ? "default" : "outline"}
-                    className="h-9 shrink-0 rounded-full px-3 text-xs"
+                    className="h-11 min-h-11 shrink-0 justify-center rounded-full px-3.5 text-xs sm:h-9 sm:min-h-9 sm:px-3"
                     aria-pressed={isActive}
                     onClick={() => applyQuickPreset(p.id)}
                   >

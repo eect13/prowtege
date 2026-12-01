@@ -134,13 +134,13 @@ const TabsList = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <ScrollableTabStrip
     className={cn(
-      "w-full rounded-full bg-secondary/75 p-1 sm:w-fit",
+      "mx-auto w-fit max-w-full rounded-full bg-secondary/75 p-1 sm:mx-0",
       className,
     )}
   >
     <TabsPrimitive.List
       ref={ref}
-      className="inline-flex w-max min-w-full items-center justify-start gap-1 rounded-full text-muted-foreground sm:min-w-0"
+      className="inline-flex w-max items-center justify-center gap-1 rounded-full text-muted-foreground"
       {...props}
     />
   </ScrollableTabStrip>

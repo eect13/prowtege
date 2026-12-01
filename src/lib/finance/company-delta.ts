@@ -116,7 +116,7 @@ export function computeCompanyDelta(prev: FinanceData, next: FinanceData): Compa
         prevJMap.delete(id);
         if (before === j) continue;
       }
-      jUpserts.push(j);
+      jUpserts.push(j.id ? j : { ...j, id });
     }
     const jDeletes = [...prevJMap.keys()];
     if (jUpserts.length > 0) {

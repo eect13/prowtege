@@ -77,7 +77,7 @@ function ListDisplayPrefsRows() {
             Smart Gestalt (left text, right money, center badges/dates) or center all columns.
           </p>
         </div>
-        <div className="inline-flex shrink-0 rounded-full border border-border/70 bg-muted p-0.5" role="group" aria-label="Default table alignment">
+        <div className="mx-auto inline-flex shrink-0 rounded-full border border-border/70 bg-muted p-0.5 sm:mx-0" role="group" aria-label="Default table alignment">
           {(["smart", "center"] as const).map((mode) => (
             <button
               key={mode}
@@ -85,7 +85,7 @@ function ListDisplayPrefsRows() {
               aria-pressed={alignMode === mode}
               onClick={() => setAlignMode(mode)}
               className={cn(
-                "min-h-9 rounded-full px-3 py-1.5 text-xs font-medium transition-colors",
+                "inline-flex min-h-11 items-center justify-center rounded-full px-3.5 py-1.5 text-xs font-medium transition-colors sm:min-h-9 sm:px-3",
                 alignMode === mode
                   ? "bg-primary text-primary-foreground shadow-xs"
                   : "text-foreground/85 hover:bg-background/80 hover:text-foreground",

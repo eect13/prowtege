@@ -203,7 +203,7 @@ export function MobileStatusPill() {
       role="status"
       aria-live="polite"
       className={cn(
-        "no-print fixed bottom-3 left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-md backdrop-blur md:bottom-9",
+        "no-print fixed bottom-[calc(env(safe-area-inset-bottom,0px)+4.5rem)] left-1/2 z-40 flex max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center justify-center gap-2.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-md backdrop-blur md:bottom-9",
         !showOnDesktop && "md:hidden",
         isError
           ? "border-destructive/40 bg-destructive/95 text-destructive-foreground"
@@ -339,7 +339,7 @@ export function DesktopStatusBar() {
             hash="opt-backup"
             className="inline-flex max-w-full items-center hover:text-foreground hover:underline"
           >
-            <span className="truncate">{folderName ? `Backup: ${folderName}` : "Backup: manual JSON"}</span>
+            <span className="truncate">{folderName ? `Backup: manual (${folderName})` : "Backup: manual JSON"}</span>
           </Link>
         </Tip>
       </div>

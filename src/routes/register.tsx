@@ -1006,7 +1006,7 @@ function RegisterBankTabs({
           type="button"
           role="tab"
           aria-selected={bankFilter === "all"}
-          className={cn(bankFilter === "all" && "is-on")}
+          className={cn(bankFilter === "all" && "is-on", "inline-flex items-center justify-center")}
           onClick={() => onSelectBank("all")}
           onContextMenu={(e) => openBankTabMenu(e)}
         >
@@ -1020,7 +1020,7 @@ function RegisterBankTabs({
               type="button"
               role="tab"
               aria-selected={active}
-              className={cn(active && "is-on", "inline-flex items-center gap-1.5")}
+              className={cn(active && "is-on", "inline-flex items-center justify-center gap-1.5")}
               onClick={() => onSelectBank(b.id)}
               onContextMenu={(e) => openBankTabMenu(e, b)}
             >
