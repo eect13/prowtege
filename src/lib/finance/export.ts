@@ -48,24 +48,80 @@ export function toCsv(rows: Array<Record<string, string | number>>): string {
   return `\uFEFF${lines.join("\n")}`;
 }
 
+type AndroidBridgeWindow = Window & {
+  __PROWTEGE_ANDROID__?: {
+    saveDocument?: (filename: string, mime: string, content: string, callbackId: string) => void;
+    printWebView?: (jobName: string) => void;
+  };
+  __prowtegeAndroidSaveResult?: (callbackId: string, status: string, errorMsg: string) => void;
+};
+
+const pendingAndroidSaves = new Map<
+  string,
+  { resolve: (v: "saved" | "aborted") => void; reject: (err: Error) => void }
+>();
+let androidSaveSeq = 0;
+
+export function hasAndroidBridge(): boolean {
+  if (typeof window === "undefined") return false;
+  return typeof (window as AndroidBridgeWindow).__PROWTEGE_ANDROID__?.saveDocument === "function";
+}
+
+export function saveViaAndroidBridge(
+  filename: string,
+  content: string,
+  mime: string,
+): Promise<"saved" | "aborted"> {
+  if (typeof window === "undefined") return Promise.reject(new Error("Android bridge unavailable."));
+  const w = window as AndroidBridgeWindow;
+  const saveFn = w.__PROWTEGE_ANDROID__?.saveDocument;
+  if (typeof saveFn !== "function") {
+    return Promise.reject(new Error("Android save bridge unavailable."));
+  }
+  if (!w.__prowtegeAndroidSaveResult) {
+    w.__prowtegeAndroidSaveResult = (callbackId: string, status: string, errorMsg: string) => {
+      const entry = pendingAndroidSaves.get(callbackId);
+      if (!entry) return;
+      pendingAndroidSaves.delete(callbackId);
+      if (status === "saved") entry.resolve("saved");
+      else if (status === "aborted") entry.resolve("aborted");
+      else entry.reject(new Error(errorMsg || "Could not save file on Android."));
+    };
+  }
+  const cleanMime = mime.split(";")[0]?.trim() || "application/octet-stream";
+  const id = `android-save-${++androidSaveSeq}`;
+  return new Promise<"saved" | "aborted">((resolve, reject) => {
+    pendingAndroidSaves.set(id, { resolve, reject });
+    try {
+      saveFn(filename, cleanMime, content, id);
+    } catch (err) {
+      pendingAndroidSaves.delete(id);
+      reject(err instanceof Error ? err : new Error("Could not launch Android file picker."));
+    }
+  });
+}
+
 export async function downloadTextWithOutcome(
   filename: string,
   content: string,
   mime: string,
 ): Promise<"saved" | "downloaded" | false> {
-  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window) {
-    try {
-      const [{ save }, { writeTextFile }] = await Promise.all([
-        import("@tauri-apps/plugin-dialog"),
-        import("@tauri-apps/plugin-fs"),
-      ]);
-      const picked = await save({ defaultPath: filename });
-      if (!picked) return false;
-      await writeTextFile(picked, content);
-      return "saved";
-    } catch {
-      // Fall back to standard blob download if native dialog/fs fails.
-    }
+  if (hasAndroidBridge()) {
+    const res = await saveViaAndroidBridge(filename, content, mime);
+    return res === "saved" ? "saved" : false;
+  }
+  if (isTauriDesktop()) {
+    const [{ save }, { writeTextFile }] = await Promise.all([
+      import("@tauri-apps/plugin-dialog"),
+      import("@tauri-apps/plugin-fs"),
+    ]);
+    const picked = await save({ defaultPath: filename });
+    if (!picked) return false;
+    await writeTextFile(picked, content);
+    return "saved";
+  }
+  if (typeof window !== "undefined" && "__TAURI_INTERNALS__" in window && /Android/i.test(navigator.userAgent || "")) {
+    throw new Error("Android file save bridge unavailable — reinstall or update the APK.");
   }
   const blob = new Blob([content], { type: mime });
   const url = URL.createObjectURL(blob);
@@ -86,7 +142,9 @@ export async function downloadText(filename: string, content: string, mime: stri
 export function isMobileOrAndroid(): boolean {
   if (typeof navigator === "undefined") return false;
   const ua = navigator.userAgent || "";
-  return /Android|iPhone|iPad|iPod/i.test(ua);
+  if (/Android|iPhone|iPad|iPod/i.test(ua)) return true;
+  // iPadOS 13+ Safari identifies as MacIntel with multi-touch points.
+  return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
 }
 
 async function tryWebShareFile(
@@ -97,17 +155,26 @@ async function tryWebShareFile(
   if (typeof navigator === "undefined" || typeof navigator.share !== "function" || typeof File === "undefined") {
     return "unsupported";
   }
-  const file = new File([content], filename, { type: mime });
-  try {
-    if (typeof navigator.canShare === "function" && !navigator.canShare({ files: [file] })) {
-      return "unsupported";
+  const cleanMime = mime.split(";")[0]?.trim() || "text/plain";
+  const candidates =
+    cleanMime === "application/json"
+      ? [
+          new File([content], filename, { type: cleanMime }),
+          new File([content], filename, { type: "text/plain" }),
+        ]
+      : [new File([content], filename, { type: cleanMime })];
+  for (const file of candidates) {
+    try {
+      if (typeof navigator.canShare === "function" && !navigator.canShare({ files: [file] })) {
+        continue;
+      }
+      await navigator.share({ files: [file], title: filename });
+      return "shared";
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") throw err;
     }
-    await navigator.share({ files: [file], title: filename });
-    return "shared";
-  } catch (err) {
-    if (err instanceof DOMException && err.name === "AbortError") throw err;
-    return "unsupported";
   }
+  return "unsupported";
 }
 
 export async function exportCsvWithOutcome(
@@ -116,9 +183,13 @@ export async function exportCsvWithOutcome(
 ): Promise<"saved" | "shared" | "downloaded" | false> {
   // toCsv() already includes a single UTF-8 BOM (\uFEFF) for Excel; do not prepend a second BOM.
   const csv = toCsv(rows);
+  if (hasAndroidBridge()) {
+    const res = await saveViaAndroidBridge(filename, csv, "text/csv");
+    return res === "saved" ? "saved" : false;
+  }
   if (isMobileOrAndroid()) {
     try {
-      const res = await tryWebShareFile(filename, csv, "text/csv;charset=utf-8");
+      const res = await tryWebShareFile(filename, csv, "text/csv");
       if (res === "shared") return "shared";
       return await downloadTextWithOutcome(filename, csv, "text/csv;charset=utf-8");
     } catch (err) {
@@ -814,6 +885,11 @@ type FilePickerWindow = Window & {
 };
 
 export async function saveCompanyFile(filename: string, content: string): Promise<"saved" | "downloaded"> {
+  if (hasAndroidBridge()) {
+    const res = await saveViaAndroidBridge(filename, content, "application/json");
+    if (res === "aborted") throw new DOMException("The user aborted a request.", "AbortError");
+    return "saved";
+  }
   if (isTauriDesktop()) {
     const [{ save }, { writeTextFile }] = await Promise.all([
       import("@tauri-apps/plugin-dialog"),
@@ -846,7 +922,8 @@ export async function saveCompanyFile(filename: string, content: string): Promis
     const shared = await tryWebShareFile(filename, content, "application/json");
     if (shared === "shared") return "saved";
   }
-  downloadText(filename, content, "application/json");
+  const ok = await downloadText(filename, content, "application/json");
+  if (!ok) throw new DOMException("The user aborted a request.", "AbortError");
   return "downloaded";
 }
 

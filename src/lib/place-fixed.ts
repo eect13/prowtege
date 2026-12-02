@@ -68,7 +68,7 @@ export function placeFixedPopover(
   const above = anchor.top - y - pad;
   let top = anchor.bottom - y + 4;
   let maxHeight = Math.min(wantH, Math.max(96, below - 4));
-  if (below < Math.min(96, wantH) && above > below) {
+  if (below < wantH && above > below) {
     maxHeight = Math.min(wantH, Math.max(96, above - 4));
     top = Math.max(pad, anchor.top - y - maxHeight - 4);
   } else if (top + maxHeight > h - pad) {

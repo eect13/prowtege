@@ -49,12 +49,12 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
+import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { receiptRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { receiptTotal } from "@/lib/finance/ledger";
 import { methodNeedsReference, methodRefLabel } from "@/lib/finance/methods";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
-import { formatDate, formatMoney, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import { formatDate, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { cashLineTypeLabel, detectPreSaveDuplicate, receiptRefDisplay, type DuplicateMatch } from "@/lib/finance/register";
 import { useEntrySort } from "@/lib/finance/sort";
@@ -122,6 +122,8 @@ function ReceiptsPage() {
     invoiceId: "",
     amount: "",
     notes: "",
+    taxOn: false,
+    taxMode: "exclusive" as TaxMode,
     taxRate: String(data.settings.defaultTaxRate),
     method: "cash" as ReceiptMethod,
     checkNumber: "",
@@ -218,6 +220,8 @@ function ReceiptsPage() {
       invoiceId: "",
       amount: "",
       notes: "",
+      taxOn: false,
+      taxMode: "exclusive",
       taxRate: String(data.settings.defaultTaxRate),
       method,
       checkNumber: "",
@@ -243,10 +247,11 @@ function ReceiptsPage() {
         toast.error(bad.err || "Enter valid quantities and amounts.");
         return;
       }
-      const taxRate = data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0;
-      const totalCents = receiptTotal(parsedLines, taxRate, taxRate > 0);
+      const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const rawSub = parsedLines.reduce((sum, l) => sum + Math.round(l.quantity * l.unitPrice), 0);
+      const { totalCents } = computeTaxSplitCents(rawSub, taxRate, form.taxMode);
       const customerName = form.customerId ? data.customers.find((c) => c.id === form.customerId)?.name : "";
-      const receivedFrom = form.receivedFrom.trim() || customerName || "";
+      const receivedFrom = form.receivedFrom.trim() || customerName || "Walk-in customer";
       if (!bypassDuplicate) {
         const dup = detectPreSaveDuplicate(data, {
           bankId: form.bankId,
@@ -267,9 +272,10 @@ function ReceiptsPage() {
         date: form.date,
         bankId: form.bankId,
         customerId: form.customerId,
-        receivedFrom: form.receivedFrom,
+        receivedFrom,
         notes: form.notes,
         taxRate,
+        taxInclusive: taxRate > 0 && form.taxMode === "inclusive",
         method: form.method,
         checkNumber: form.checkNumber,
         lines: parsedLines.map(({ description, quantity, unitPrice }) => ({
@@ -631,7 +637,7 @@ function ReceiptsPage() {
 
       <Dialog open={createOpen} onOpenChange={setCreateOpen}>
         {kind === "payment" ? (
-          <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+          <DialogContent className="max-w-3xl">
             <DialogTitle className="sr-only">Receive payment</DialogTitle>
             {createOpen ? (
               <CustomerPayment initialMethod={form.method} onClose={() => setCreateOpen(false)} />
@@ -688,14 +694,26 @@ function ReceiptsPage() {
               <Input
                 value={form.receivedFrom}
                 onChange={(e) => setForm({ ...form, receivedFrom: e.target.value })}
-                placeholder="Leave blank to use the customer name"
+                placeholder="Walk-in customer (optional)"
               />
             </Field>
-            {data.settings.taxEnabled ? (
-              <Field label="Tax %">
-                <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
-              </Field>
-            ) : null}
+            <TaxControl
+              enabled={Boolean(data.settings.taxEnabled)}
+              checked={form.taxOn}
+              onCheckedChange={(taxOn) => setForm({ ...form, taxOn })}
+              taxRate={Number(form.taxRate) || 0}
+              onTaxRateChange={(r) => setForm({ ...form, taxRate: String(r) })}
+              defaultRate={data.settings.defaultTaxRate}
+              mode={form.taxMode}
+              onModeChange={(taxMode) => setForm({ ...form, taxMode })}
+              amountCents={form.lines.reduce(
+                (sum, l) => sum + Math.round((Number(l.quantity) || 0) * (parseAmountToCents(l.unitPrice) || 0)),
+                0,
+              )}
+              currency={data.settings.currency}
+              label="Add tax"
+              taxLabel="Tax"
+            />
             <EntryLines
               lines={form.lines}
               onChange={(lines) => setForm({ ...form, lines })}

@@ -115,11 +115,11 @@ export function DialogContent({ ref, className, overlayClassName, children, onPo
         {isFlush ? (
           children
         ) : (
-          <div className="dialog-scroll-body min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-6 py-5">
+          <div className="dialog-scroll-body min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-6 py-0">
             {children}
           </div>
         )}
-        <DialogPrimitive.Close className="dialog-close-btn absolute top-3.5 right-3.5 z-30 rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground">
+        <DialogPrimitive.Close className="dialog-close-btn absolute top-3.5 right-3.5 z-40 rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground">
           <X className="size-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
@@ -136,7 +136,7 @@ export function DialogHeader({ className, ...props }: React.ComponentProps<"div"
     <div
       data-dialog-drag
       className={cn(
-        "dialog-header dialog-drag-handle sticky top-0 z-20 -mx-6 -mt-5 mb-4 flex flex-col items-center gap-1 border-b border-border/40 bg-card/95 px-6 pt-5 pb-3 text-center backdrop-blur-xs",
+        "dialog-header dialog-drag-handle sticky top-0 z-30 -mx-6 mb-4 flex flex-col items-center gap-1 border-b border-border/50 bg-card px-6 pt-5 pb-3 text-center",
         className,
       )}
       {...props}
@@ -156,7 +156,7 @@ export function DialogFooter({ className, ...props }: React.ComponentProps<"div"
   return (
     <div
       className={cn(
-        "dialog-footer sticky bottom-0 z-20 -mx-6 -mb-5 mt-5 flex flex-col-reverse gap-2 border-t border-border/40 bg-card/95 px-6 py-3 backdrop-blur-xs sm:flex-row sm:justify-end",
+        "dialog-footer sticky bottom-0 z-30 -mx-6 mt-5 flex flex-col-reverse gap-2 border-t border-border/50 bg-card px-6 pt-3 pb-5 sm:flex-row sm:justify-end",
         className,
       )}
       {...props}

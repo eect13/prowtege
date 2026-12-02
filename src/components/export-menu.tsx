@@ -227,8 +227,8 @@ export function ExportMorePanel({
           key={a.filename}
           type="button"
           className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
-          onClick={() => {
-            saveCsv(a.filename, () => a.build(data ?? getActiveBooks()));
+          onClick={async () => {
+            await saveCsv(a.filename, () => a.build(data ?? getActiveBooks()));
             onDone?.();
           }}
         >

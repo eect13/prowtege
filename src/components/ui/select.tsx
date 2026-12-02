@@ -30,15 +30,15 @@ export function SelectContent({ className, children, ...props }: React.Component
     <SelectPrimitive.Portal>
       <SelectPrimitive.Content
         className={cn(
-          "z-[200] max-h-72 min-w-40 max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-popover text-popover-foreground elevation",
+          "z-[200] max-h-[min(20rem,var(--radix-select-content-available-height,20rem))] min-w-40 max-w-[calc(100vw-24px)] overflow-hidden rounded-xl bg-popover text-popover-foreground elevation",
           className,
         )}
         position="popper"
         sideOffset={6}
-        collisionPadding={8}
+        collisionPadding={12}
         {...props}
       >
-        <SelectPrimitive.Viewport className="p-1">{children}</SelectPrimitive.Viewport>
+        <SelectPrimitive.Viewport className="max-h-[inherit] overflow-y-auto overscroll-contain p-1">{children}</SelectPrimitive.Viewport>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
   );

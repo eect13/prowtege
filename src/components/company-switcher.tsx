@@ -22,7 +22,10 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { SAMPLE_COMPANY_ID } from "@/lib/finance/seed";
+import { countryTaxPackForCurrency, CURRENCIES } from "@/lib/finance/types";
 import { formatDate, todayIso } from "@/lib/finance/format";
 import { useFinanceStore } from "@/lib/finance/store";
 import { useShallow } from "zustand/react/shallow";
@@ -58,7 +61,7 @@ export function CompanySwitcher({ className }: { className?: string } = {}) {
       type="button"
       className={cn(
         "company-switcher-trigger flex min-h-10 min-w-0 max-w-full items-center gap-1.5 rounded-xl px-2.5 text-left hover:bg-accent",
-        "relative z-20 touch-manipulation",
+        "relative touch-manipulation",
         className,
       )}
       aria-label={`Switch company (current: ${name})`}
@@ -67,7 +70,7 @@ export function CompanySwitcher({ className }: { className?: string } = {}) {
       <span className="company-switcher-name min-w-0 flex-1 truncate text-sm font-medium leading-tight">
         {name}
       </span>
-      <span className="company-switcher-date hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground md:inline">
+      <span className="company-switcher-date hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground xl:inline">
         {formatDate(todayIso())}
       </span>
       <ChevronDown className="size-4 shrink-0 text-muted-foreground" />
@@ -121,7 +124,7 @@ export function CompanySwitcher({ className }: { className?: string } = {}) {
                 <p className="text-base font-semibold">Switch company</p>
                 <p className="text-xs text-muted-foreground">Pick which company&apos;s books to open.</p>
               </div>
-              {list}
+              <div className="min-h-0 flex-1 overflow-y-auto pb-2">{list}</div>
             </SheetContent>
           </Sheet>
         </>
@@ -160,14 +163,31 @@ export function NewCompanyDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreate: (name: string) => string;
+  onCreate: (name: string, opts?: { currency?: string; taxEnabled?: boolean; defaultTaxRate?: number }) => string;
 }) {
   const [name, setName] = useState("");
+  const [currency, setCurrency] = useState("PHP");
+  const [taxEnabled, setTaxEnabled] = useState(true);
+  const [defaultTaxRate, setDefaultTaxRate] = useState("12");
+
+  function handleCurrencyChange(nextCurrency: string) {
+    setCurrency(nextCurrency);
+    const pack = countryTaxPackForCurrency(nextCurrency);
+    if (pack) {
+      setTaxEnabled(pack.taxEnabled);
+      setDefaultTaxRate(String(pack.defaultTaxRate));
+    }
+  }
+
   function create() {
     if (!name.trim()) return;
-    const id = onCreate(name);
+    const rate = Math.max(0, Number(defaultTaxRate) || 0);
+    const id = onCreate(name, { currency, taxEnabled, defaultTaxRate: rate });
     if (id) toast.success("Blank books. Add a bank to begin.");
     setName("");
+    setCurrency("PHP");
+    setTaxEnabled(true);
+    setDefaultTaxRate("12");
     onClose();
   }
   return (
@@ -176,18 +196,60 @@ export function NewCompanyDialog({
         <DialogHeader>
           <DialogTitle>New company</DialogTitle>
           <DialogDescription>
-            Starts a blank set of books. The Pacific Harbor sample stays unless you remove it in Settings.
+            Starts a blank set of books with matching currency and VAT/tax defaults. The Pacific Harbor sample stays unless you remove it in Settings.
           </DialogDescription>
         </DialogHeader>
-        <Input
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="Company name"
-          aria-label="Company name"
-          onKeyDown={(e) => {
-            if (e.key === "Enter") create();
-          }}
-        />
+        <div className="grid gap-3">
+          <label className="grid gap-1.5 text-sm">
+            <span className="font-medium">Company name</span>
+            <Input
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="Company name"
+              aria-label="Company name"
+              onKeyDown={(e) => {
+                if (e.key === "Enter") create();
+              }}
+            />
+          </label>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="grid gap-1.5 text-sm">
+              <span className="font-medium">Home currency</span>
+              <Select value={currency} onValueChange={handleCurrencyChange}>
+                <SelectTrigger aria-label="Home currency">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {CURRENCIES.map((c) => (
+                    <SelectItem key={c.code} value={c.code}>
+                      {c.code} — {c.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </label>
+            <label className="grid gap-1.5 text-sm">
+              <span className="font-medium">Default tax %</span>
+              <Input
+                type="number"
+                inputMode="decimal"
+                min={0}
+                step="0.5"
+                value={defaultTaxRate}
+                onChange={(e) => setDefaultTaxRate(e.target.value)}
+                disabled={!taxEnabled}
+                aria-label="Default tax percent"
+              />
+            </label>
+          </div>
+          <div className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2">
+            <div>
+              <p className="text-sm font-medium">Enable VAT / sales tax</p>
+              <p className="text-xs text-muted-foreground">Auto-filled from currency pack; adjust anytime in Options.</p>
+            </div>
+            <Switch checked={taxEnabled} onCheckedChange={setTaxEnabled} aria-label="Enable VAT or sales tax" />
+          </div>
+        </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>
             Cancel

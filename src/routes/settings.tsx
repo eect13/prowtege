@@ -808,8 +808,8 @@ function SettingsPage() {
                     </div>
                   ) : null}
                   <OptionsSwitchRow
-                    title="Sales tax on invoices"
-                    hint="Adds a tax line using the default rate below. Pick a country pack for a common starting rate."
+                    title="Enable VAT / sales tax"
+                    hint="Turns on the VAT / sales tax controls and default rate across invoices, cash sales, bills, checks, and direct expenses."
                   >
                     <Switch checked={settings.taxEnabled} onCheckedChange={(v) => updateSettings({ taxEnabled: v })} />
                   </OptionsSwitchRow>
@@ -1817,17 +1817,26 @@ function RecurringCard() {
                               onContextMenu={(e) => {
                                 pointer.setActiveId(item.id);
                                 openMenu(e, [
+                                  ...(item.active
+                                    ? [
+                                        {
+                                          label: `Post ${item.name} now`,
+                                          icon: <Play className="size-3.5" />,
+                                          onSelect: () => {
+                                            try {
+                                              postRecurring(item.id);
+                                              toast.success(`Posted ${item.name}.`);
+                                            } catch (err) {
+                                              toast.error(err instanceof Error ? err.message : "Could not post.");
+                                            }
+                                          },
+                                        } as const,
+                                      ]
+                                    : []),
                                   {
-                                    label: `Post ${item.name} now`,
-                                    icon: <Play className="size-3.5" />,
-                                    onSelect: () => {
-                                      try {
-                                        postRecurring(item.id);
-                                        toast.success(`Posted ${item.name}.`);
-                                      } catch (err) {
-                                        toast.error(err instanceof Error ? err.message : "Could not post.");
-                                      }
-                                    },
+                                    label: `Edit ${item.name}`,
+                                    icon: <Pencil className="size-3.5" />,
+                                    onSelect: () => openRecDialog(item),
                                   },
                                   "separator",
                                   ...copyMoneyEntries(item.amount, data.settings.currency, "amount"),

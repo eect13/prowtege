@@ -15,8 +15,11 @@ export function DropdownMenuContent({
     <DropdownMenuPrimitive.Portal>
       <DropdownMenuPrimitive.Content
         sideOffset={sideOffset}
-        collisionPadding={8}
-        className={cn("z-[200] min-w-44 max-w-[calc(100vw-16px)] overflow-hidden rounded-xl bg-popover p-1 text-popover-foreground elevation", className)}
+        collisionPadding={12}
+        className={cn(
+          "z-[200] min-w-44 max-w-[calc(100vw-24px)] max-h-[min(calc(100dvh-24px),var(--radix-dropdown-menu-content-available-height,calc(100dvh-24px)))] overflow-y-auto overscroll-contain rounded-xl bg-popover p-1 text-popover-foreground elevation",
+          className,
+        )}
         {...props}
       />
     </DropdownMenuPrimitive.Portal>

@@ -259,7 +259,7 @@ export function DateInput({
   }
 
   return (
-    <div ref={wrapRef} className="date-input relative w-full">
+    <div ref={wrapRef} className="date-input relative isolate w-full">
       <Input
         ref={inputRef ?? localInputRef}
         id={id}
@@ -702,7 +702,7 @@ export function MonthInput({
   const years = Array.from({ length: 16 }, (_, i) => Math.min(thisYear - 5, viewYear - 3) + i);
 
   return (
-    <div ref={wrapRef} className="date-input relative w-full">
+    <div ref={wrapRef} className="date-input relative isolate w-full">
       <Input
         ref={inputRef}
         id={id}

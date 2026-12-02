@@ -43,12 +43,13 @@ import { CardGrid } from "@/components/doc-cards";
 import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 import { bankRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatMoney, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import { formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { bookByBankId, pendingByBankId, safekeepingCash, spendableCash } from "@/lib/finance/ledger";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
 import { detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/register";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { ShopTick } from "@/components/shop-tick";
+import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import type { Bank } from "@/lib/finance/types";
@@ -118,8 +119,12 @@ function BanksPage() {
     kind: "deposit" as "deposit" | "expense",
     amount: "",
     date: todayIso(),
+    description: "",
     memo: "",
     accountId: "",
+    taxOn: false,
+    taxMode: "exclusive" as TaxMode,
+    taxRate: String(settings.defaultTaxRate),
   });
   const [transferForm, setTransferForm] = useState({
     fromId: "",
@@ -192,26 +197,34 @@ function BanksPage() {
     if (!parsed.ok) return toast.error(parsed.error);
     if (moneyForm.kind === "expense" && !moneyForm.accountId) return toast.error("Pick an expense account.");
     const bankName = banks.find((b) => b.id === moneyForm.bankId)?.nickname ?? "bank";
+    const expTaxRate = moneyForm.kind === "expense" && moneyForm.taxOn ? Math.max(0, Number(moneyForm.taxRate) || 0) : 0;
+    const finalCents =
+      moneyForm.kind === "expense"
+        ? computeTaxSplitCents(parsed.cents, expTaxRate, moneyForm.taxMode).totalCents
+        : parsed.cents;
     try {
       if (!bypassDuplicate) {
         const dup = detectPreSaveDuplicate(data, {
           bankId: moneyForm.bankId,
           date: moneyForm.date,
-          amount: parsed.cents,
+          amount: finalCents,
           direction: moneyForm.kind === "deposit" ? "in" : "out",
           kind: moneyForm.kind,
+          party: moneyForm.description.trim() || undefined,
         });
         if (dup) {
           setPendingDup({ match: dup, mode: "money" });
           return;
         }
       }
-      const money = formatMoney(parsed.cents, settings.currency);
+      const money = formatMoney(finalCents, settings.currency);
+      const desc = moneyForm.description.trim() || undefined;
       if (moneyForm.kind === "deposit") {
         addDeposit({
           bankId: moneyForm.bankId,
           date: moneyForm.date,
-          amount: parsed.cents,
+          amount: finalCents,
+          description: desc,
           memo: moneyForm.memo,
           accountId: moneyForm.accountId || undefined,
         });
@@ -220,9 +233,11 @@ function BanksPage() {
         addExpense({
           bankId: moneyForm.bankId,
           date: moneyForm.date,
-          amount: parsed.cents,
+          amount: finalCents,
+          description: desc,
           memo: moneyForm.memo,
           accountId: moneyForm.accountId,
+          ...(expTaxRate > 0 ? { taxRate: expTaxRate } : {}),
         });
         toast.success(`Expense — ${money} paid from ${bankName}.`);
       }
@@ -284,8 +299,12 @@ function BanksPage() {
       kind,
       amount: "",
       date: todayIso(),
+      description: "",
       memo: "",
       accountId: "",
+      taxOn: false,
+      taxMode: "exclusive",
+      taxRate: String(settings.defaultTaxRate),
     });
     setDialog("money");
   }
@@ -795,16 +814,43 @@ function BanksPage() {
             <Field label="Amount">
               <Input value={moneyForm.amount} onChange={(e) => setMoneyForm({ ...moneyForm, amount: e.target.value })} inputMode="decimal" />
             </Field>
+            <Field label={moneyForm.kind === "deposit" ? "Received from / description" : "Payee / description"}>
+              <Input
+                value={moneyForm.description}
+                onChange={(e) => setMoneyForm({ ...moneyForm, description: e.target.value })}
+                placeholder={moneyForm.kind === "deposit" ? "Optional payer or source" : "Optional payee or vendor"}
+              />
+            </Field>
             <Field label="Account">
               <AccountCombo
                 valueId={moneyForm.accountId}
                 onChoose={(id) => setMoneyForm({ ...moneyForm, accountId: id })}
-                type="all"
+                type={
+                  moneyForm.kind === "deposit"
+                    ? ["income", "equity", "liability", "asset"]
+                    : ["expense", "asset", "liability", "equity"]
+                }
                 createType={moneyForm.kind === "deposit" ? "income" : "expense"}
                 label="Account"
                 placeholder="Type an account"
               />
             </Field>
+            {moneyForm.kind === "expense" ? (
+              <TaxControl
+                enabled={Boolean(settings.taxEnabled)}
+                checked={moneyForm.taxOn}
+                onCheckedChange={(taxOn) => setMoneyForm({ ...moneyForm, taxOn })}
+                taxRate={Number(moneyForm.taxRate) || 0}
+                onTaxRateChange={(r) => setMoneyForm({ ...moneyForm, taxRate: String(r) })}
+                defaultRate={settings.defaultTaxRate}
+                mode={moneyForm.taxMode}
+                onModeChange={(taxMode) => setMoneyForm({ ...moneyForm, taxMode })}
+                amountCents={parseAmountToCents(moneyForm.amount) || 0}
+                currency={settings.currency}
+                label="Add Input VAT"
+                taxLabel="Input VAT"
+              />
+            ) : null}
             <Field label="Memo">
               <Input value={moneyForm.memo} onChange={(e) => setMoneyForm({ ...moneyForm, memo: e.target.value })} />
             </Field>

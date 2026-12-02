@@ -1,6 +1,6 @@
 [package]
 name = "prowtege"
-version = "5.8.3"
+version = "5.8.4"
 description = "Prowtege"
 edition = "2021"
 rust-version = "1.77"

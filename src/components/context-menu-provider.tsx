@@ -324,7 +324,7 @@ function FloatingContextMenu({
       role="menu"
       tabIndex={-1}
       data-context-menu="true"
-      className="prowtege-context-menu fixed min-w-52 max-w-[min(20rem,calc(100vw-16px))] rounded-xl border border-border bg-popover p-1 text-popover-foreground elevation outline-none"
+      className="prowtege-context-menu fixed max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain min-w-52 max-w-[min(20rem,calc(100vw-16px))] rounded-xl border border-border bg-popover p-1 text-popover-foreground elevation outline-none"
       style={{ left: pos.left, top: pos.top }}
       onContextMenu={(e: MouseEvent) => e.preventDefault()}
       onKeyDown={(e) => {
@@ -368,7 +368,7 @@ function FloatingContextMenu({
         const active = idx === activeIdx;
         const hasSub = Boolean(entry.children && entry.children.length > 0);
         return (
-          <div key={entry.id ?? `${entry.label}-${idx}`} className="relative">
+          <div key={entry.id ?? `${entry.label}-${idx}`} data-ctx-row={idx} className="relative">
             <button
               type="button"
               role="menuitem"
@@ -429,8 +429,7 @@ function SubMenu({
     if (!parent || !sub) return;
     const pRect = parent.getBoundingClientRect();
     const sRect = sub.getBoundingClientRect();
-    const rows = parent.querySelectorAll("[role='menuitem']");
-    const rowEl = rows[rowIndex] as HTMLElement | undefined;
+    const rowEl = parent.querySelector(`[data-ctx-row="${rowIndex}"]`) as HTMLElement | null;
     const rowTop = rowEl ? rowEl.getBoundingClientRect().top : pRect.top;
     const pad = 8;
     const rightSpace = window.innerWidth - pRect.right - pad;
@@ -446,7 +445,7 @@ function SubMenu({
     <div
       ref={subRef}
       role="menu"
-      className="prowtege-context-menu fixed min-w-44 max-w-[min(18rem,calc(100vw-16px))] rounded-xl border border-border bg-popover p-1 text-popover-foreground elevation"
+      className="prowtege-context-menu fixed max-h-[calc(100dvh-16px)] overflow-y-auto overscroll-contain min-w-44 max-w-[min(18rem,calc(100vw-16px))] rounded-xl border border-border bg-popover p-1 text-popover-foreground elevation"
       style={{ left: coords.left, top: coords.top }}
     >
       {entries.map((entry, idx) => {

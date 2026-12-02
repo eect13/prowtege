@@ -219,7 +219,7 @@ export function ListViewMenu({
       <Tip label="View — layout, table alignment, sticky headers & type size">
         <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       </Tip>
-      <PopoverContent className="w-80" align="end">
+      <PopoverContent className="w-80" align="end" floatTitle="View options">
         {body}
       </PopoverContent>
     </Popover>

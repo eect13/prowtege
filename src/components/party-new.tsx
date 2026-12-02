@@ -19,8 +19,9 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
+import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { addDaysIso, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
-import { invoiceTax, receiptTotal } from "@/lib/finance/ledger";
+import { invoiceTax } from "@/lib/finance/ledger";
 import { methodNeedsReference, methodRefLabel } from "@/lib/finance/methods";
 import { cashLineTypeLabel, detectPreSaveDuplicate, nextUnusedCheckNumber, type DuplicateMatch } from "@/lib/finance/register";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
@@ -42,7 +43,7 @@ export function CustomerCreateDialog({
     <>
       <PartyInvoiceDialog customerId={customerId} open={kind === "invoice"} onClose={onClose} />
       <Dialog open={kind === "receive"} onOpenChange={(o) => !o && onClose()}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-3xl">
           <DialogTitle className="sr-only">Receive payment</DialogTitle>
           {kind === "receive" ? <CustomerPayment customerId={customerId} onClose={onClose} /> : null}
         </DialogContent>
@@ -173,12 +174,17 @@ function PartyCashSaleDialog({
   const data = useFinanceData();
   const createCashSale = useFinanceStore((s) => s.createCashSale);
   const customer = data.customers.find((c) => c.id === customerId);
-  const defaultBank = data.banks.find((b) => !b.archived)?.id ?? "";
+  const defaultBank =
+    data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
+    data.banks.find((b) => !b.archived)?.id ??
+    "";
   const [pendingDup, setPendingDup] = useState<DuplicateMatch | null>(null);
   const [form, setForm] = useState({
     date: todayIso(),
     bankId: defaultBank,
     notes: "",
+    taxOn: false,
+    taxMode: "exclusive" as TaxMode,
     taxRate: String(data.settings.defaultTaxRate),
     method: "cash" as ReceiptMethod,
     checkNumber: "",
@@ -195,6 +201,8 @@ function PartyCashSaleDialog({
       date: todayIso(),
       bankId: defaultBank,
       notes: "",
+      taxOn: false,
+      taxMode: "exclusive",
       taxRate: String(data.settings.defaultTaxRate),
       method: "cash",
       checkNumber: "",
@@ -219,8 +227,9 @@ function PartyCashSaleDialog({
         toast.error(bad.err || "Enter valid quantities and amounts.");
         return;
       }
-      const taxRate = data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0;
-      const totalCents = receiptTotal(parsedLines, taxRate, taxRate > 0);
+      const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const rawSub = parsedLines.reduce((s, l) => s + Math.round(l.quantity * l.unitPrice), 0);
+      const { totalCents } = computeTaxSplitCents(rawSub, taxRate, form.taxMode);
       if (!bypassDuplicate) {
         const dup = detectPreSaveDuplicate(data, {
           bankId: form.bankId,
@@ -241,9 +250,10 @@ function PartyCashSaleDialog({
         date: form.date,
         bankId: form.bankId,
         customerId,
-        receivedFrom: customer?.name ?? "",
+        receivedFrom: customer?.name ?? "Walk-in customer",
         notes: form.notes,
         taxRate,
+        taxInclusive: taxRate > 0 && form.taxMode === "inclusive",
         method: form.method,
         checkNumber: form.checkNumber,
         lines: parsedLines.map(({ description, quantity, unitPrice }) => ({
@@ -305,11 +315,23 @@ function PartyCashSaleDialog({
                 </Field>
               ) : null}
             </div>
-            {data.settings.taxEnabled ? (
-              <Field label="Tax %">
-                <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
-              </Field>
-            ) : null}
+            <TaxControl
+              enabled={Boolean(data.settings.taxEnabled)}
+              checked={form.taxOn}
+              onCheckedChange={(taxOn) => setForm({ ...form, taxOn })}
+              taxRate={Number(form.taxRate) || 0}
+              onTaxRateChange={(r) => setForm({ ...form, taxRate: String(r) })}
+              defaultRate={data.settings.defaultTaxRate}
+              mode={form.taxMode}
+              onModeChange={(taxMode) => setForm({ ...form, taxMode })}
+              amountCents={form.lines.reduce(
+                (s, l) => s + Math.round((Number(l.quantity) || 0) * (parseAmountToCents(l.unitPrice) || 0)),
+                0,
+              )}
+              currency={data.settings.currency}
+              label="Add tax"
+              taxLabel="Tax"
+            />
             <EntryLines
               lines={form.lines}
               onChange={(lines) => setForm({ ...form, lines })}
@@ -415,6 +437,23 @@ function PartyBillDialog({
               </Field>
             </div>
           ) : null}
+          {(() => {
+            const draftAmt = parseAmountToCents(form.amount) || 0;
+            const taxPct = data.settings.taxEnabled ? Math.max(0, Number(form.taxRate) || 0) : 0;
+            if (draftAmt <= 0 || taxPct <= 0) return null;
+            const { netCents, taxCents, totalCents } = computeTaxSplitCents(draftAmt, taxPct, form.taxMode);
+            return (
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                <span className="tabular-nums">Subtotal {formatMoney(netCents, data.settings.currency)}</span>
+                <span className="tabular-nums">
+                  Input VAT ({taxPct}%) {formatMoney(taxCents, data.settings.currency)}
+                </span>
+                <span className="font-medium text-foreground tabular-nums">
+                  Total AP {formatMoney(totalCents, data.settings.currency)}
+                </span>
+              </div>
+            );
+          })()}
           <Field label="Charge to">
             <AccountCombo
               valueId={form.accountId}
@@ -482,7 +521,10 @@ function PartyCheckDialog({
   const issueCheck = useFinanceStore((s) => s.issueCheck);
   const vendor = data.vendors.find((v) => v.id === vendorId);
   const expenseAccounts = data.accounts.filter((a) => a.type === "expense");
-  const defaultBank = data.banks.find((b) => !b.archived)?.id ?? "";
+  const defaultBank =
+    data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
+    data.banks.find((b) => !b.archived)?.id ??
+    "";
   const defaultExpense = expenseAccounts[0]?.id ?? "";
   const [pendingDup, setPendingDup] = useState<DuplicateMatch | null>(null);
   const [form, setForm] = useState({
@@ -493,6 +535,9 @@ function PartyCheckDialog({
     amount: "",
     memo: "",
     accountId: defaultExpense,
+    taxOn: false,
+    taxMode: "exclusive" as TaxMode,
+    taxRate: String(data.settings.defaultTaxRate),
   });
 
   useEffect(() => {
@@ -509,8 +554,11 @@ function PartyCheckDialog({
       amount: "",
       memo: "",
       accountId: defaultExpense,
+      taxOn: false,
+      taxMode: "exclusive",
+      taxRate: String(data.settings.defaultTaxRate),
     });
-  }, [open, defaultBank, defaultExpense]);
+  }, [open, defaultBank, defaultExpense, data.settings.defaultTaxRate]);
 
   function commitCheck(bypassDuplicate = false) {
     try {
@@ -519,13 +567,15 @@ function PartyCheckDialog({
         toast.error(parsed.error);
         return;
       }
+      const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
       const payee = vendor?.name ?? "";
       const effectiveCheckNum = form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
       if (!bypassDuplicate) {
         const dup = detectPreSaveDuplicate(data, {
           bankId: form.bankId,
           date: form.issueDate,
-          amount: parsed.cents,
+          amount: totalCents,
           direction: "out",
           party: payee || undefined,
           kind: "check",
@@ -544,14 +594,15 @@ function PartyCheckDialog({
         payee,
         issueDate: form.issueDate,
         postDate: form.issueDate,
-        amount: parsed.cents,
+        amount: totalCents,
         memo: form.memo,
         accountId: form.accountId,
         vendorId,
+        ...(taxRate > 0 ? { taxRate } : {}),
       });
       onClose();
       toast.success(
-        `Check #${effectiveCheckNum} — ${formatMoney(parsed.cents, data.settings.currency)} drawn from ${bankName}${payee ? ` to ${payee}` : ""}.`,
+        `Check #${effectiveCheckNum} — ${formatMoney(totalCents, data.settings.currency)} drawn from ${bankName}${payee ? ` to ${payee}` : ""}.`,
       );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not issue check.");
@@ -593,13 +644,27 @@ function PartyCheckDialog({
               <AccountCombo
                 valueId={form.accountId}
                 onChoose={(id) => setForm({ ...form, accountId: id })}
-                type="expense"
+                type={["expense", "asset", "liability", "equity"]}
                 label="Charge to"
               />
             </Field>
             <Field label="Memo">
               <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
             </Field>
+            <TaxControl
+              enabled={Boolean(data.settings.taxEnabled)}
+              checked={form.taxOn}
+              onCheckedChange={(taxOn) => setForm({ ...form, taxOn })}
+              taxRate={Number(form.taxRate) || 0}
+              onTaxRateChange={(r) => setForm({ ...form, taxRate: String(r) })}
+              defaultRate={data.settings.defaultTaxRate}
+              mode={form.taxMode}
+              onModeChange={(taxMode) => setForm({ ...form, taxMode })}
+              amountCents={parseAmountToCents(form.amount) || 0}
+              currency={data.settings.currency}
+              label="Add Input VAT"
+              taxLabel="Input VAT"
+            />
           </div>
           <DialogFooter>
             <Button onClick={() => commitCheck(false)}>

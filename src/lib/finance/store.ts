@@ -102,6 +102,7 @@ import type {
   Settings,
   Vendor,
 } from "./types";
+import { countryTaxPackForCurrency, settingsPatchForCountryPack } from "./types";
 
 type DataFn = (data: FinanceData) => FinanceData;
 
@@ -153,19 +154,49 @@ function resolveUndoLabel(label: UndoLabel, before: FinanceData, after: FinanceD
   return (raw || "edit").trim() || "edit";
 }
 
-function clearHistory(): Pick<FinanceState, "undoStack" | "redoStack"> {
-  return { undoStack: [], redoStack: [] };
+const DISPLAY_ONLY_SETTING_KEYS = new Set<keyof Settings>([
+  "registerFontSize",
+  "registerColumns",
+  "dragDropEnabled",
+  "useThousandSeparators",
+  "decimalPlaces",
+  "dateFormat",
+  "forecastDays",
+]);
+
+function isDisplayOnlySettingsPatch(patch: Partial<Settings>): boolean {
+  const keys = Object.keys(patch) as Array<keyof Settings>;
+  return keys.length > 0 && keys.every((k) => DISPLAY_ONLY_SETTING_KEYS.has(k));
+}
+
+function clearHistory(
+  s?: Pick<FinanceState, "undoByCompany" | "redoByCompany">,
+  companyId?: string,
+): Pick<FinanceState, "undoStack" | "redoStack" | "undoByCompany" | "redoByCompany"> {
+  if (!s || !companyId) {
+    return { undoStack: [], redoStack: [], undoByCompany: {}, redoByCompany: {} };
+  }
+  return {
+    undoStack: [],
+    redoStack: [],
+    undoByCompany: { ...(s.undoByCompany ?? {}), [companyId]: [] },
+    redoByCompany: { ...(s.redoByCompany ?? {}), [companyId]: [] },
+  };
 }
 
 function pushUndo(
-  s: Pick<FinanceState, "undoStack">,
+  s: Pick<FinanceState, "undoStack" | "undoByCompany" | "redoByCompany">,
+  companyId: string,
   current: FinanceData,
   label: string,
-): Pick<FinanceState, "undoStack" | "redoStack"> {
+): Pick<FinanceState, "undoStack" | "redoStack" | "undoByCompany" | "redoByCompany"> {
   const cap = adaptiveUndoLimit(current);
+  const nextUndo = [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(-cap);
   return {
-    undoStack: [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(-cap),
+    undoStack: nextUndo,
     redoStack: [],
+    undoByCompany: { ...(s.undoByCompany ?? {}), [companyId]: nextUndo },
+    redoByCompany: { ...(s.redoByCompany ?? {}), [companyId]: [] },
   };
 }
 
@@ -229,7 +260,10 @@ export interface FinanceState {
   };
   mergeCompanyFile: (raw: string) => { added: number; skipped: number };
   restoreLocalCopy: () => Promise<{ name: string; savedAt: string; revived: boolean }>;
-  addCompany: (name: string) => string;
+  addCompany: (
+    name: string,
+    opts?: { currency?: string; taxEnabled?: boolean; defaultTaxRate?: number },
+  ) => string;
   switchCompany: (id: string) => void;
   removeCompany: (id: string) => void;
   addBank: (input: Parameters<typeof addBank>[1]) => void;
@@ -314,6 +348,8 @@ export interface FinanceState {
   closeTxn: () => void;
   undoStack: UndoEntry[];
   redoStack: UndoEntry[];
+  undoByCompany: Record<string, UndoEntry[]>;
+  redoByCompany: Record<string, UndoEntry[]>;
   undo: () => string | null;
   redo: () => string | null;
 }
@@ -339,7 +375,7 @@ export const useFinanceStore = create<FinanceState>()(
           const next = sliceData(fn(current));
           return {
             companies: { ...s.companies, [id]: next },
-            ...pushUndo(s, current, resolveUndoLabel(label, current, next)),
+            ...pushUndo(s, id, current, resolveUndoLabel(label, current, next)),
           };
         });
       };
@@ -348,6 +384,8 @@ export const useFinanceStore = create<FinanceState>()(
         hydrated: false,
         undoStack: [],
         redoStack: [],
+        undoByCompany: {},
+        redoByCompany: {},
         hydrate: () => set({ hydrated: true }),
         ensureBooks: () => {
           if (isPersistenceBlocked()) return;
@@ -396,12 +434,22 @@ export const useFinanceStore = create<FinanceState>()(
           if (current) void writeLocalBackup(s.activeCompanyId, current, true);
           const name = current?.settings.companyName ?? "Your Company";
           const books = emptyBooks();
-          books.settings.companyName = name;
+          const currency = current?.settings.currency ?? books.settings.currency;
+          const pack = countryTaxPackForCurrency(currency);
+          const packModules = pack ? settingsPatchForCountryPack(books.settings, pack.id) : {};
+          books.settings = {
+            ...books.settings,
+            ...packModules,
+            companyName: name,
+            currency,
+            taxEnabled: current?.settings.taxEnabled ?? true,
+            defaultTaxRate: current?.settings.defaultTaxRate ?? 12,
+          };
           set({
             companies: { ...s.companies, [s.activeCompanyId]: books },
             hydrated: true,
             openRecord: null,
-            ...clearHistory(),
+            ...clearHistory(s, s.activeCompanyId),
           });
         },
         importBackup: (raw) => {
@@ -422,7 +470,7 @@ export const useFinanceStore = create<FinanceState>()(
             companies: { ...s.companies, [s.activeCompanyId]: file.data },
             hydrated: true,
             openRecord: null,
-            ...clearHistory(),
+            ...clearHistory(s, s.activeCompanyId),
           });
           return "company";
         },
@@ -537,25 +585,57 @@ export const useFinanceStore = create<FinanceState>()(
           });
           return { name: newest.data.settings.companyName, savedAt: newest.savedAt, revived: true };
         },
-        addCompany: (name) => {
+        addCompany: (name, opts) => {
           const id = newId();
           const books = emptyBooks();
           const trimmed = name.trim() || "Untitled company";
-          books.settings.companyName = trimmed;
+          const currency = (opts?.currency || books.settings.currency || "PHP").toUpperCase();
+          const pack = countryTaxPackForCurrency(currency);
+          const packModules = pack ? settingsPatchForCountryPack(books.settings, pack.id) : {};
+          const resolvedTaxEnabled =
+            opts?.taxEnabled !== undefined
+              ? opts.taxEnabled
+              : (pack ? pack.taxEnabled : books.settings.taxEnabled);
+          const resolvedTaxRate =
+            opts?.defaultTaxRate !== undefined && Number.isFinite(opts.defaultTaxRate)
+              ? Math.max(0, opts.defaultTaxRate)
+              : (pack ? pack.defaultTaxRate : books.settings.defaultTaxRate);
+          books.settings = {
+            ...books.settings,
+            ...packModules,
+            companyName: trimmed,
+            currency,
+            taxEnabled: resolvedTaxEnabled,
+            defaultTaxRate: resolvedTaxRate,
+          };
           const s = get();
+          const undoByCompany = { ...(s.undoByCompany ?? {}), [s.activeCompanyId]: s.undoStack ?? [], [id]: [] };
+          const redoByCompany = { ...(s.redoByCompany ?? {}), [s.activeCompanyId]: s.redoStack ?? [], [id]: [] };
           set({
             companies: { ...s.companies, [id]: books },
             companyOrder: [...s.companyOrder, id],
             activeCompanyId: id,
             openRecord: null,
-            ...clearHistory(),
+            undoStack: [],
+            redoStack: [],
+            undoByCompany,
+            redoByCompany,
           });
           return id;
         },
         switchCompany: (id) => {
           const s = get();
           if (!s.companies[id] || id === s.activeCompanyId) return;
-          set({ activeCompanyId: id, openRecord: null, ...clearHistory() });
+          const undoByCompany = { ...(s.undoByCompany ?? {}), [s.activeCompanyId]: s.undoStack ?? [] };
+          const redoByCompany = { ...(s.redoByCompany ?? {}), [s.activeCompanyId]: s.redoStack ?? [] };
+          set({
+            activeCompanyId: id,
+            openRecord: null,
+            undoStack: undoByCompany[id] ?? [],
+            redoStack: redoByCompany[id] ?? [],
+            undoByCompany,
+            redoByCompany,
+          });
         },
         removeCompany: (id) => {
           const s = get();
@@ -566,6 +646,10 @@ export const useFinanceStore = create<FinanceState>()(
           let companies = rest;
           let order = s.companyOrder.filter((x) => x !== id);
           let active = s.activeCompanyId === id ? order[0] : s.activeCompanyId;
+          const undoByCompany = { ...(s.undoByCompany ?? {}) };
+          const redoByCompany = { ...(s.redoByCompany ?? {}) };
+          delete undoByCompany[id];
+          delete redoByCompany[id];
           if (order.length === 0) {
             const blankId = newId();
             const books = emptyBooks();
@@ -573,7 +657,16 @@ export const useFinanceStore = create<FinanceState>()(
             order = [blankId];
             active = blankId;
           }
-          set({ companies, companyOrder: order, activeCompanyId: active, openRecord: null, ...clearHistory() });
+          set({
+            companies,
+            companyOrder: order,
+            activeCompanyId: active,
+            openRecord: null,
+            undoStack: undoByCompany[active] ?? [],
+            redoStack: redoByCompany[active] ?? [],
+            undoByCompany,
+            redoByCompany,
+          });
         },
         addBank: (input) =>
           apply((d) => addBank(d, input), `add bank ${input.nickname || input.name || ""}`.trim()),
@@ -758,6 +851,7 @@ export const useFinanceStore = create<FinanceState>()(
                 companies: { ...s.companies, [id]: sliceData(result.data) },
                 ...pushUndo(
                   s,
+                  id,
                   current,
                   lines.length === 1 ? "delete register line" : `delete ${lines.length} register lines`,
                 ),
@@ -780,7 +874,18 @@ export const useFinanceStore = create<FinanceState>()(
             const b = before.budgetItems.find((x) => x.id === id);
             return `delete budget ${b?.name || ""}`.trim();
           }),
-        updateSettings: (patch) => apply((d) => updateSettings(d, patch), "update options"),
+        updateSettings: (patch) => {
+          if (isDisplayOnlySettingsPatch(patch)) {
+            set((s) => {
+              const id = s.activeCompanyId;
+              const current = s.companies[id] ?? emptyBooks();
+              const next = sliceData(updateSettings(current, patch));
+              return { companies: { ...s.companies, [id]: next } };
+            });
+            return;
+          }
+          apply((d) => updateSettings(d, patch), "update options");
+        },
         updateCheck: (id, patch) =>
           apply((d) => updateCheck(d, id, patch), (before) => {
             const c = before.checks.find((x) => x.id === id);
@@ -820,7 +925,7 @@ export const useFinanceStore = create<FinanceState>()(
             summary = { removed: result.removed, beforeBytes: result.beforeBytes, afterBytes: result.afterBytes };
             return {
               companies: { ...s.companies, [id]: sliceData(result.data) },
-              ...pushUndo(s, current, `pack closed through ${throughDate}`),
+              ...pushUndo(s, id, current, `pack closed through ${throughDate}`),
             };
           });
           return summary;
@@ -832,7 +937,7 @@ export const useFinanceStore = create<FinanceState>()(
             const next = restoreClosedYear(current, archive);
             return {
               companies: { ...s.companies, [id]: sliceData(next) },
-              ...pushUndo(s, current, `restore year through ${archive.through}`),
+              ...pushUndo(s, id, current, `restore year through ${archive.through}`),
             };
           });
         },
@@ -906,7 +1011,7 @@ export const useFinanceStore = create<FinanceState>()(
             if (n === 0) return s;
             return {
               companies: { ...s.companies, [id]: sliceData(result.data) },
-              ...pushUndo(s, current, `post ${n} recurring ${n === 1 ? "item" : "items"}`),
+              ...pushUndo(s, id, current, `post ${n} recurring ${n === 1 ? "item" : "items"}`),
             };
           });
           return posted;
@@ -927,10 +1032,14 @@ export const useFinanceStore = create<FinanceState>()(
             const label = "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
             out = label;
             const cap = adaptiveUndoLimit(current);
+            const nextUndo = stack.slice(0, -1);
+            const nextRedo = [...(s.redoStack ?? []), { data: snapshot(current), label }].slice(-cap);
             return {
               companies: { ...s.companies, [id]: sliceData(prev) },
-              undoStack: stack.slice(0, -1),
-              redoStack: [...(s.redoStack ?? []), { data: snapshot(current), label }].slice(-cap),
+              undoStack: nextUndo,
+              redoStack: nextRedo,
+              undoByCompany: { ...(s.undoByCompany ?? {}), [id]: nextUndo },
+              redoByCompany: { ...(s.redoByCompany ?? {}), [id]: nextRedo },
               openRecord: null,
             };
           });
@@ -949,10 +1058,14 @@ export const useFinanceStore = create<FinanceState>()(
             const label = "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
             out = label;
             const cap = adaptiveUndoLimit(current);
+            const nextRedo = stack.slice(0, -1);
+            const nextUndo = [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(-cap);
             return {
               companies: { ...s.companies, [id]: sliceData(next) },
-              redoStack: stack.slice(0, -1),
-              undoStack: [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(-cap),
+              redoStack: nextRedo,
+              undoStack: nextUndo,
+              undoByCompany: { ...(s.undoByCompany ?? {}), [id]: nextUndo },
+              redoByCompany: { ...(s.redoByCompany ?? {}), [id]: nextRedo },
               openRecord: null,
             };
           });

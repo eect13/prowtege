@@ -105,6 +105,7 @@ function openIdFor(line: CashLine, billByPayment: Map<string, string>) {
 
 function ReconcilePage() {
   const data = useFinanceData();
+  const activeCompanyId = useFinanceStore((s) => s.activeCompanyId);
   const navigate = useNavigate();
   const routeSearch = Route.useSearch();
   const finishRecon = useFinanceStore((s) => s.finishRecon);
@@ -122,6 +123,21 @@ function ReconcilePage() {
   const [reconPending, startReconTransition] = useTransition();
   useSyncBusyStatus(reconPending, "Loading reconciliation…");
   const printOpen = usePrintPreviewOpen();
+
+  useEffect(() => {
+    setTicked(new Set());
+    setEnding("");
+    setFee("");
+    setInterest("");
+    setAdjustConfirm(null);
+    setBankId((prev) =>
+      routeSearch.bank && live.some((b) => b.id === routeSearch.bank)
+        ? routeSearch.bank
+        : live.some((b) => b.id === prev)
+          ? prev
+          : (live[0]?.id ?? ""),
+    );
+  }, [activeCompanyId, live, routeSearch.bank]);
 
   useEffect(() => {
     if (routeSearch.bank && live.some((b) => b.id === routeSearch.bank)) {

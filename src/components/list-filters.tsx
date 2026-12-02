@@ -286,8 +286,7 @@ export function ListFilters({
           </Button>
         </PopoverTrigger>
       </Tip>
-      <PopoverContent className="w-[min(22rem,calc(100vw-16px))]" align="end">
-        <p className="mb-2 text-xs font-medium tracking-wide text-muted-foreground uppercase">Filters</p>
+      <PopoverContent className="w-[min(22rem,calc(100vw-24px))]" align="end" floatTitle="Filters & sort">
         {panel}
       </PopoverContent>
     </Popover>

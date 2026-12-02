@@ -21,9 +21,10 @@ import {
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
+import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { formatMoney, parseAmountToCents, parseStrictAmountCents } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
-import { billBalance, invoiceBalance, invoiceTax, receiptTotal } from "@/lib/finance/ledger";
+import { billBalance, invoiceBalance } from "@/lib/finance/ledger";
 import { methodLabel, methodNeedsReference, methodRefLabel, PAYMENT_METHODS } from "@/lib/finance/methods";
 import { openTxn } from "@/lib/finance/open-record";
 import {
@@ -33,7 +34,6 @@ import {
   type CashLine,
   type DuplicateMatch,
 } from "@/lib/finance/register";
-import { Money } from "@/components/money";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { EMPTY_CUSTOMER, EMPTY_VENDOR, type ReceiptMethod } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
@@ -150,7 +150,9 @@ function PostDialog({
   const expenseAccounts = data.accounts.filter((a) => a.type === "expense");
   const expenseDefault = data.accounts.find((a) => a.code === "5900") ?? expenseAccounts[0];
   const depositDefault = data.accounts.find((a) => a.code === "4000") ?? data.accounts[0];
-  const fallbackBank = defaultBankId && banks.some((b) => b.id === defaultBankId) ? defaultBankId : (banks[0]?.id ?? "");
+  const defaultNonSkBank = banks.find((b) => !b.isSafekeeping) ?? banks[0];
+  const fallbackBank =
+    defaultBankId && banks.some((b) => b.id === defaultBankId) ? defaultBankId : (defaultNonSkBank?.id ?? "");
 
   const dateRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -195,6 +197,7 @@ function PostDialog({
   const [docNumber, setDocNumber] = useState("");
   const [includeTax, setIncludeTax] = useState(false);
   const [saleTaxRate, setSaleTaxRate] = useState(() => String(data.settings.defaultTaxRate || 0));
+  const [taxMode, setTaxMode] = useState<TaxMode>("exclusive");
 
   const editing = Boolean(edit);
   const isReconciled = edit?.recon === "reconciled";
@@ -227,7 +230,13 @@ function PostDialog({
         : undefined,
     [edit, data.journals],
   );
-  const isMultiLineJournal = Boolean(journalRecord && journalRecord.lines.length > 2);
+  const inputVatAcctId = useMemo(() => data.accounts.find((a) => a.code === "1300")?.id, [data.accounts]);
+  const isTaxedExpenseJournal = Boolean(
+    journalRecord?.sourceType === "expense" &&
+      ((journalRecord.taxRate ?? 0) > 0 || (inputVatAcctId && journalRecord.lines.some((l) => l.accountId === inputVatAcctId))),
+  );
+  const isMultiLineJournal = Boolean(journalRecord && journalRecord.lines.length > 2 && !isTaxedExpenseJournal);
+  const isPayrollCheck = Boolean(checkRecord?.employeeId);
   const editIsVoided =
     Boolean(checkRecord && (checkRecord.status === "voided" || checkRecord.status === "bounced")) ||
     Boolean(receiptRecord && receiptRecord.status === "void");
@@ -276,6 +285,10 @@ function PostDialog({
           setAccountId(check.accountId);
           setVendorId(check.vendorId ?? "");
           setCheckNumber(check.checkNumber);
+          const chkRate = check.taxRate ?? 0;
+          setIncludeTax(chkRate > 0);
+          setSaleTaxRate(String(chkRate > 0 ? chkRate : data.settings.defaultTaxRate || 0));
+          setTaxMode("inclusive");
         }
       }
       if (edit.kind === "receipt") {
@@ -288,7 +301,22 @@ function PostDialog({
           setMethod(receipt.method ?? "cash");
           setDocNumber(receipt.number);
           setCheckNumber(receipt.checkNumber ?? "");
+          const rcpRate = receipt.kind === "cash-sale" ? (receipt.taxRate ?? 0) : 0;
+          setIncludeTax(rcpRate > 0);
+          setSaleTaxRate(String(rcpRate > 0 ? rcpRate : data.settings.defaultTaxRate || 0));
+          setTaxMode("inclusive");
         }
+      }
+      if (edit.kind === "bill-payment") {
+        setIncludeTax(false);
+        setTaxMode("exclusive");
+        const payJournal = data.bills
+          .flatMap((b) => b.payments)
+          .find((p) => p.id === edit.sourceId)
+          ?.journalId;
+        const pj = payJournal ? data.journals.find((j) => j.id === payJournal) : undefined;
+        const pjMemo = pj?.lines.find((l) => l.memo)?.memo ?? edit.memo ?? "";
+        setMemo(pjMemo);
       }
       if (edit.kind === "transfer" || edit.kind === "deposit" || edit.kind === "expense") {
         const journal = data.journals.find((j) => j.id === edit.sourceId);
@@ -298,12 +326,20 @@ function PostDialog({
           if (edit.kind === "transfer") {
             setPayee("");
             setMemo(lineMemo || journal.description);
+            setIncludeTax(false);
+            setTaxMode("exclusive");
           } else if (edit.kind === "deposit") {
             setPayee(journal.description && !journal.description.startsWith("Deposit — ") ? journal.description : "");
             setMemo(lineMemo);
+            setIncludeTax(false);
+            setTaxMode("exclusive");
           } else {
             setPayee(journal.description);
             setMemo(lineMemo);
+            const expRate = journal.taxRate ?? 0;
+            setIncludeTax(expRate > 0);
+            setSaleTaxRate(String(expRate > 0 ? expRate : data.settings.defaultTaxRate || 0));
+            setTaxMode("inclusive");
           }
           const bankAccts = new Set(data.banks.map((b) => b.accountId));
           let bankNet = 0;
@@ -318,7 +354,7 @@ function PostDialog({
           for (const line of journal.lines) {
             const account = data.accounts.find((a) => a.id === line.accountId);
             if (!account) continue;
-            if (journal.sourceType === "expense" && !account.bankId && line.debit > 0) {
+            if (journal.sourceType === "expense" && !account.bankId && line.debit > 0 && account.id !== inputVatAcctId) {
               setAccountId(account.id);
               continue;
             }
@@ -366,6 +402,7 @@ function PostDialog({
       setDocNumber("");
       setIncludeTax(false);
       setSaleTaxRate(String(data.settings.defaultTaxRate || 0));
+      setTaxMode("exclusive");
       setAccountId(nextTab === "in" ? (depositDefault?.id ?? expenseDefault?.id ?? "") : (expenseDefault?.id ?? ""));
     }
     requestAnimationFrame(() => {
@@ -541,6 +578,9 @@ function PostDialog({
             }
           }
           const targetAcct = accountId || expenseDefault?.id;
+          const nextTaxRate =
+            !isPayrollCheck && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+          const nextCheckTotal = computeTaxSplitCents(cents, nextTaxRate, taxMode).totalCents;
           const nextPostDate =
             checkRecord && checkRecord.postDate && checkRecord.postDate !== checkRecord.issueDate
               ? checkRecord.postDate
@@ -549,12 +589,13 @@ function PostDialog({
             checkRecord &&
               !restoreVoid &&
               payee.trim() === checkRecord.payee.trim() &&
-              cents === checkRecord.amount &&
+              nextCheckTotal === checkRecord.amount &&
               date === checkRecord.issueDate &&
               nextPostDate === checkRecord.postDate &&
               dest === checkRecord.bankId &&
               (targetAcct ?? "") === checkRecord.accountId &&
-              nextNum === checkRecord.checkNumber.trim(),
+              nextNum === checkRecord.checkNumber.trim() &&
+              nextTaxRate === (checkRecord.taxRate ?? 0),
           );
           const nextVendorId = vendorId
             ? vendorId
@@ -564,23 +605,25 @@ function PostDialog({
           updateCheck(edit.sourceId, {
             payee: payee.trim(),
             vendorId: nextVendorId,
-            amount: cents,
+            amount: nextCheckTotal,
             issueDate: date,
             postDate: nextPostDate,
             memo: memo.trim(),
             bankId: dest,
             accountId: targetAcct,
             checkNumber: nextNum,
+            ...(!isPayrollCheck ? { taxRate: nextTaxRate } : {}),
             allowReconciled: isReconciled && isMemoOnly,
             restore: restoreVoid,
           });
+          const formattedCheckTotal = formatMoney(nextCheckTotal, cur);
           if (targetAcct && payee.trim() && !isReconciled) rememberPayeeAccount(payee, targetAcct);
           toast.success(
             restoreVoid
-              ? `Check #${nextNum} restored — ${formattedCents} from ${destBankName}.`
+              ? `Check #${nextNum} restored — ${formattedCheckTotal} from ${destBankName}.`
               : isReconciled
                 ? "Memo saved."
-                : `Check #${nextNum} saved — ${formattedCents} from ${destBankName}.`,
+                : `Check #${nextNum} saved — ${formattedCheckTotal} from ${destBankName}.`,
           );
         } else if (edit.kind === "receipt") {
           const nextPostDate =
@@ -588,49 +631,67 @@ function PostDialog({
               ? receiptRecord.postDate
               : date;
           const nextNumber = docNumber.trim() || receiptRecord?.number;
-          const nextFrom = (payee.trim() || edit.party).trim();
+          const isCashSaleRec = receiptRecord?.kind === "cash-sale";
+          const nextFrom = (payee.trim() || edit.party || (isCashSaleRec ? "Walk-in customer" : "")).trim();
+          const nextTaxRate =
+            isCashSaleRec && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : (isCashSaleRec ? 0 : (receiptRecord?.taxRate ?? 0));
+          const nextGrossCents =
+            isCashSaleRec && nextTaxRate > 0
+              ? computeTaxSplitCents(cents, nextTaxRate, taxMode).totalCents
+              : cents;
           const isMemoOnly = Boolean(
             receiptRecord &&
               !restoreVoid &&
               (nextNumber ?? "") === receiptRecord.number &&
               nextFrom === receiptRecord.receivedFrom.trim() &&
-              cents === receiptRecord.amount &&
+              nextGrossCents === receiptRecord.amount &&
               date === receiptRecord.date &&
               nextPostDate === receiptRecord.postDate &&
               dest === receiptRecord.bankId &&
               method === receiptRecord.method &&
-              checkNumber.trim() === receiptRecord.checkNumber.trim(),
+              checkNumber.trim() === receiptRecord.checkNumber.trim() &&
+              (!isCashSaleRec || nextTaxRate === (receiptRecord.taxRate ?? 0)),
           );
           updateReceipt(edit.sourceId, {
             number: nextNumber,
             receivedFrom: nextFrom,
             customerId: customerId || (nextFrom === (receiptRecord?.receivedFrom ?? "").trim() ? receiptRecord?.customerId : undefined),
-            amount: cents,
+            amount: nextGrossCents,
             date,
             postDate: nextPostDate,
             memo: memo.trim(),
             bankId: dest,
             method,
             checkNumber: checkNumber.trim(),
+            ...(isCashSaleRec ? { taxRate: nextTaxRate } : {}),
             allowReconciled: isReconciled && isMemoOnly,
             restore: restoreVoid,
           });
           const label = cashLineTypeLabel({ kind: "receipt", method });
+          const formattedGross = formatMoney(nextGrossCents, cur);
           toast.success(
             restoreVoid
-              ? `${label} restored — ${formattedCents} to ${destBankName}.`
+              ? `${label} restored — ${formattedGross} to ${destBankName}.`
               : isReconciled
                 ? "Memo saved."
-                : `${label} saved — ${formattedCents} to ${destBankName}.`,
+                : `${label} saved — ${formattedGross} to ${destBankName}.`,
           );
         } else if (edit.kind === "bill-payment" && linkedBillPayment) {
+          const isMemoOnly = Boolean(
+            date === linkedBillPayment.payment.date &&
+              cents === linkedBillPayment.payment.amount &&
+              dest === linkedBillPayment.payment.bankId,
+          );
           updateBillPayment(linkedBillPayment.bill.id, linkedBillPayment.payment.id, {
             date,
             amount: cents,
             bankId: dest,
-            allowReconciled: false,
+            memo: memo.trim(),
+            allowReconciled: isReconciled && isMemoOnly,
           });
-          toast.success(`Vendor payment saved — ${formattedCents} from ${destBankName}.`);
+          toast.success(
+            isReconciled ? "Memo saved." : `Vendor payment saved — ${formattedCents} from ${destBankName}.`,
+          );
         } else if (edit.kind === "transfer") {
           const origAmt = journalRecord ? journalRecord.lines.reduce((s, l) => s + l.debit, 0) : cents;
           let origFrom = edit.bankId;
@@ -675,17 +736,27 @@ function PostDialog({
             : 0;
           const origDebitSum = journalRecord ? journalRecord.lines.reduce((s, l) => s + l.debit, 0) : cents;
           const origDisplay = origBankNet !== 0 ? Math.abs(origBankNet) : origDebitSum;
-          const origOffsetAcct = journalRecord?.lines.find((l) => !bankAccts.has(l.accountId))?.accountId ?? "";
+          const origOffsetAcct =
+            journalRecord?.lines.find((l) => !bankAccts.has(l.accountId) && l.accountId !== inputVatAcctId)?.accountId ?? "";
           const nextDesc =
             edit.kind === "deposit"
               ? payee.trim() || `Deposit — ${destBankName}`
               : payee.trim() || edit.party || `Expense — ${destBankName}`;
+          const nextExpTaxRate =
+            edit.kind === "expense" && !isMultiLineJournal && includeTax
+              ? Math.max(0, Number(saleTaxRate) || 0)
+              : 0;
+          const nextJournalAmt =
+            edit.kind === "expense" && !isMultiLineJournal && nextExpTaxRate > 0
+              ? computeTaxSplitCents(cents, nextExpTaxRate, taxMode).totalCents
+              : cents;
           const isMemoOnly = Boolean(
             journalRecord &&
               date === journalRecord.date &&
-              (isMultiLineJournal || cents === origDisplay) &&
+              (isMultiLineJournal || nextJournalAmt === origDisplay) &&
               dest === edit.bankId &&
               (isMultiLineJournal || (accountId || "") === origOffsetAcct) &&
+              (edit.kind !== "expense" || nextExpTaxRate === (journalRecord.taxRate ?? 0)) &&
               (isReconciled || nextDesc === journalRecord.description),
           );
           updateJournalEntry(edit.sourceId, {
@@ -693,17 +764,19 @@ function PostDialog({
             ...(isReconciled && isMemoOnly
               ? { memo: memo.trim() }
               : {
-                  ...(isMultiLineJournal ? {} : { amount: cents, accountId: accountId || undefined }),
+                  ...(isMultiLineJournal ? {} : { amount: nextJournalAmt, accountId: accountId || undefined }),
+                  ...(edit.kind === "expense" && !isMultiLineJournal ? { taxRate: nextExpTaxRate } : {}),
                   description: nextDesc,
                   memo: memo.trim(),
                   bankId: dest,
                 }),
             allowReconciled: isReconciled && isMemoOnly,
           });
+          const formattedJournalAmt = formatMoney(nextJournalAmt, cur);
           toast.success(
             isReconciled
               ? "Memo saved."
-              : `${edit.kind === "deposit" ? "Deposit" : "Expense"} saved — ${formattedCents} (${destBankName}).`,
+              : `${edit.kind === "deposit" ? "Deposit" : "Expense"} saved — ${formattedJournalAmt} (${destBankName}).`,
           );
         }
         rememberPostDate(date);
@@ -809,13 +882,17 @@ function PostDialog({
         const targetAccountId = accountId || expenseDefault?.id;
         if (!targetAccountId) throw new Error("Pick an account.");
 
+        const outTaxRate = includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+        const outTotalCents = computeTaxSplitCents(cents, outTaxRate, taxMode).totalCents;
+        const formattedOutTotal = formatMoney(outTotalCents, cur);
+
         if (resolvedOut === "check") {
           const effectiveCheckNum = checkNumber.trim() || nextUnusedCheckNumber(data, dest);
           if (!bypassDuplicate) {
             const dup = detectPreSaveDuplicate(data, {
               bankId: dest,
               date,
-              amount: cents,
+              amount: outTotalCents,
               direction: "out",
               party: payeeName,
               kind: "check",
@@ -832,14 +909,15 @@ function PostDialog({
             payee: payeeName,
             issueDate: date,
             postDate: date,
-            amount: cents,
+            amount: outTotalCents,
             memo: memo.trim() || "Posted from register",
             accountId: targetAccountId,
             vendorId: vendor?.id || undefined,
             checkNumber: effectiveCheckNum,
+            ...(outTaxRate > 0 ? { taxRate: outTaxRate } : {}),
           });
           rememberPayeeAccount(payeeName, targetAccountId);
-          toast.success(`Check #${effectiveCheckNum} — ${formattedCents} drawn from ${destBankName} to ${payeeName}.`);
+          toast.success(`Check #${effectiveCheckNum} — ${formattedOutTotal} drawn from ${destBankName} to ${payeeName}.`);
           finishPost(closeAfter);
           return;
         }
@@ -848,7 +926,7 @@ function PostDialog({
           const dup = detectPreSaveDuplicate(data, {
             bankId: dest,
             date,
-            amount: cents,
+            amount: outTotalCents,
             direction: "out",
             party: payeeName,
             kind: dupKindForOut("expense"),
@@ -861,14 +939,15 @@ function PostDialog({
         addExpense({
           bankId: dest,
           date,
-          amount: cents,
+          amount: outTotalCents,
           accountId: targetAccountId,
           vendorId: vendorId || undefined,
           description: payeeName,
           memo: memo.trim(),
+          ...(outTaxRate > 0 ? { taxRate: outTaxRate } : {}),
         });
         rememberPayeeAccount(payeeName, targetAccountId);
-        toast.success(`Expense — ${formattedCents} paid from ${destBankName} to ${payeeName}.`);
+        toast.success(`Expense — ${formattedOutTotal} paid from ${destBankName} to ${payeeName}.`);
         finishPost(closeAfter);
         return;
       }
@@ -876,12 +955,12 @@ function PostDialog({
       // tab === "in"
       const customer = customerId ? data.customers.find((c) => c.id === customerId) : undefined;
       const receivedFrom = customer?.name ?? payee.trim();
-      const inMode = resolveInMode({ receivedFrom, method });
-      const saleTaxPct = data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
-      const finalInAmount =
+      const saleTaxPct = includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+      const inMode = saleTaxPct > 0 ? "cash-sale" : resolveInMode({ receivedFrom, method });
+      const { totalCents: finalInAmount } =
         inMode === "deposit"
-          ? cents
-          : receiptTotal([{ quantity: 1, unitPrice: cents }], saleTaxPct, saleTaxPct > 0);
+          ? { totalCents: cents }
+          : computeTaxSplitCents(cents, saleTaxPct, taxMode);
       const formattedFinal = formatMoney(finalInAmount, cur);
 
       if (inMode === "deposit") {
@@ -912,14 +991,8 @@ function PostDialog({
         return;
       }
 
-      // Direct In receipt (Cash / Check / Card / e-Check sale)
-      if (!receivedFrom) {
-        setPartyError(true);
-        setErrors({ payee: "Enter who paid or pick a customer." });
-        toast.error("Enter who paid or pick a customer.");
-        payeeRef.current?.focus();
-        return;
-      }
+      // Direct In receipt (Cash / Check / Card / e-Check sale, named or walk-in)
+      const resolvedPayer = receivedFrom || "Walk-in customer";
       if (methodNeedsReference(method) && !checkNumber.trim()) {
         const msg = `Enter the ${methodLabel(method).toLowerCase()} reference.`;
         setErrors({ ref: msg });
@@ -933,7 +1006,7 @@ function PostDialog({
           date,
           amount: finalInAmount,
           direction: "in",
-          party: receivedFrom,
+          party: resolvedPayer,
           kind: dupKindForIn("cash-sale"),
           refKind: checkNumber.trim() ? "receipt" : undefined,
           refNumber: checkNumber.trim() || undefined,
@@ -956,13 +1029,14 @@ function PostDialog({
       createCashSale({
         date,
         bankId: dest,
-        receivedFrom,
+        receivedFrom: resolvedPayer,
         customerId: customer?.id || undefined,
         lines: [{ description: memo.trim() || defaultLineDesc, quantity: 1, unitPrice: cents }],
         notes: memo.trim() || "Posted from register",
         method,
         checkNumber: checkNumber.trim() || undefined,
         taxRate: saleTaxPct,
+        taxInclusive: saleTaxPct > 0 && taxMode === "inclusive",
       });
       const saleTypeLabel = cashLineTypeLabel({ kind: "receipt", method });
       const refBit = checkNumber.trim() ? ` (#${checkNumber.trim()})` : "";
@@ -977,11 +1051,12 @@ function PostDialog({
   const showReceiveAr = tab === "in" && (inArMode || edit?.kind === "payment");
   const wideDialog = showReceiveAr;
   const draftCustomer = customerId ? data.customers.find((c) => c.id === customerId) : undefined;
-  const draftInMode = resolveInMode({ receivedFrom: draftCustomer?.name ?? payee.trim(), method });
   const draftSubCents = parseAmountToCents(amount) || 0;
-  const draftTaxPct = data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
-  const draftTaxCents = invoiceTax(draftSubCents, draftTaxPct, draftTaxPct > 0);
-  const draftTotalCents = draftSubCents + draftTaxCents;
+  const activeTaxPct = includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+  const draftInMode =
+    activeTaxPct > 0
+      ? "cash-sale"
+      : resolveInMode({ receivedFrom: draftCustomer?.name ?? payee.trim(), method });
 
   const tabBarNode =
     !editing || edit?.kind !== "bill-payment" ? (
@@ -1031,7 +1106,7 @@ function PostDialog({
       <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
         <DialogContent
           className={cn(
-            wideDialog ? "max-w-3xl max-h-[90dvh] overflow-y-auto" : "max-w-xl",
+            wideDialog ? "max-w-3xl" : "max-w-xl",
           )}
           onKeyDown={(e) => {
             if (!editing && e.altKey && !e.ctrlKey && !e.metaKey) {
@@ -1049,9 +1124,7 @@ function PostDialog({
             <DialogDescription>
               {editing
                 ? isReconciled
-                  ? edit?.kind === "bill-payment"
-                    ? "Reconciled entry — locked. Undo this period in Reconcile to edit or delete."
-                    : "Reconciled entry — only Memo is editable here; undo in Reconcile to unlock all fields."
+                  ? "Reconciled entry — only Memo is editable here; undo in Reconcile to unlock all fields."
                   : "All inputs are unlocked. Edit any field below or Delete to remove this line."
                 : "No-mouse entry: Tab through fields, Enter saves & resets, Ctrl+Enter saves & closes."}
             </DialogDescription>
@@ -1061,9 +1134,7 @@ function PostDialog({
 
           {isReconciled ? (
             <div className="mt-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
-              {edit?.kind === "bill-payment"
-                ? "Reconciled on a bank statement — all fields and Delete are locked. Undo this period in Reconcile first."
-                : "Reconciled on a bank statement — financial fields, bank, date, method, and delete are locked. Only Memo can be edited without disturbing reconciliation; to change other fields, undo this period in Reconcile."}
+              Reconciled on a bank statement — financial fields, bank, date, method, and delete are locked. Only Memo can be edited without disturbing reconciliation; to change other fields, undo this period in Reconcile.
             </div>
           ) : null}
 
@@ -1202,6 +1273,14 @@ function PostDialog({
                   className="tabular-nums"
                 />
               </Field>
+              <Field label="Memo">
+                <Input
+                  value={memo}
+                  onChange={(e) => setMemo(e.target.value)}
+                  placeholder="Optional memo"
+                  aria-label="Memo"
+                />
+              </Field>
               <DialogFooter className={cn("mt-3", canDelete && "sm:justify-between")}>
                 {canDelete ? (
                   <Button
@@ -1217,7 +1296,7 @@ function PostDialog({
                 <Button type="button" variant="outline" onClick={onClose}>
                   Close
                 </Button>
-                <Button type="submit" disabled={isReconciled}>Save</Button>
+                <Button type="submit">Save</Button>
               </DialogFooter>
             </form>
           ) : (
@@ -1489,6 +1568,29 @@ function PostDialog({
                         </div>
                       ) : null}
 
+                      {tab === "out" &&
+                      !isMultiLineJournal &&
+                      !isPayrollCheck &&
+                      (editing
+                        ? edit?.kind === "check" || edit?.kind === "expense"
+                        : !billId && outMode !== "bill-pay") ? (
+                        <TaxControl
+                          enabled={Boolean(data.settings.taxEnabled)}
+                          checked={includeTax}
+                          onCheckedChange={setIncludeTax}
+                          taxRate={Number(saleTaxRate) || 0}
+                          onTaxRateChange={(r) => setSaleTaxRate(String(r))}
+                          defaultRate={data.settings.defaultTaxRate}
+                          mode={taxMode}
+                          onModeChange={setTaxMode}
+                          amountCents={draftSubCents}
+                          currency={data.settings.currency}
+                          label="Add Input VAT"
+                          taxLabel="Input VAT"
+                          disabled={isReconciled}
+                        />
+                      ) : null}
+
                       {tab === "in" ? (
                         <>
                           {edit?.kind === "receipt" ? (
@@ -1552,60 +1654,22 @@ function PostDialog({
                             </Field>
                           </div>
 
-                          {!editing && draftInMode === "cash-sale" && data.settings.taxEnabled ? (
-                            <div className="rounded-xl border border-border/70 bg-muted/35 px-3 py-2.5 text-xs">
-                              <div className="flex flex-wrap items-center justify-between gap-2">
-                                <label className="flex cursor-pointer items-center gap-2 font-medium text-foreground">
-                                  <input
-                                    type="checkbox"
-                                    checked={includeTax}
-                                    onChange={(e) => setIncludeTax(e.target.checked)}
-                                    className="size-4 accent-primary"
-                                  />
-                                  <span>Add tax ({Number(saleTaxRate) || 0}%)</span>
-                                </label>
-                                {includeTax ? (
-                                  <div className="flex items-center gap-1.5">
-                                    <span className="text-muted-foreground">Tax %</span>
-                                    <Input
-                                      value={saleTaxRate}
-                                      onChange={(e) => setSaleTaxRate(e.target.value)}
-                                      inputMode="decimal"
-                                      aria-label="Sale tax percentage"
-                                      className="h-8 w-20 text-right tabular-nums"
-                                    />
-                                  </div>
-                                ) : null}
-                              </div>
-                              {includeTax && draftSubCents > 0 ? (
-                                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 border-t border-border/60 pt-2 text-muted-foreground">
-                                  <span>
-                                    Subtotal{" "}
-                                    <Money
-                                      amount={draftSubCents}
-                                      currency={data.settings.currency}
-                                      className="font-medium text-foreground"
-                                    />
-                                  </span>
-                                  <span>
-                                    Tax{" "}
-                                    <Money
-                                      amount={draftTaxCents}
-                                      currency={data.settings.currency}
-                                      className="font-medium text-foreground"
-                                    />
-                                  </span>
-                                  <span>
-                                    Total{" "}
-                                    <Money
-                                      amount={draftTotalCents}
-                                      currency={data.settings.currency}
-                                      className="font-semibold text-foreground"
-                                    />
-                                  </span>
-                                </div>
-                              ) : null}
-                            </div>
+                          {(!editing || receiptRecord?.kind === "cash-sale") ? (
+                            <TaxControl
+                              enabled={Boolean(data.settings.taxEnabled)}
+                              checked={includeTax}
+                              onCheckedChange={setIncludeTax}
+                              taxRate={Number(saleTaxRate) || 0}
+                              onTaxRateChange={(r) => setSaleTaxRate(String(r))}
+                              defaultRate={data.settings.defaultTaxRate}
+                              mode={taxMode}
+                              onModeChange={setTaxMode}
+                              amountCents={draftSubCents}
+                              currency={data.settings.currency}
+                              label="Add tax"
+                              taxLabel="Tax"
+                              disabled={isReconciled}
+                            />
                           ) : null}
 
                           {edit?.kind === "deposit" || (!editing && draftInMode === "deposit") ? (

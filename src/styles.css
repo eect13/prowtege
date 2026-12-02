@@ -2417,6 +2417,12 @@ body.printing .print-root .no-print {
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
 }
+.dialog-scroll-body > :first-child:not(.dialog-header) {
+  margin-top: 1.25rem;
+}
+.dialog-scroll-body > :last-child:not(.dialog-footer) {
+  margin-bottom: 1.25rem;
+}
 
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
   .dialog-sheet {
@@ -2443,14 +2449,20 @@ body.printing .print-root .no-print {
     );
   }
   .dialog-scroll-body {
-    padding: 0.75rem 1rem !important;
+    padding: 0 1rem !important;
+  }
+  .dialog-scroll-body > :first-child:not(.dialog-header) {
+    margin-top: 0.75rem;
+  }
+  .dialog-scroll-body > :last-child:not(.dialog-footer) {
+    margin-bottom: 0.75rem;
   }
   .dialog-header {
-    margin: -0.75rem -1rem 0.75rem !important;
+    margin: 0 -1rem 0.75rem !important;
     padding: 0.625rem 1rem 0.5rem !important;
   }
   .dialog-footer {
-    margin: 0.75rem -1rem -0.75rem !important;
+    margin: 0.75rem -1rem 0 !important;
     padding: 0.5rem 1rem !important;
     flex-direction: row !important;
     justify-content: flex-end !important;
@@ -3849,9 +3861,7 @@ html.tauri-android .app-header-inner {
     position: sticky;
     top: 0;
     z-index: 15;
-    background: color-mix(in oklab, var(--color-background) 92%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: var(--color-background);
     padding-bottom: 0.35rem;
     margin-bottom: 0.35rem;
   }
@@ -3862,9 +3872,7 @@ html.tauri-android .app-header-inner {
     position: sticky;
     top: 0;
     z-index: 14;
-    background: color-mix(in oklab, var(--color-background) 92%, transparent);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
+    background: var(--color-background);
     padding-block: 0.35rem;
     margin-bottom: 0.5rem;
   }
@@ -6654,8 +6662,7 @@ thead button.sort-header-label:hover {
 
 .register-phone-table thead th,
 .recon-phone-list table thead th {
-  position: sticky;
-  top: 0;
+  position: static;
 }
 
 .register-phone-table .col-check,
@@ -7139,6 +7146,7 @@ button.party-card-row {
 
 .scrollable-tabs-wrap {
   position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   min-width: 0;
@@ -7498,15 +7506,41 @@ textarea:focus-visible:not([class*="focus-visible:ring-"]) {
 }
 
 /* 2.4.11 Focus Not Obscured: clear sticky table headers & bottom action bars */
+[data-workspace-scroll] input:focus,
+[data-workspace-scroll] textarea:focus,
+[data-workspace-scroll] select:focus,
 [data-workspace-scroll] :focus-visible,
+.dialog-scroll-body input:focus,
+.dialog-scroll-body textarea:focus,
+.dialog-scroll-body select:focus,
 .list-scroll :focus-visible,
 .register-card :focus-visible,
 .list-grid tbody tr[data-focused="true"],
 .register-matrix tbody tr[data-focused="true"],
 .recon-table-card tbody tr[data-focused="true"],
 .party-dir-table tbody tr[data-focused="true"] {
-  scroll-margin-top: 5.5rem;
-  scroll-margin-bottom: 5.5rem;
+  scroll-margin-top: 6rem;
+  scroll-margin-bottom: 7rem;
+}
+
+/* Adapt compact/short desktop monitors (<= 820px height, e.g. 1366x768, 1280x720, 1024x768) */
+@media (min-width: 768px) and (max-height: 820px) {
+  main[data-workspace-scroll] {
+    padding-top: 1rem !important;
+    padding-bottom: 1.25rem !important;
+  }
+  .app-page-head {
+    margin-bottom: 0.75rem !important;
+  }
+  .stat-strip {
+    margin-bottom: 0.75rem !important;
+  }
+  .list-card.list-grid {
+    max-height: calc(100dvh - 15.5rem) !important;
+  }
+  .register-card .register-matrix {
+    max-height: calc(100dvh - 18.5rem) !important;
+  }
 }
 
 /* 2.5.8 Target Size (Minimum >= 24x24px on desktop, >= 44x44px on mobile/touch) */

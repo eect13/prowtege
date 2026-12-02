@@ -102,6 +102,7 @@ export function normalizeBooks(raw: unknown): FinanceData {
     return {
       ...c,
       recon,
+      ...(typeof c.taxRate === "number" && Number.isFinite(c.taxRate) ? { taxRate: c.taxRate } : {}),
       createdAt: typeof c.createdAt === "number" ? c.createdAt : i,
     };
   });
@@ -142,6 +143,7 @@ export function normalizeBooks(raw: unknown): FinanceData {
       ...j,
       recon,
       ...(reconByBank ? { reconByBank } : {}),
+      ...(typeof j.taxRate === "number" && Number.isFinite(j.taxRate) ? { taxRate: j.taxRate } : {}),
       createdAt: typeof j.createdAt === "number" ? j.createdAt : i,
     };
   });
@@ -273,6 +275,9 @@ export function normalizeBooks(raw: unknown): FinanceData {
       ditLines: Array.isArray(r.ditLines) ? r.ditLines : [],
       adjustmentLines: Array.isArray(r.adjustmentLines) ? r.adjustmentLines : [],
       unclearedAging: r.unclearedAging ?? { d30: 0, d60: 0, d90: 0, late: 0, lateCount: 0 },
+      ...(Array.isArray(r.autoJournalIds)
+        ? { autoJournalIds: r.autoJournalIds.filter((id): id is string => typeof id === "string") }
+        : {}),
     })),
     closeHistory: asArray<CloseSnapshot>(p.closeHistory).map((s) => ({
       ...s,

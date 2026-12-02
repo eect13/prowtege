@@ -25,6 +25,7 @@ import { allocateOldest, customerOpenBalance, invoiceBalance, invoiceTotal } fro
 import { methodNeedsReference, methodRefLabel, PAYMENT_METHODS } from "@/lib/finance/methods";
 import { cashLineTypeLabel, detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/register";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
+import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { EMPTY_CUSTOMER, type FinanceData, type ReceiptMethod } from "@/lib/finance/types";
@@ -91,10 +92,16 @@ export function CustomerPayment({
     receivedFrom: "",
     amount: "",
     date: todayIso(),
-    bankId: data.banks.find((b) => !b.archived)?.id ?? "",
+    bankId:
+      data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
+      data.banks.find((b) => !b.archived)?.id ??
+      "",
     method: initialMethod,
     checkNumber: "",
     memo: "",
+    taxOn: false,
+    taxMode: "inclusive" as TaxMode,
+    taxRate: String(data.settings.defaultTaxRate),
   });
   const [applied, setApplied] = useState<Record<string, string>>({});
   const [invQuery, setInvQuery] = useState("");
@@ -111,8 +118,12 @@ export function CustomerPayment({
   }, [receiptId, receipt, invoiceId, seedInvoice, onClose]);
 
   useEffect(() => {
-    const bankId = data.banks.find((b) => !b.archived)?.id ?? "";
+    const bankId =
+      data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
+      data.banks.find((b) => !b.archived)?.id ??
+      "";
     if (receipt) {
+      const rcpRate = receipt.kind === "cash-sale" ? (receipt.taxRate ?? 0) : 0;
       setForm({
         customerId: receipt.customerId ?? "",
         receivedFrom: receipt.receivedFrom,
@@ -122,6 +133,9 @@ export function CustomerPayment({
         method: receipt.method,
         checkNumber: receipt.checkNumber,
         memo: receipt.memo,
+        taxOn: rcpRate > 0,
+        taxMode: "inclusive",
+        taxRate: String(rcpRate > 0 ? rcpRate : data.settings.defaultTaxRate),
       });
       if (receipt.invoiceId) setApplied({ [receipt.invoiceId]: String(receipt.amount / 100) });
       return;
@@ -138,6 +152,9 @@ export function CustomerPayment({
         method: initialMethod,
         checkNumber: "",
         memo: `Payment ${seedInvoice.number}`,
+        taxOn: false,
+        taxMode: "inclusive",
+        taxRate: String(data.settings.defaultTaxRate),
       });
       setApplied(due > 0 ? { [seedInvoice.id]: centsToField(due) } : {});
       return;
@@ -152,6 +169,9 @@ export function CustomerPayment({
       method: initialMethod,
       checkNumber: "",
       memo: "",
+      taxOn: false,
+      taxMode: "inclusive",
+      taxRate: String(data.settings.defaultTaxRate),
     });
     setApplied({});
     requestAnimationFrame(() => customerRef.current?.focus());
@@ -273,8 +293,14 @@ export function CustomerPayment({
 
   function save(restoreVoid = false, bypassDuplicate = false) {
     try {
-      if (!form.customerId && !(isWalkInCashSale && form.receivedFrom.trim())) {
-        toast.error(isWalkInCashSale ? "Enter who paid or pick a customer." : "Type a customer, then Quick Add.");
+      const allowWalkIn = isWalkInCashSale || isSafekeep;
+      if (!form.customerId && !allowWalkIn) {
+        toast.error("Type a customer, then Quick Add.");
+        customerRef.current?.focus();
+        return;
+      }
+      if (!form.customerId && isSafekeep && !form.receivedFrom.trim()) {
+        toast.error("Enter who paid or pick a customer.");
         customerRef.current?.focus();
         return;
       }
@@ -287,7 +313,13 @@ export function CustomerPayment({
           amountRef.current?.focus();
           throw new Error(parsedEditAmt.error);
         }
-        const nextAmount = parsedEditAmt.cents;
+        const nextTaxRate =
+          isWalkInCashSale && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : (isWalkInCashSale ? 0 : (receipt.taxRate ?? 0));
+        const nextAmount =
+          isWalkInCashSale && nextTaxRate > 0
+            ? computeTaxSplitCents(parsedEditAmt.cents, nextTaxRate, form.taxMode).totalCents
+            : parsedEditAmt.cents;
+        const resolvedFrom = form.receivedFrom.trim() || (isWalkInCashSale ? "Walk-in customer" : "");
         const nextPostDate =
           receipt.postDate && receipt.postDate !== receipt.date ? receipt.postDate : form.date;
         const isMemoOnly =
@@ -295,10 +327,11 @@ export function CustomerPayment({
           nextPostDate === receipt.postDate &&
           form.bankId === receipt.bankId &&
           (form.customerId || "") === (receipt.customerId || "") &&
-          form.receivedFrom.trim() === receipt.receivedFrom.trim() &&
+          resolvedFrom === receipt.receivedFrom.trim() &&
           nextAmount === receipt.amount &&
           form.method === receipt.method &&
           form.checkNumber.trim() === receipt.checkNumber.trim() &&
+          (!isWalkInCashSale || nextTaxRate === (receipt.taxRate ?? 0)) &&
           !restoreVoid;
         if (
           !bypassDuplicate &&
@@ -310,7 +343,7 @@ export function CustomerPayment({
             date: form.date,
             amount: nextAmount,
             direction: "in",
-            party: form.receivedFrom.trim(),
+            party: resolvedFrom,
             kind: receipt.kind === "payment" ? "payment" : "receipt",
             refKind: "receipt",
             refNumber: form.checkNumber.trim(),
@@ -324,9 +357,10 @@ export function CustomerPayment({
         updateReceipt(receipt.id, {
           date: form.date,
           postDate: nextPostDate,
-          receivedFrom: form.receivedFrom.trim(),
+          receivedFrom: resolvedFrom,
           customerId: form.customerId || undefined,
           amount: nextAmount,
+          ...(isWalkInCashSale ? { taxRate: nextTaxRate } : {}),
           memo: form.memo,
           method: form.method,
           checkNumber: form.checkNumber.trim(),
@@ -416,7 +450,7 @@ export function CustomerPayment({
 
   return (
     <div onKeyDown={onFormKey}>
-      <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+      <div className="sticky top-0 z-20 -mx-6 mb-4 flex flex-col gap-1 border-b border-border/50 bg-card px-6 pt-5 pb-3 pr-12 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <p className="font-display text-2xl font-medium tracking-tight">{docLabel}</p>
           <p className="text-sm text-muted-foreground">
@@ -550,6 +584,26 @@ export function CustomerPayment({
         <p className="mt-2 text-xs text-muted-foreground">
           Record-only: enter the card&apos;s last 4 digits or terminal approval reference. No live card charge is processed.
         </p>
+      ) : null}
+
+      {isWalkInCashSale ? (
+        <div className="mt-3">
+          <TaxControl
+            enabled={Boolean(data.settings.taxEnabled)}
+            checked={form.taxOn}
+            onCheckedChange={(taxOn) => setForm((prev) => ({ ...prev, taxOn }))}
+            taxRate={Number(form.taxRate) || 0}
+            onTaxRateChange={(r) => setForm((prev) => ({ ...prev, taxRate: String(r) }))}
+            defaultRate={data.settings.defaultTaxRate}
+            mode={form.taxMode}
+            onModeChange={(taxMode) => setForm((prev) => ({ ...prev, taxMode }))}
+            amountCents={parseAmountToCents(form.amount) || 0}
+            currency={data.settings.currency}
+            label="Add tax"
+            taxLabel="Tax"
+            disabled={isReconciled}
+          />
+        </div>
       ) : null}
 
       <div className="mt-3">

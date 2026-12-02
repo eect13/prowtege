@@ -424,6 +424,47 @@ export function closePrintPreview() {
   notifyPreview();
 }
 
+type AndroidPrintWindow = Window & {
+  __PROWTEGE_ANDROID__?: {
+    printWebView?: (jobName: string) => void;
+  };
+};
+
+export function triggerSystemPrint(jobName?: string, onRestore?: () => void) {
+  let restored = false;
+  const finish = () => {
+    if (restored) return;
+    restored = true;
+    window.removeEventListener("afterprint", finish);
+    window.removeEventListener("focus", finish);
+    document.removeEventListener("visibilitychange", onVis);
+    onRestore?.();
+  };
+  const onVis = () => {
+    if (document.visibilityState === "visible") window.setTimeout(finish, 120);
+  };
+  const androidPrint = (window as AndroidPrintWindow).__PROWTEGE_ANDROID__?.printWebView;
+  if (typeof androidPrint === "function") {
+    window.addEventListener("focus", finish);
+    document.addEventListener("visibilitychange", onVis);
+    window.setTimeout(finish, 1200);
+    try {
+      androidPrint(jobName || document.title || "Prowtege");
+    } catch {
+      finish();
+    }
+    return;
+  }
+  window.addEventListener("afterprint", finish);
+  // Safety fallback for mobile WebViews where window.print() is a silent no-op and never fires afterprint.
+  window.setTimeout(finish, 3000);
+  try {
+    window.print();
+  } catch {
+    finish();
+  }
+}
+
 export function nativePrint() {
   applyPageSize();
   setPrinting(true);
@@ -433,16 +474,10 @@ export function nativePrint() {
     setPrinting(false);
     document.body.classList.remove("printing");
     document.body.classList.add("print-preview");
-    window.removeEventListener("afterprint", restore);
   };
-  window.addEventListener("afterprint", restore);
   requestAnimationFrame(() => {
     requestAnimationFrame(() => {
-      try {
-        window.print();
-      } catch {
-        restore();
-      }
+      triggerSystemPrint(document.title || "Prowtege", restore);
     });
   });
 }

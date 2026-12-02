@@ -252,6 +252,8 @@ export interface ReconStatement {
   ditLines: ReconNamedLine[];
   adjustmentLines: ReconNamedLine[];
   unclearedAging: { d30: number; d60: number; d90: number; late: number; lateCount: number };
+  /** Journal IDs created automatically via finishReconWithAdjustments so Undo last can clean them up cleanly. */
+  autoJournalIds?: string[];
 }
 
 export interface CloseSnapshot {
@@ -388,6 +390,7 @@ export interface CheckRecord {
   memo: string;
   accountId: string;
   journalId: string;
+  taxRate?: number;
   vendorId?: string;
   employeeId?: string;
   reversalJournalId?: string;
@@ -441,6 +444,7 @@ export interface JournalEntry {
   sourceType: JournalSource;
   sourceId?: string;
   vendorId?: string;
+  taxRate?: number;
   /** Shared / legacy recon (deposits, expenses, and fallback for transfers). */
   recon: ReconStatus;
   /**

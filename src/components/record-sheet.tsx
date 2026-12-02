@@ -8,10 +8,12 @@ import { EntryLines, type DraftLine } from "@/components/entry-lines";
 import { Field } from "@/components/field";
 import { BankCombo } from "@/components/bank-combo";
 import { AccountCombo } from "@/components/account-combo";
+import { PartyCombo } from "@/components/party-combo";
 import { Money } from "@/components/money";
 import { PartyFields } from "@/components/party-form";
 import { PartyTxnTable } from "@/components/party-center";
 import { SortHeader } from "@/components/sort-header";
+import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { useColWidths } from "@/components/use-col-widths";
 import { useColAligns, alignClass } from "@/components/use-col-aligns";
 import { listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
@@ -33,6 +35,7 @@ import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-di
 import { ShopTick } from "@/components/shop-tick";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso, formatDate } from "@/lib/finance/format";
+import { newId } from "@/lib/finance/ids";
 import { useEntrySort } from "@/lib/finance/sort";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import {
@@ -52,7 +55,7 @@ import { detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/regis
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { cn } from "@/lib/utils";
 import { useNarrowUi } from "@/lib/phone-layout";
-import { EMPTY_CUSTOMER, EMPTY_VENDOR } from "@/lib/finance/types";
+import { EMPTY_CUSTOMER, EMPTY_VENDOR, isEmployeeShadowVendor } from "@/lib/finance/types";
 
 export function RecordSheet() {
   const target = useFinanceStore((s) => s.openRecord);
@@ -323,11 +326,23 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
   const removeBill = useFinanceStore((s) => s.removeBill);
   const [paying, setPaying] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [edit, setEdit] = useState({ date: "", dueDate: "", amount: "", memo: "", reference: "", accountId: "", taxRate: "" });
+  const [edit, setEdit] = useState({
+    date: "",
+    dueDate: "",
+    amount: "",
+    memo: "",
+    reference: "",
+    accountId: "",
+    taxRate: "",
+    taxMode: "inclusive" as TaxMode,
+  });
   const [payForm, setPayForm] = useState({
     amount: "",
     date: todayIso(),
-    bankId: data.banks.find((b) => !b.archived)?.id ?? "",
+    bankId:
+      data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
+      data.banks.find((b) => !b.archived)?.id ??
+      "",
   });
 
   useEffect(() => {
@@ -343,6 +358,7 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
       reference: bill.reference ?? "",
       accountId: bill.accountId,
       taxRate: String(bill.taxRate ?? 0),
+      taxMode: "inclusive",
     });
   }, [bill, onClose]);
   if (!bill) return null;
@@ -380,13 +396,26 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
         <Field label="Due date">
           <DateInput value={edit.dueDate} onChange={(dueDate) => setEdit({ ...edit, dueDate })} />
         </Field>
-        <Field label="Amount (total AP)">
+        <Field label={edit.taxMode === "exclusive" && (Number(edit.taxRate) || 0) > 0 ? "Subtotal (net)" : "Amount (total AP)"}>
           <Input value={edit.amount} inputMode="decimal" onChange={(e) => setEdit({ ...edit, amount: e.target.value })} />
         </Field>
         {data.settings.taxEnabled || (bill.taxRate ?? 0) > 0 ? (
-          <Field label="Tax %">
-            <Input value={edit.taxRate} inputMode="decimal" onChange={(e) => setEdit({ ...edit, taxRate: e.target.value })} />
-          </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label="Tax mode">
+              <Select value={edit.taxMode} onValueChange={(v) => setEdit({ ...edit, taxMode: v as TaxMode })}>
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="inclusive">Tax-inclusive</SelectItem>
+                  <SelectItem value="exclusive">Tax-exclusive</SelectItem>
+                </SelectContent>
+              </Select>
+            </Field>
+            <Field label="Tax %">
+              <Input value={edit.taxRate} inputMode="decimal" onChange={(e) => setEdit({ ...edit, taxRate: e.target.value })} />
+            </Field>
+          </div>
         ) : null}
         <Field label="Charge to">
           <AccountCombo
@@ -407,8 +436,7 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
         const draftAmt = parseAmountToCents(edit.amount) || 0;
         const taxPct = Math.max(0, Number(edit.taxRate) || 0);
         if (draftAmt <= 0 || taxPct <= 0) return null;
-        const taxCents = draftAmt - Math.round((draftAmt * 100) / (100 + taxPct));
-        const netCents = draftAmt - taxCents;
+        const { netCents, taxCents, totalCents } = computeTaxSplitCents(draftAmt, taxPct, edit.taxMode);
         return (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
             <span>
@@ -418,7 +446,7 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
               Input VAT ({taxPct}%) <Money amount={taxCents} currency={data.settings.currency} className="font-medium text-foreground" />
             </span>
             <span>
-              Total AP <Money amount={draftAmt} currency={data.settings.currency} className="font-semibold text-foreground" />
+              Total AP <Money amount={totalCents} currency={data.settings.currency} className="font-semibold text-foreground" />
             </span>
           </div>
         );
@@ -498,13 +526,17 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
                 toast.error(parsedAmt.error);
                 return;
               }
+              const taxPct = Math.max(0, Number(edit.taxRate) || 0);
+              const totalAp = computeTaxSplitCents(parsedAmt.cents, taxPct, edit.taxMode).totalCents;
               try {
                 updateBillRecord(bill.id, {
                   date: edit.date,
                   dueDate: edit.dueDate,
-                  amount: parsedAmt.cents,
+                  amount: totalAp,
+                  accountId: edit.accountId,
+                  reference: edit.reference,
                   memo: edit.memo,
-                  taxRate: Number(edit.taxRate) || 0,
+                  taxRate: taxPct,
                   restore: true,
                 });
                 toast.success("Bill restored and saved.");
@@ -524,15 +556,17 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
               toast.error(parsedAmt.error);
               return;
             }
+            const taxPct = Math.max(0, Number(edit.taxRate) || 0);
+            const totalAp = computeTaxSplitCents(parsedAmt.cents, taxPct, edit.taxMode).totalCents;
             try {
               updateBillRecord(bill.id, {
                 date: edit.date,
                 dueDate: edit.dueDate,
-                amount: parsedAmt.cents,
+                amount: totalAp,
                 accountId: edit.accountId,
                 reference: edit.reference,
                 memo: edit.memo,
-                taxRate: Number(edit.taxRate) || 0,
+                taxRate: taxPct,
               });
               toast.success("Bill updated.");
               onClose();
@@ -597,10 +631,12 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
   const updateCheck = useFinanceStore((s) => s.updateCheck);
   const setCheckStatus = useFinanceStore((s) => s.setCheckStatus);
   const removeCheck = useFinanceStore((s) => s.removeCheck);
+  const addVendor = useFinanceStore((s) => s.addVendor);
   const [deleting, setDeleting] = useState(false);
   const [pendingDup, setPendingDup] = useState<{ match: DuplicateMatch; restore: boolean } | null>(null);
   const [form, setForm] = useState({
     payee: "",
+    vendorId: "",
     amount: "",
     issueDate: "",
     postDate: "",
@@ -608,6 +644,9 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
     checkNumber: "",
     accountId: "",
     bankId: "",
+    taxOn: false,
+    taxMode: "inclusive" as TaxMode,
+    taxRate: String(data.settings.defaultTaxRate),
   });
 
   useEffect(() => {
@@ -615,8 +654,10 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
       onClose();
       return;
     }
+    const chkRate = check.taxRate ?? 0;
     setForm({
       payee: check.payee,
+      vendorId: check.vendorId ?? "",
       amount: String(check.amount / 100),
       issueDate: check.issueDate,
       postDate: check.postDate,
@@ -624,24 +665,36 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
       checkNumber: check.checkNumber,
       accountId: check.accountId,
       bankId: check.bankId,
+      taxOn: chkRate > 0,
+      taxMode: "inclusive",
+      taxRate: String(chkRate > 0 ? chkRate : data.settings.defaultTaxRate),
     });
-  }, [check, onClose]);
+  }, [check, onClose, data.settings.defaultTaxRate]);
   if (!check) return null;
 
   const bank = data.banks.find((b) => b.id === check.bankId);
   const isVoided = check.status === "voided" || check.status === "bounced";
   const isReconciled = check.recon === "reconciled";
+  const isPayrollCheck = Boolean(check.employeeId);
+  const nextTaxRate = !isPayrollCheck && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : (isPayrollCheck ? (check.taxRate ?? 0) : 0);
   const parsedAmount = parseStrictAmountCents(form.amount);
-  const nextAmount = parsedAmount.ok ? parsedAmount.cents : -1;
+  const nextAmount = parsedAmount.ok
+    ? (!isPayrollCheck && nextTaxRate > 0
+        ? computeTaxSplitCents(parsedAmount.cents, nextTaxRate, form.taxMode).totalCents
+        : parsedAmount.cents)
+    : -1;
   const nextPostDate = form.postDate || form.issueDate;
+  const resolvedPayee =
+    (form.vendorId ? data.vendors.find((v) => v.id === form.vendorId)?.name : undefined) ?? form.payee;
   const isMemoOnly =
-    form.payee.trim() === check.payee.trim() &&
+    resolvedPayee.trim() === check.payee.trim() &&
     nextAmount === check.amount &&
     form.issueDate === check.issueDate &&
     nextPostDate === check.postDate &&
     form.checkNumber.trim() === check.checkNumber.trim() &&
     form.accountId === check.accountId &&
-    form.bankId === check.bankId;
+    form.bankId === check.bankId &&
+    nextTaxRate === (check.taxRate ?? 0);
 
   return (
     <>
@@ -690,11 +743,25 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
         </Field>
       </div>
       <div className="grid gap-3">
-        <Field label="Payee">
-          <Input
+        <Field label="Payee (vendor or one-time payee)">
+          <PartyCombo
             disabled={isReconciled}
-            value={form.payee}
-            onChange={(e) => setForm({ ...form, payee: e.target.value })}
+            items={data.vendors.filter((v) => !isEmployeeShadowVendor(v))}
+            valueId={form.vendorId}
+            valueName={
+              form.vendorId
+                ? (data.vendors.find((v) => v.id === form.vendorId)?.name ?? form.payee)
+                : form.payee
+            }
+            label="Payee"
+            placeholder="Type any payee or pick a vendor"
+            onChoose={(vendorId, payee) => setForm({ ...form, vendorId, payee })}
+            onName={(payee) => setForm({ ...form, payee, vendorId: "" })}
+            onCreate={(name) => {
+              const nid = newId();
+              addVendor({ ...EMPTY_VENDOR, id: nid, name });
+              return { id: nid, name };
+            }}
           />
         </Field>
         <Field label="Amount">
@@ -708,6 +775,23 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
         <Field label="Memo">
           <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
         </Field>
+        {!isPayrollCheck ? (
+          <TaxControl
+            enabled={Boolean(data.settings.taxEnabled) || (check.taxRate ?? 0) > 0}
+            checked={form.taxOn}
+            onCheckedChange={(taxOn) => setForm({ ...form, taxOn })}
+            taxRate={Number(form.taxRate) || 0}
+            onTaxRateChange={(r) => setForm({ ...form, taxRate: String(r) })}
+            defaultRate={data.settings.defaultTaxRate}
+            mode={form.taxMode}
+            onModeChange={(taxMode) => setForm({ ...form, taxMode })}
+            amountCents={parseAmountToCents(form.amount) || 0}
+            currency={data.settings.currency}
+            label="Add Input VAT"
+            taxLabel="Input VAT"
+            disabled={isReconciled}
+          />
+        ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field label="Check number">
             <Input
@@ -720,7 +804,7 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
           </Field>
           <Field label="Account">
             <AccountCombo
-              disabled={isReconciled}
+              disabled={isReconciled || isPayrollCheck}
               valueId={form.accountId}
               onChoose={(id) => setForm({ ...form, accountId: id })}
               type={["expense", "asset", "liability", "equity"]}
@@ -738,6 +822,12 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
               toast.error(parsed.error);
               return;
             }
+            const effectiveRate = !isPayrollCheck && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+            const totalCents =
+              !isPayrollCheck && effectiveRate > 0
+                ? computeTaxSplitCents(parsed.cents, effectiveRate, form.taxMode).totalCents
+                : parsed.cents;
+            const effectivePayee = resolvedPayee.trim();
             const nextNum = form.checkNumber.trim() || check.checkNumber;
             if (
               !bypassDuplicate &&
@@ -746,9 +836,9 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
               const dup = detectPreSaveDuplicate(data, {
                 bankId: form.bankId,
                 date: form.issueDate,
-                amount: parsed.cents,
+                amount: totalCents,
                 direction: "out",
-                party: form.payee.trim(),
+                party: effectivePayee,
                 kind: "check",
                 refKind: "check",
                 refNumber: nextNum,
@@ -760,18 +850,20 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
               }
             }
             const nextVendorId =
-              form.payee.trim() === check.payee.trim() ? check.vendorId : "";
+              form.vendorId ||
+              (effectivePayee === check.payee.trim() ? (check.vendorId ?? "") : "");
             try {
               updateCheck(check.id, {
-                payee: form.payee,
+                payee: effectivePayee,
                 vendorId: nextVendorId,
-                amount: parsed.cents,
+                amount: totalCents,
                 issueDate: form.issueDate,
                 postDate: nextPostDate,
                 memo: form.memo,
                 checkNumber: nextNum,
                 accountId: form.accountId,
                 bankId: form.bankId,
+                ...(!isPayrollCheck ? { taxRate: effectiveRate } : {}),
                 allowReconciled: restore ? false : isReconciled && isMemoOnly,
                 ...(restore ? { restore: true } : {}),
               });
@@ -1165,19 +1257,67 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
   const data = useFinanceData();
   const entry = data.journals.find((j) => j.id === id);
   const updateJournalEntry = useFinanceStore((s) => s.updateJournalEntry);
-  const [form, setForm] = useState({ date: "", description: "", amount: "" });
+  const removeCashLines = useFinanceStore((s) => s.removeCashLines);
+  const [deleting, setDeleting] = useState(false);
+  const inputVatAcctId = useMemo(() => data.accounts.find((a) => a.code === "1300")?.id, [data.accounts]);
+  const [form, setForm] = useState({
+    date: "",
+    description: "",
+    memo: "",
+    amount: "",
+    bankId: "",
+    fromBankId: "",
+    toBankId: "",
+    accountId: "",
+    taxOn: false,
+    taxMode: "inclusive" as TaxMode,
+    taxRate: String(data.settings.defaultTaxRate),
+  });
 
   useEffect(() => {
     if (!entry) {
       onClose();
       return;
     }
+    const bankAccts = new Set(data.banks.map((b) => b.accountId));
+    let bankId = "";
+    let fromBankId = "";
+    let toBankId = "";
+    let accountId = "";
+    for (const line of entry.lines) {
+      const acct = data.accounts.find((a) => a.id === line.accountId);
+      if (!acct) continue;
+      if (acct.bankId) {
+        if (entry.sourceType === "transfer") {
+          if (line.credit > 0) fromBankId = acct.bankId;
+          if (line.debit > 0) toBankId = acct.bankId;
+        } else {
+          bankId = acct.bankId;
+        }
+      } else {
+        if (entry.sourceType === "expense" && line.debit > 0 && acct.id !== inputVatAcctId) {
+          accountId = acct.id;
+        } else if (entry.sourceType === "deposit" && line.credit > 0) {
+          accountId = acct.id;
+        }
+      }
+    }
+    const expRate = entry.sourceType === "expense" ? (entry.taxRate ?? 0) : 0;
+    const lineMemo = entry.lines.find((l) => l.memo)?.memo ?? "";
     setForm({
       date: entry.date,
       description: entry.description,
+      memo: lineMemo,
       amount: String(journalDisplayAmountCents(entry, data.accounts) / 100),
+      bankId,
+      fromBankId,
+      toBankId,
+      accountId,
+      taxOn: expRate > 0,
+      taxMode: "inclusive",
+      taxRate: String(expRate > 0 ? expRate : data.settings.defaultTaxRate),
     });
-  }, [entry, data.accounts, onClose]);
+  }, [entry, data.accounts, data.banks, inputVatAcctId, data.settings.defaultTaxRate, onClose]);
   if (!entry) return null;
 
   const canEdit =
@@ -1186,12 +1326,40 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
     entry.recon === "reconciled" ||
     Boolean(entry.reconByBank && Object.values(entry.reconByBank).some((v) => v === "reconciled"));
   const displayAmountCents = journalDisplayAmountCents(entry, data.accounts);
-  const isMultiLine = entry.lines.length > 2;
+  const isTaxedExpense =
+    entry.sourceType === "expense" &&
+    ((entry.taxRate ?? 0) > 0 || Boolean(inputVatAcctId && entry.lines.some((l) => l.accountId === inputVatAcctId)));
+  const isMultiLine = entry.lines.length > 2 && !isTaxedExpense;
   const parsedJournalAmt = isMultiLine ? null : parseStrictAmountCents(form.amount);
-  const nextAmount = isMultiLine ? undefined : parsedJournalAmt?.ok ? parsedJournalAmt.cents : -1;
+  const nextExpTaxRate =
+    entry.sourceType === "expense" && !isMultiLine && form.taxOn
+      ? Math.max(0, Number(form.taxRate) || 0)
+      : 0;
+  const nextAmount = isMultiLine
+    ? undefined
+    : parsedJournalAmt?.ok
+      ? (entry.sourceType === "expense" && nextExpTaxRate > 0
+          ? computeTaxSplitCents(parsedJournalAmt.cents, nextExpTaxRate, form.taxMode).totalCents
+          : parsedJournalAmt.cents)
+      : -1;
+  const bankAccts = new Set(data.banks.map((b) => b.accountId));
+  const origBankAcct = entry.lines.find((l) => bankAccts.has(l.accountId))?.accountId;
+  const origBankId = data.banks.find((b) => b.accountId === origBankAcct)?.id ?? "";
+  const origFromBank = data.banks.find((b) => b.accountId === entry.lines.find((l) => l.credit > 0)?.accountId)?.id ?? "";
+  const origToBank = data.banks.find((b) => b.accountId === entry.lines.find((l) => l.debit > 0)?.accountId)?.id ?? "";
+  const origCatAcct =
+    entry.sourceType === "expense"
+      ? (entry.lines.find((l) => l.debit > 0 && l.accountId !== inputVatAcctId)?.accountId ?? "")
+      : entry.sourceType === "deposit"
+        ? (entry.lines.find((l) => l.credit > 0)?.accountId ?? "")
+        : "";
   const isMemoOnly =
     form.date === entry.date &&
-    (nextAmount === undefined || nextAmount === displayAmountCents);
+    (nextAmount === undefined || nextAmount === displayAmountCents) &&
+    (entry.sourceType === "transfer"
+      ? form.fromBankId === origFromBank && form.toBankId === origToBank
+      : form.bankId === origBankId && form.accountId === origCatAcct) &&
+    (entry.sourceType !== "expense" || nextExpTaxRate === (entry.taxRate ?? 0));
 
   return (
     <>
@@ -1203,29 +1371,98 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
       </DialogHeader>
       {isReconciled ? (
         <div className="mb-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
-          Reconciled on a bank statement — Date and Amount are locked. Only Description is editable without disturbing
-          reconciliation; to change other fields, undo this period in Reconcile.
+          Reconciled on a bank statement — financial fields and delete are locked. Only Description and Memo remain editable without disturbing reconciliation; undo this period in Reconcile to change other fields.
         </div>
       ) : null}
       {canEdit ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field label="Date">
-            <DateInput disabled={isReconciled} value={form.date} onChange={(date) => setForm({ ...form, date })} />
-          </Field>
-          <Field label="Amount">
-            <Input
-              disabled={isReconciled || isMultiLine}
-              value={form.amount}
-              inputMode="decimal"
-              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+        <div className="grid gap-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Date">
+              <DateInput disabled={isReconciled} value={form.date} onChange={(date) => setForm({ ...form, date })} />
+            </Field>
+            <Field label="Amount">
+              <Input
+                disabled={isReconciled || isMultiLine}
+                value={form.amount}
+                inputMode="decimal"
+                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              />
+            </Field>
+          </div>
+          {entry.sourceType === "transfer" ? (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="From bank">
+                <BankCombo
+                  disabled={isReconciled}
+                  valueId={form.fromBankId}
+                  onChoose={(fromBankId) => setForm({ ...form, fromBankId })}
+                  excludeId={form.toBankId}
+                  label="From bank"
+                />
+              </Field>
+              <Field label="To bank">
+                <BankCombo
+                  disabled={isReconciled}
+                  valueId={form.toBankId}
+                  onChoose={(toBankId) => setForm({ ...form, toBankId })}
+                  excludeId={form.fromBankId}
+                  label="To bank"
+                />
+              </Field>
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Bank">
+                <BankCombo
+                  disabled={isReconciled}
+                  valueId={form.bankId}
+                  onChoose={(bankId) => setForm({ ...form, bankId })}
+                  label="Bank"
+                />
+              </Field>
+              <Field label={entry.sourceType === "deposit" ? "Offset account" : "Category account"}>
+                <AccountCombo
+                  disabled={isReconciled || isMultiLine}
+                  valueId={form.accountId}
+                  onChoose={(accountId) => setForm({ ...form, accountId })}
+                  type={
+                    entry.sourceType === "deposit"
+                      ? ["income", "equity", "liability", "asset"]
+                      : ["expense", "asset", "liability", "equity"]
+                  }
+                  label="Account"
+                />
+              </Field>
+            </div>
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Description">
+              <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+            </Field>
+            <Field label="Memo">
+              <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} placeholder="Optional memo" />
+            </Field>
+          </div>
+          {entry.sourceType === "expense" && !isMultiLine ? (
+            <TaxControl
+              enabled={Boolean(data.settings.taxEnabled) || (entry.taxRate ?? 0) > 0}
+              checked={form.taxOn}
+              onCheckedChange={(taxOn) => setForm({ ...form, taxOn })}
+              taxRate={Number(form.taxRate) || 0}
+              onTaxRateChange={(r) => setForm({ ...form, taxRate: String(r) })}
+              defaultRate={data.settings.defaultTaxRate}
+              mode={form.taxMode}
+              onModeChange={(taxMode) => setForm({ ...form, taxMode })}
+              amountCents={parseAmountToCents(form.amount) || 0}
+              currency={data.settings.currency}
+              label="Add Input VAT"
+              taxLabel="Input VAT"
+              disabled={isReconciled}
             />
-          </Field>
-          <Field label="Description">
-            <Input value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
-          </Field>
+          ) : null}
           {isMultiLine ? (
-            <p className="text-xs text-muted-foreground sm:col-span-2">
-              Multi-line split journal — amount shows net bank cash flow and is read-only here; Date and Description
+            <p className="text-xs text-muted-foreground">
+              Multi-line split journal — amount shows net bank cash flow and is read-only here; Date, Description, and Memo
               remain editable.
             </p>
           ) : null}
@@ -1233,27 +1470,72 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
       ) : null}
       <JournalLineTable entry={entry} currency={data.settings.currency} />
       {canEdit ? (
-        <DialogFooter>
+        <DialogFooter className="flex-wrap gap-2 sm:justify-between">
           <Button
-            onClick={() => {
-              try {
-                updateJournalEntry(entry.id, {
-                  date: form.date,
-                  description: form.description,
-                  ...(isMultiLine ? {} : { amount: nextAmount }),
-                  allowReconciled: isReconciled && isMemoOnly,
-                });
-                toast.success(isReconciled ? "Description saved." : "Entry updated.");
-                onClose();
-              } catch (err) {
-                toast.error(err instanceof Error ? err.message : "Could not save.");
-              }
-            }}
+            type="button"
+            variant="ghost"
+            disabled={isReconciled}
+            title={isReconciled ? "Undo reconciliation in Reconcile first" : undefined}
+            onClick={() => setDeleting(true)}
           >
-            Save
+            Delete
           </Button>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" onClick={onClose}>
+              Close
+            </Button>
+            <Button
+              onClick={() => {
+                if (!isMultiLine && (!parsedJournalAmt?.ok || (nextAmount ?? -1) <= 0)) {
+                  toast.error(parsedJournalAmt?.ok === false ? parsedJournalAmt.error : "Enter a valid positive amount.");
+                  return;
+                }
+                try {
+                  updateJournalEntry(entry.id, {
+                    date: form.date,
+                    description: form.description,
+                    memo: form.memo,
+                    ...(isMultiLine ? {} : { amount: nextAmount }),
+                    ...(entry.sourceType === "transfer"
+                      ? { fromBankId: form.fromBankId || undefined, toBankId: form.toBankId || undefined }
+                      : { bankId: form.bankId || undefined, accountId: form.accountId || undefined }),
+                    ...(entry.sourceType === "expense" && !isMultiLine ? { taxRate: nextExpTaxRate } : {}),
+                    allowReconciled: isReconciled && isMemoOnly,
+                  });
+                  toast.success(isReconciled ? "Description saved." : "Entry updated.");
+                  onClose();
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not save.");
+                }
+              }}
+            >
+              Save
+            </Button>
+          </div>
         </DialogFooter>
       ) : null}
+      <ConfirmDelete
+        open={deleting}
+        title="Delete entry?"
+        body="Removes this entry and its ledger lines so you can enter it again."
+        onClose={() => setDeleting(false)}
+        onConfirm={() => {
+          try {
+            removeCashLines([
+              {
+                kind: entry.sourceType as "deposit" | "expense" | "transfer",
+                sourceId: entry.id,
+              },
+            ]);
+            toast.success("Entry deleted.");
+            setDeleting(false);
+            onClose();
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : "Could not delete.");
+            setDeleting(false);
+          }
+        }}
+      />
     </>
   );
 }

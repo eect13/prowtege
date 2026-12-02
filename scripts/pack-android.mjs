@@ -902,10 +902,11 @@ function syncAndroidVersionFromPackage() {
 }
 
 /**
- * Unified MainActivity.kt patching: edge-to-edge system bar inset padding + WebView pinch zoom.
+ * Unified MainActivity.kt patching: edge-to-edge + IME inset padding, WebView pinch zoom,
+ * and native Android SAF ("Save As") + PrintManager JS bridge.
  */
 function patchAndroidMainActivity() {
-  const marker = "prowtege-android-activity-v5";
+  const marker = "prowtege-android-activity-v6";
   const appSrc = join(GEN, "app", "src", "main");
   if (!existsSync(appSrc)) {
     console.log("  Skipping MainActivity patch (gen/android missing).");
@@ -936,20 +937,93 @@ function patchAndroidMainActivity() {
   const defaultPkg = androidIdentifier();
   const body = `package ${defaultPkg}
 
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.os.Bundle
+import android.print.PrintAttributes
+import android.print.PrintManager
 import android.view.View
 import android.view.ViewGroup
+import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
+  private var activeWebView: WebView? = null
+
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // ${marker}
     enableProwtegeWebViewZoom()
     applyProwtegeSystemBarInsets()
+  }
+
+  override fun onWebViewCreate(webView: WebView) {
+    super.onWebViewCreate(webView)
+    activeWebView = webView
+    configureWebView(webView)
+    webView.addJavascriptInterface(ProwtegeAndroidBridge(webView), "__PROWTEGE_ANDROID__")
+  }
+
+  private fun dispatchSaveResult(webView: WebView, callbackId: String, status: String, errorMsg: String) {
+    val js = "window.__prowtegeAndroidSaveResult && window.__prowtegeAndroidSaveResult(" +
+      JSONObject.quote(callbackId) + ", " +
+      JSONObject.quote(status) + ", " +
+      JSONObject.quote(errorMsg) + ");"
+    runOnUiThread {
+      webView.evaluateJavascript(js, null)
+    }
+  }
+
+  inner class ProwtegeAndroidBridge(private val webView: WebView) {
+    @JavascriptInterface
+    fun saveDocument(filename: String, mime: String, content: String, callbackId: String) {
+      runOnUiThread {
+        try {
+          val cleanMime = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
+          val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = cleanMime
+            putExtra(Intent.EXTRA_TITLE, filename.ifBlank { "prowtege-export" })
+          }
+          launchActivityForResult(intent) { res ->
+            try {
+              val uri = if (res?.resultCode == Activity.RESULT_OK) res.data?.data else null
+              if (uri == null) {
+                dispatchSaveResult(webView, callbackId, "aborted", "")
+                return@launchActivityForResult
+              }
+              contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                out.write(content.toByteArray(Charsets.UTF_8))
+                out.flush()
+              } ?: throw IllegalStateException("Could not open target document stream")
+              dispatchSaveResult(webView, callbackId, "saved", "")
+            } catch (err: Throwable) {
+              dispatchSaveResult(webView, callbackId, "error", err.message ?: "Failed saving file")
+            }
+          }
+        } catch (err: Throwable) {
+          dispatchSaveResult(webView, callbackId, "error", err.message ?: "Could not launch file picker")
+        }
+      }
+    }
+
+    @JavascriptInterface
+    fun printWebView(jobName: String) {
+      runOnUiThread {
+        try {
+          val wv = activeWebView ?: webView
+          val pm = getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return@runOnUiThread
+          val safeJob = jobName.ifBlank { "Prowtege" }
+          pm.print(safeJob, wv.createPrintDocumentAdapter(safeJob), PrintAttributes.Builder().build())
+        } catch (_: Throwable) {
+        }
+      }
+    }
   }
 
   private fun applyProwtegeSystemBarInsets() {
@@ -958,12 +1032,19 @@ class MainActivity : TauriActivity() {
       val content = findViewById<View>(android.R.id.content) ?: return
       ViewCompat.setOnApplyWindowInsetsListener(content) { v, insets ->
         val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
-        v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+        val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
+        v.setPadding(bars.left, bars.top, bars.right, maxOf(bars.bottom, ime.bottom))
         WindowInsetsCompat.CONSUMED
       }
       ViewCompat.requestApplyInsets(content)
     } catch (_: Throwable) {
     }
+  }
+
+  private fun configureWebView(wv: WebView) {
+    wv.settings.setSupportZoom(true)
+    wv.settings.builtInZoomControls = true
+    wv.settings.displayZoomControls = false
   }
 
   private fun enableProwtegeWebViewZoom() {
@@ -976,11 +1057,7 @@ class MainActivity : TauriActivity() {
         }
       }
       window?.decorView?.let { collect(it) }
-      for (wv in webViews) {
-        wv.settings.setSupportZoom(true)
-        wv.settings.builtInZoomControls = true
-        wv.settings.displayZoomControls = false
-      }
+      for (wv in webViews) configureWebView(wv)
     } catch (_: Throwable) {
     }
   }

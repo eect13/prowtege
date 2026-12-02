@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Printer } from "lucide-react";
+import { ChevronDown, Printer } from "lucide-react";
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type Ref, type PointerEvent as ReactPointerEvent } from "react";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { toast } from "sonner";
@@ -37,6 +37,12 @@ import { CheckStatusControl } from "@/components/check-status-menu";
 import { ReceiptStatusControl, type ReceiptStatusAction } from "@/components/receipt-status-menu";
 import { CheckBadge, ReceiptBadge, ReconBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -198,6 +204,7 @@ const REGISTER_COL_MINS: Partial<Record<RegisterColId, number>> = {
 function RegisterPage() {
   const { bank: routeBankParam } = Route.useSearch();
   const data = useFinanceData();
+  const activeCompanyId = useFinanceStore((s) => s.activeCompanyId);
   const arrangeCashLine = useFinanceStore((s) => s.arrangeCashLine);
   const removeCashLines = useFinanceStore((s) => s.removeCashLines);
   const reassignCashBank = useFinanceStore((s) => s.reassignCashBank);
@@ -282,6 +289,17 @@ function RegisterPage() {
     }
     setUiReady(true);
   }, [routeBankParam]);
+
+  useEffect(() => {
+    setSelected([]);
+    setEditLine(null);
+  }, [activeCompanyId]);
+
+  useEffect(() => {
+    if (bankFilter !== "all" && !data.banks.some((b) => b.id === bankFilter)) {
+      setBankFilter("all");
+    }
+  }, [bankFilter, data.banks]);
 
   useEffect(() => {
     if (!routeBankParam) return;
@@ -622,6 +640,25 @@ function RegisterPage() {
           <Button asChild variant="outline" className="hidden xl:inline-flex">
             <Link to="/receipts">Receive</Link>
           </Button>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button variant="outline" className="hidden md:inline-flex xl:hidden">
+                Shortcuts
+                <ChevronDown className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild>
+                <Link to="/reconcile" search={bankId ? { bank: bankId } : undefined}>Reconcile</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/checks">Issue check</Link>
+              </DropdownMenuItem>
+              <DropdownMenuItem asChild>
+                <Link to="/receipts">Receive</Link>
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
           {(() => {
             const activeBankObj = bankId ? data.banks.find((b) => b.id === bankId) : undefined;
             const parentBank = activeBankObj?.isSafekeeping && activeBankObj.parentBankId
@@ -1579,7 +1616,27 @@ function RegisterTable({
         case "memo":
           return line.memo?.trim() ? line.memo : "—";
         case "bank":
-          return bank?.nickname || "—";
+          return isOpening || !line.reassignable ? (
+            bank?.nickname || "—"
+          ) : (
+            <Select value={line.bankId} onValueChange={(v) => onSwap(line, v)}>
+              <SelectTrigger
+                className="register-bank-select no-print inline-flex h-8 min-h-8 w-auto whitespace-nowrap border-0 bg-transparent px-1 text-[length:1em] shadow-none"
+                aria-label={`Bank for ${line.party}`}
+              >
+                <SelectValue placeholder="Bank" />
+              </SelectTrigger>
+              <SelectContent>
+                {banks
+                  .filter((b) => !b.archived)
+                  .map((b) => (
+                    <SelectItem key={b.id} value={b.id}>
+                      {b.nickname}
+                    </SelectItem>
+                  ))}
+              </SelectContent>
+            </Select>
+          );
         case "payment":
           return line.payment ? (
             <Money amount={line.payment} currency={currency} className="text-debit" />
@@ -1763,6 +1820,8 @@ function RegisterTable({
                       ) : null}
                       {visibleCols.map((col) => {
                         const a = colAligns.aligns[col.id] ?? "center";
+                        const interactiveCell =
+                          col.id === "status" || (col.id === "bank" && !isOpening && line.reassignable);
                         return (
                           <td
                             key={col.id}
@@ -1777,6 +1836,9 @@ function RegisterTable({
                             )}
                             data-col={col.id}
                             data-align={a}
+                            onClick={interactiveCell ? (e) => e.stopPropagation() : undefined}
+                            onDoubleClick={interactiveCell ? stopOpen : undefined}
+                            onPointerDown={interactiveCell ? stopOpen : undefined}
                           >
                             {col.id === "payee" ? (
                               <p className="font-medium break-words">{phoneCell(line, col.id)}</p>
@@ -1795,6 +1857,47 @@ function RegisterTable({
                   </tr>
                 ) : null}
               </tbody>
+              <tfoot>
+                <tr className="border-t-2 border-border bg-muted/40 font-semibold">
+                  <td className="col-check no-print" />
+                  {dragOn ? <td className="no-print" /> : null}
+                  {visibleCols.map((col) => {
+                    const a = colAligns.aligns[col.id] ?? "center";
+                    const firstPhoneLabel = visibleCols.find(
+                      (c) => c.id !== "payment" && c.id !== "deposit" && c.id !== "balance",
+                    )?.id;
+                    if (col.id === firstPhoneLabel) {
+                      return (
+                        <td key={col.id} className={cn(REGISTER_COL_CLASS[col.id], "px-2 py-2.5", alignClass(a))}>
+                          Totals
+                        </td>
+                      );
+                    }
+                    if (col.id === "payment") {
+                      return (
+                        <td key={col.id} className={cn("col-money col-payment px-2 py-2.5 tabular-nums", alignClass(a))}>
+                          <Money amount={outTotal} currency={currency} className="text-debit" copyable copyLabel="total payments" />
+                        </td>
+                      );
+                    }
+                    if (col.id === "deposit") {
+                      return (
+                        <td key={col.id} className={cn("col-money col-deposit px-2 py-2.5 tabular-nums", alignClass(a))}>
+                          <Money amount={inTotal} currency={currency} className="text-credit" copyable copyLabel="total deposits" />
+                        </td>
+                      );
+                    }
+                    if (col.id === "balance") {
+                      return (
+                        <td key={col.id} className={cn("col-money col-balance px-2 py-2.5 tabular-nums", alignClass(a))}>
+                          <Money amount={lastBalance} currency={currency} copyable copyLabel="ending balance" />
+                        </td>
+                      );
+                    }
+                    return <td key={col.id} className={REGISTER_COL_CLASS[col.id]} />;
+                  })}
+                </tr>
+              </tfoot>
             </table>
           </div>
           </div>

@@ -43,9 +43,10 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
+import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { checkRegisterRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatDate, formatMoney, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import { formatDate, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
 import { detectPreSaveDuplicate, nextUnusedCheckNumber, type DuplicateMatch } from "@/lib/finance/register";
@@ -114,6 +115,9 @@ function ChecksPage() {
     amount: "",
     memo: "",
     accountId: defaultExpenseId,
+    taxOn: false,
+    taxMode: "exclusive" as TaxMode,
+    taxRate: String(data.settings.defaultTaxRate),
   });
 
   function openIssueCheck() {
@@ -129,6 +133,9 @@ function ChecksPage() {
       amount: "",
       memo: "",
       accountId: defaultExpenseId,
+      taxOn: false,
+      taxMode: "exclusive",
+      taxRate: String(data.settings.defaultTaxRate),
     });
     setOpen(true);
   }
@@ -589,6 +596,20 @@ function ChecksPage() {
             <Field label="Memo">
               <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
             </Field>
+            <TaxControl
+              enabled={Boolean(data.settings.taxEnabled)}
+              checked={form.taxOn}
+              onCheckedChange={(taxOn) => setForm({ ...form, taxOn })}
+              taxRate={Number(form.taxRate) || 0}
+              onTaxRateChange={(r) => setForm({ ...form, taxRate: String(r) })}
+              defaultRate={data.settings.defaultTaxRate}
+              mode={form.taxMode}
+              onModeChange={(taxMode) => setForm({ ...form, taxMode })}
+              amountCents={parseAmountToCents(form.amount) || 0}
+              currency={data.settings.currency}
+              label="Add Input VAT"
+              taxLabel="Input VAT"
+            />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
@@ -611,13 +632,15 @@ function ChecksPage() {
                       toast.error(parsed.error);
                       return;
                     }
+                    const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+                    const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
                     const effectiveCheckNum =
                       form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
                     if (!bypassDuplicate) {
                       const dup = detectPreSaveDuplicate(data, {
                         bankId: form.bankId,
                         date: form.issueDate,
-                        amount: parsed.cents,
+                        amount: totalCents,
                         direction: "out",
                         party: payee,
                         kind: "check",
@@ -636,15 +659,16 @@ function ChecksPage() {
                       payee,
                       issueDate: form.issueDate,
                       postDate: form.issueDate,
-                      amount: parsed.cents,
+                      amount: totalCents,
                       memo: form.memo,
                       accountId: form.accountId,
+                      ...(taxRate > 0 ? { taxRate } : {}),
                       ...(form.vendorId ? { vendorId: form.vendorId } : {}),
                     });
                     setSubmitted(false);
                     setOpen(false);
                     toast.success(
-                      `Check #${effectiveCheckNum} — ${formatMoney(parsed.cents, data.settings.currency)} drawn from ${bankName} to ${payee}.`,
+                      `Check #${effectiveCheckNum} — ${formatMoney(totalCents, data.settings.currency)} drawn from ${bankName} to ${payee}.`,
                     );
                   } catch (err) {
                     toast.error(err instanceof Error ? err.message : "Could not issue check.");
@@ -675,6 +699,8 @@ function ChecksPage() {
               form.payee.trim();
             const parsed = parseStrictAmountCents(form.amount);
             if (!payee || !parsed.ok) return;
+            const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+            const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
             const effectiveCheckNum = form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
             const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
             issueCheck({
@@ -683,9 +709,10 @@ function ChecksPage() {
               payee,
               issueDate: form.issueDate,
               postDate: form.issueDate,
-              amount: parsed.cents,
+              amount: totalCents,
               memo: form.memo,
               accountId: form.accountId,
+              ...(taxRate > 0 ? { taxRate } : {}),
               ...(form.vendorId ? { vendorId: form.vendorId } : {}),
             });
             setSubmitted(false);
