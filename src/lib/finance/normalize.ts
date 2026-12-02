@@ -146,25 +146,84 @@ export function normalizeBooks(raw: unknown): FinanceData {
     };
   });
   const nextNumbers = p.nextNumbers ?? { invoice: 1, check: {}, receipt: 1, bill: 1 };
-  const employees = asArray<Employee>((p as any).employees).map((e, i) => ({
-    ...e,
-    title: e.title ?? "",
-    email: e.email ?? "",
-    phone: e.phone ?? "",
-    payType: (e.payType === "hourly" ? "hourly" : "salary") as PayType,
-    rate: typeof e.rate === "number" ? e.rate : 0,
-    bankId: e.bankId ?? "",
-    hireDate: e.hireDate ?? "",
-    payPeriod: (
-      e.payPeriod === "weekly" || e.payPeriod === "biweekly" || e.payPeriod === "semimonthly" || e.payPeriod === "monthly"
-        ? e.payPeriod
-        : "monthly"
-    ) as Employee["payPeriod"],
-    statutory: e.statutory !== false,
-    active: e.active !== false,
-    notes: e.notes ?? "",
-    sortOrder: typeof e.sortOrder === "number" ? e.sortOrder : i,
-  }));
+  const employees = asArray<Employee>((p as any).employees).map((e, i) => {
+    const masterOn = e.statutory !== false;
+    const rawItems = (e as { statutoryItems?: Partial<Employee["statutoryItems"]> }).statutoryItems;
+    const baseItems = masterOn
+      ? {
+          phSss: true,
+          phPhilhealth: true,
+          phPagibig: true,
+          phBir: true,
+          usFit: true,
+          usSs: true,
+          usMedicare: true,
+          ukPaye: true,
+          ukNiEe: true,
+          ukNiEr: true,
+          auPayg: true,
+          auMedicare: true,
+          auSuper: true,
+          sgCpfEe: true,
+          sgCpfEr: true,
+        }
+      : {
+          phSss: false,
+          phPhilhealth: false,
+          phPagibig: false,
+          phBir: false,
+          usFit: false,
+          usSs: false,
+          usMedicare: false,
+          ukPaye: false,
+          ukNiEe: false,
+          ukNiEr: false,
+          auPayg: false,
+          auMedicare: false,
+          auSuper: false,
+          sgCpfEe: false,
+          sgCpfEr: false,
+        };
+    const statutoryItems = rawItems && typeof rawItems === "object"
+      ? {
+          phSss: rawItems.phSss ?? baseItems.phSss,
+          phPhilhealth: rawItems.phPhilhealth ?? baseItems.phPhilhealth,
+          phPagibig: rawItems.phPagibig ?? baseItems.phPagibig,
+          phBir: rawItems.phBir ?? baseItems.phBir,
+          usFit: rawItems.usFit ?? baseItems.usFit,
+          usSs: rawItems.usSs ?? baseItems.usSs,
+          usMedicare: rawItems.usMedicare ?? baseItems.usMedicare,
+          ukPaye: rawItems.ukPaye ?? baseItems.ukPaye,
+          ukNiEe: rawItems.ukNiEe ?? baseItems.ukNiEe,
+          ukNiEr: rawItems.ukNiEr ?? baseItems.ukNiEr,
+          auPayg: rawItems.auPayg ?? baseItems.auPayg,
+          auMedicare: rawItems.auMedicare ?? baseItems.auMedicare,
+          auSuper: rawItems.auSuper ?? baseItems.auSuper,
+          sgCpfEe: rawItems.sgCpfEe ?? baseItems.sgCpfEe,
+          sgCpfEr: rawItems.sgCpfEr ?? baseItems.sgCpfEr,
+        }
+      : baseItems;
+    return {
+      ...e,
+      title: e.title ?? "",
+      email: e.email ?? "",
+      phone: e.phone ?? "",
+      payType: (e.payType === "hourly" ? "hourly" : "salary") as PayType,
+      rate: typeof e.rate === "number" ? e.rate : 0,
+      bankId: e.bankId ?? "",
+      hireDate: e.hireDate ?? "",
+      payPeriod: (
+        e.payPeriod === "weekly" || e.payPeriod === "biweekly" || e.payPeriod === "semimonthly" || e.payPeriod === "monthly"
+          ? e.payPeriod
+          : "monthly"
+      ) as Employee["payPeriod"],
+      statutory: masterOn,
+      statutoryItems,
+      active: e.active !== false,
+      notes: e.notes ?? "",
+      sortOrder: typeof e.sortOrder === "number" ? e.sortOrder : i,
+    };
+  });
   const normalizedBanks = asArray<Bank>(p.banks).map((b) => {
     const isSk = Boolean(b.isSafekeeping) || b.id === "bank-safe" || /-sk$/i.test((b.nickname || "").trim());
     return {
@@ -173,7 +232,16 @@ export function normalizeBooks(raw: unknown): FinanceData {
       ...(b.parentBankId ? { parentBankId: b.parentBankId } : {}),
     };
   });
-  const accounts = ensureSystemAccounts(asArray<Account>(p.accounts), settings.modulePhPayroll);
+  const anyPayroll =
+    settings.modulePhPayroll ||
+    settings.modules.usPayroll ||
+    settings.modules.ukPaye ||
+    settings.modules.auBas ||
+    settings.modules.sgCpf;
+  const accounts = ensureSystemAccounts(asArray<Account>(p.accounts), {
+    phPayroll: settings.modulePhPayroll,
+    anyPayroll,
+  });
   const registerOrderRaw =
     p.registerOrder && typeof p.registerOrder === "object" && !Array.isArray(p.registerOrder)
       ? (p.registerOrder as Record<string, unknown>)
@@ -231,7 +299,12 @@ export function normalizeBooks(raw: unknown): FinanceData {
 }
 
 
-function ensureSystemAccounts(accounts: Account[], phPayrollModule: boolean): Account[] {
+export function ensureSystemAccounts(
+  accounts: Account[],
+  opts: boolean | { phPayroll: boolean; anyPayroll?: boolean },
+): Account[] {
+  const phPayrollModule = typeof opts === "boolean" ? opts : opts.phPayroll;
+  const anyPayrollModule = typeof opts === "boolean" ? opts : Boolean(opts.anyPayroll || opts.phPayroll);
   let next = accounts;
   if (!next.some((a) => a.code === "3100")) {
     next = [
@@ -257,8 +330,7 @@ function ensureSystemAccounts(accounts: Account[], phPayrollModule: boolean): Ac
       { id: "acct-2210", code: "2210", name: "Payroll Withholdings", type: "liability", system: true },
     ];
   }
-  // PH statutory payables / employer expense — only ensure when the regional module is on.
-  // Turning the module off hides UI; existing accounts and balances stay.
+  // Payroll payables & employer contribution expense — only ensure when enabled.
   if (phPayrollModule) {
     if (!next.some((a) => a.code === "2211")) {
       next = [...next, { id: "acct-2211", code: "2211", name: "SSS Payable", type: "liability", system: true }];
@@ -269,6 +341,8 @@ function ensureSystemAccounts(accounts: Account[], phPayrollModule: boolean): Ac
     if (!next.some((a) => a.code === "2213")) {
       next = [...next, { id: "acct-2213", code: "2213", name: "Pag-IBIG Payable", type: "liability", system: true }];
     }
+  }
+  if (anyPayrollModule) {
     if (!next.some((a) => a.code === "2214")) {
       next = [...next, { id: "acct-2214", code: "2214", name: "Withholding Tax Payable", type: "liability", system: true }];
     }

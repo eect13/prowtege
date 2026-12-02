@@ -1,5 +1,5 @@
 import { differenceInCalendarDays, parseISO, startOfWeek } from "date-fns";
-import type { FinanceData, PayPeriod } from "./types";
+import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "./types";
 import { accountBalance } from "./ledger";
 
 /** 2026 PH statutory tables (SSS Circular 2024-006 / RA 11199, PhilHealth 5%, HDMF Circular 460, TRAIN Annex E). Not a filing engine. */
@@ -121,10 +121,13 @@ function share(monthly: number, period: PayPeriod): number {
   return periodShare(monthly, period);
 }
 
+export type PhStatutorySelection = Partial<Pick<StatutoryToggles, "phSss" | "phPhilhealth" | "phPagibig" | "phBir">>;
+
 export function computePhPayroll(input: {
   gross: number;
   period: PayPeriod;
   statutory: boolean;
+  items?: PhStatutorySelection;
   extra?: number;
 }): PhPayrollParts {
   const gross = Math.max(0, Math.round(Number(input.gross) || 0));
@@ -133,15 +136,19 @@ export function computePhPayroll(input: {
   if (gross <= 0) {
     return { ...ZERO };
   }
-  if (!input.statutory) {
-    const monthlyGross = monthlyFromPeriod(gross, period);
+  const masterOn = input.statutory;
+  const sssOn = input.items?.phSss ?? masterOn;
+  const philOn = input.items?.phPhilhealth ?? masterOn;
+  const pagOn = input.items?.phPagibig ?? masterOn;
+  const birOn = input.items?.phBir ?? masterOn;
+  const monthlyGross = monthlyFromPeriod(gross, period);
+  if (!sssOn && !philOn && !pagOn && !birOn) {
     const net = gross - extra;
     return { ...ZERO, monthlyGross, extra, net, employeeDeduct: extra };
   }
-  const monthlyGross = monthlyFromPeriod(gross, period);
-  const sss = sssMonthly(monthlyGross);
-  const phil = philMonthly(monthlyGross);
-  const pag = pagMonthly(monthlyGross);
+  const sss = sssOn ? sssMonthly(monthlyGross) : { ee: 0, er: 0, ec: 0 };
+  const phil = philOn ? philMonthly(monthlyGross) : { ee: 0, er: 0 };
+  const pag = pagOn ? pagMonthly(monthlyGross) : { ee: 0, er: 0 };
   const sssEe = share(sss.ee, period);
   const sssEr = share(sss.er, period);
   const sssEc = share(sss.ec, period);
@@ -150,7 +157,7 @@ export function computePhPayroll(input: {
   const pagEe = share(pag.ee, period);
   const pagEr = share(pag.er, period);
   const monthlyTaxable = Math.max(0, monthlyGross - sss.ee - phil.ee - pag.ee);
-  const bir = share(birMonthlyCents(monthlyTaxable), period);
+  const bir = birOn ? share(birMonthlyCents(monthlyTaxable), period) : 0;
   const employeeDeduct = sssEe + philEe + pagEe + bir + extra;
   const net = gross - employeeDeduct;
   return {
@@ -240,11 +247,12 @@ export function rosterStatutoryEstimate(data: FinanceData): RosterStatutoryEstim
       continue;
     }
     if (!emp.rate) continue;
-    const statutory = emp.statutory !== false;
+    const toggles = resolveStatutoryToggles(emp);
+    const statutory = toggles.phSss || toggles.phPhilhealth || toggles.phPagibig || toggles.phBir;
     const period = emp.payPeriod ?? "monthly";
     const periodGross = periodPayAmount(emp.rate, period, "salary");
-    const parts = computePhPayroll({ gross: periodGross, period, statutory });
-    const monthlyParts = computePhPayroll({ gross: emp.rate, period: "monthly", statutory });
+    const parts = computePhPayroll({ gross: periodGross, period, statutory, items: toggles });
+    const monthlyParts = computePhPayroll({ gross: emp.rate, period: "monthly", statutory, items: toggles });
     rows.push({
       employeeId: emp.id,
       name: emp.name,
@@ -308,10 +316,12 @@ export function samePayPeriod(aIso: string, bIso: string, period: PayPeriod): bo
     return wa === wb;
   }
   if (period === "biweekly") {
-    return Math.abs(differenceInCalendarDays(parseISO(aIso), parseISO(bIso))) < 14;
+    return Math.abs(differenceInCalendarDays(parseISO(aIso), parseISO(bIso))) < 10;
   }
   return aIso.slice(0, 7) === bIso.slice(0, 7);
 }
+
+const NON_REGULAR_PAYROLL_MEMO = /\b(extra|bonus|13th)\b/i;
 
 /** True only when EVERY active salaried employee has already been paid for this date's pay period. */
 export function salariedPayAlreadyPosted(data: FinanceData, date: string): boolean {
@@ -330,6 +340,7 @@ export function employeePayAlreadyPosted(data: FinanceData, employeeId: string, 
   return (data.checks ?? []).some((c) => {
     if (c.employeeId !== employeeId) return false;
     if (c.status === "voided" || c.status === "bounced") return false;
+    if (NON_REGULAR_PAYROLL_MEMO.test(c.memo || "")) return false;
     return samePayPeriod(c.postDate || c.issueDate || "", date, period);
   });
 }

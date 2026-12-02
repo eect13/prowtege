@@ -6,7 +6,7 @@ import { Copy, Edit, Trash2 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
-import { DateInput } from "@/components/date-input";
+import { DateInput, MonthInput } from "@/components/date-input";
 import { CsvButton } from "@/components/export-menu";
 import { Field } from "@/components/field";
 import { FilterPills, ListToolbar } from "@/components/filter-pills";
@@ -1308,7 +1308,11 @@ function ForecastPage() {
               <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
             </Field>
             <Field label="Start month">
-              <Input type="month" value={form.startMonth} onChange={(e) => setForm({ ...form, startMonth: e.target.value })} />
+              <MonthInput
+                value={form.startMonth}
+                onChange={(startMonth) => setForm({ ...form, startMonth })}
+                aria-label="Start month"
+              />
             </Field>
           </div>
           <DialogFooter>

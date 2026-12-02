@@ -1,24 +1,37 @@
 import { vatBalances } from "./ledger";
 import { accountBalanceByCode, wageBasesForBooks, type WageBasis } from "./payroll-posts";
-import type { FinanceData } from "./types";
+import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "./types";
 
 /**
  * Australia PAYG withholding + BAS-style GST remittance stub.
- * Illustrative 2025–26 resident rates — not ATO BAS / STP.
+ * 2026–27 ATO resident rates (15% second bracket, A$28,011–A$35,013 Medicare shade-in, 12% SG capped at A$270,830/yr) — not ATO BAS / STP.
  */
 export const AU_BOOKS_DISCLAIMER =
   "Estimate for books / accountant — not a substitute for ATO BAS, STP, or PAYG filing.";
 
 const AU_BRACKETS: Array<[cap: number, rate: number]> = [
   [1_820_000, 0],
-  [4_500_000, 0.16],
+  [4_500_000, 0.15],
   [13_500_000, 0.3],
   [19_000_000, 0.37],
   [Number.POSITIVE_INFINITY, 0.45],
 ];
 export const AU_MEDICARE_LEVY = 0.02;
-/** Australia Superannuation Guarantee rate (12.0% effective July 1, 2025). */
+/** 2026–27 ATO Medicare levy single low-income exemption & shade-in upper threshold (cents). */
+export const AU_MEDICARE_LOW_THRESHOLD = 2_801_100;
+export const AU_MEDICARE_SHADE_IN_CAP = 3_501_300;
+/** Australia Superannuation Guarantee rate (12.0%) and 2026–27 maximum contribution base (annualized, cents). */
 export const AU_SUPER_GUARANTEE_RATE = 0.12;
+export const AU_SG_MAX_CONTRIB_BASE = 27_083_000;
+
+export type AuStatutorySelection = Partial<Pick<StatutoryToggles, "auPayg" | "auMedicare" | "auSuper">>;
+
+function periodsInYear(period: PayPeriod): number {
+  if (period === "weekly") return 52;
+  if (period === "biweekly") return 26;
+  if (period === "semimonthly") return 24;
+  return 12;
+}
 
 export type AuPaygParts = {
   annual: number;
@@ -28,29 +41,67 @@ export type AuPaygParts = {
   superGuarantee: number;
 };
 
-export function computeAuPayg(annualCents: number): AuPaygParts {
+export function computeAuPayg(annualCents: number, items?: AuStatutorySelection): AuPaygParts {
   const annual = Math.max(0, Math.round(annualCents));
+  const paygOn = items?.auPayg ?? true;
+  const medOn = items?.auMedicare ?? true;
+  const superOn = items?.auSuper ?? true;
   let remaining = annual;
   let last = 0;
   let payg = 0;
-  for (const [cap, rate] of AU_BRACKETS) {
-    const slice = Math.min(remaining, cap - last);
-    if (slice > 0) {
-      payg += Math.round(slice * rate);
-      remaining -= slice;
+  if (paygOn) {
+    for (const [cap, rate] of AU_BRACKETS) {
+      const slice = Math.min(remaining, cap - last);
+      if (slice > 0) {
+        payg += Math.round(slice * rate);
+        remaining -= slice;
+      }
+      last = cap;
+      if (remaining <= 0) break;
     }
-    last = cap;
-    if (remaining <= 0) break;
   }
-  const medicare = Math.round(annual * AU_MEDICARE_LEVY);
-  const superGuarantee = Math.round(annual * AU_SUPER_GUARANTEE_RATE);
+  let medicare = 0;
+  if (medOn && annual > AU_MEDICARE_LOW_THRESHOLD) {
+    if (annual <= AU_MEDICARE_SHADE_IN_CAP) {
+      medicare = Math.min(Math.round((annual - AU_MEDICARE_LOW_THRESHOLD) * 0.1), Math.round(annual * AU_MEDICARE_LEVY));
+    } else {
+      medicare = Math.round(annual * AU_MEDICARE_LEVY);
+    }
+  }
+  const sgBase = Math.min(annual, AU_SG_MAX_CONTRIB_BASE);
+  const superGuarantee = superOn ? Math.round(sgBase * AU_SUPER_GUARANTEE_RATE) : 0;
   return { annual, payg, medicare, totalWithheld: payg + medicare, superGuarantee };
+}
+
+export function computeAuPaygForPeriod(
+  grossCents: number,
+  period: PayPeriod,
+  items?: AuStatutorySelection,
+): AuPaygParts {
+  const gross = Math.max(0, Math.round(grossCents));
+  const periods = periodsInYear(period);
+  const annual = computeAuPayg(gross * periods, items);
+  const payg = Math.round(annual.payg / periods);
+  const medicare = Math.round(annual.medicare / periods);
+  const superGuarantee = Math.round(annual.superGuarantee / periods);
+  return {
+    annual: gross,
+    payg,
+    medicare,
+    totalWithheld: payg + medicare,
+    superGuarantee,
+  };
 }
 
 export type AuPaygRow = WageBasis & AuPaygParts;
 
 export function auPaygRows(data: FinanceData, year: number, asOf?: string): AuPaygRow[] {
-  return wageBasesForBooks(data, year, asOf).map((w) => ({ ...w, ...computeAuPayg(w.annualized) }));
+  const empById = new Map((data.employees ?? []).map((e) => [e.id, e]));
+  return wageBasesForBooks(data, year, asOf).map((w) => {
+    const emp = empById.get(w.employeeId);
+    const items = emp ? resolveStatutoryToggles(emp) : undefined;
+    return { ...w, ...computeAuPayg(w.annualized, items) };
+  });
 }
 
 export type AuBasSummary = {

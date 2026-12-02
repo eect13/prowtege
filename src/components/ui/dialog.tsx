@@ -1,7 +1,7 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import * as React from "react";
-import { keepFloatingPickerOutside } from "@/lib/place-fixed";
+import { keepFloatingPickerOutside, syncVisualViewportCss } from "@/lib/place-fixed";
 import { cn } from "@/lib/utils";
 
 export const Dialog = DialogPrimitive.Root;
@@ -39,6 +39,9 @@ export function DialogContent({ ref, className, overlayClassName, children, onPo
   const dragCleanupRef = React.useRef<(() => void) | null>(null);
 
   React.useEffect(() => () => dragCleanupRef.current?.(), []);
+  React.useEffect(() => syncVisualViewportCss(), []);
+
+  const isFlush = /\bp-0\b/.test(typeof className === "string" ? className : "");
 
   function startDrag(event: React.PointerEvent<HTMLDivElement>) {
     if (event.button !== 0) return;
@@ -85,8 +88,10 @@ export function DialogContent({ ref, className, overlayClassName, children, onPo
       <DialogOverlay className={overlayClassName} />
       <DialogPrimitive.Content
         ref={setSheetRef}
+        data-flush={isFlush ? "true" : undefined}
         className={cn(
-          "dialog-sheet z-50 grid w-[calc(100%-2rem)] max-w-lg min-w-0 max-h-[min(90dvh,44rem)] overflow-x-auto overflow-y-auto rounded-3xl bg-card p-6 text-card-foreground elevation overscroll-contain",
+          "dialog-sheet z-50 flex w-[calc(100%-2rem)] max-w-lg min-w-0 flex-col overflow-hidden rounded-3xl bg-card text-card-foreground elevation overscroll-contain",
+          !isFlush && "p-0",
           className,
         )}
         onPointerDown={(event) => {
@@ -107,8 +112,14 @@ export function DialogContent({ ref, className, overlayClassName, children, onPo
         }}
         {...props}
       >
-        {children}
-        <DialogPrimitive.Close className="dialog-close-btn absolute top-4 right-4 rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground">
+        {isFlush ? (
+          children
+        ) : (
+          <div className="dialog-scroll-body min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-6 py-5">
+            {children}
+          </div>
+        )}
+        <DialogPrimitive.Close className="dialog-close-btn absolute top-3.5 right-3.5 z-30 rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground">
           <X className="size-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
@@ -118,7 +129,19 @@ export function DialogContent({ ref, className, overlayClassName, children, onPo
 }
 
 export function DialogHeader({ className, ...props }: React.ComponentProps<"div">) {
-  return <div data-dialog-drag className={cn("dialog-drag-handle mb-4 flex flex-col items-center gap-1 text-center", className)} {...props} />;
+  if (typeof className === "string" && /\bsr-only\b/.test(className)) {
+    return <div className={className} {...props} />;
+  }
+  return (
+    <div
+      data-dialog-drag
+      className={cn(
+        "dialog-header dialog-drag-handle sticky top-0 z-20 -mx-6 -mt-5 mb-4 flex flex-col items-center gap-1 border-b border-border/40 bg-card/95 px-6 pt-5 pb-3 text-center backdrop-blur-xs",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
 export function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
@@ -130,5 +153,13 @@ export function DialogDescription({ className, ...props }: React.ComponentProps<
 }
 
 export function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {
-  return <div className={cn("mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end", className)} {...props} />;
+  return (
+    <div
+      className={cn(
+        "dialog-footer sticky bottom-0 z-20 -mx-6 -mb-5 mt-5 flex flex-col-reverse gap-2 border-t border-border/40 bg-card/95 px-6 py-3 backdrop-blur-xs sm:flex-row sm:justify-end",
+        className,
+      )}
+      {...props}
+    />
+  );
 }

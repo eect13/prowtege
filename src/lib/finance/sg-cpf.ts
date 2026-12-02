@@ -1,6 +1,6 @@
 import { monthlyFromPeriod, periodShare } from "./ph-payroll";
 import { postedEmployeePays, wageBasesForBooks } from "./payroll-posts";
-import type { FinanceData, PayPeriod } from "./types";
+import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "./types";
 
 /**
  * Singapore CPF employee/employer estimate stub.
@@ -21,16 +21,37 @@ export type SgCpfParts = {
   total: number;
 };
 
-export function computeSgCpf(monthlyOrdinaryCents: number): SgCpfParts {
+export type SgStatutorySelection = Partial<Pick<StatutoryToggles, "sgCpfEe" | "sgCpfEr">>;
+
+export function computeSgCpf(monthlyOrdinaryCents: number, items?: SgStatutorySelection): SgCpfParts {
   const ordinaryWage = Math.min(SG_OW_CEILING_MONTHLY, Math.max(0, Math.round(monthlyOrdinaryCents)));
-  const ee = Math.round(ordinaryWage * SG_EE_RATE);
-  const er = Math.round(ordinaryWage * SG_ER_RATE);
+  const eeOn = items?.sgCpfEe ?? true;
+  const erOn = items?.sgCpfEr ?? true;
+  let eeRaw = 0;
+  let erRaw = 0;
+  // 2026 CPF ordinary wage bands (age <= 55):
+  // <= S$50: 0/0; <= S$500: 0% EE / 17% ER; S$500-S$750: 0.6 * (OW - 500) EE / 17% ER; > S$750: 20% EE / 17% ER
+  if (ordinaryWage > 5_000 && ordinaryWage <= 50_000) {
+    erRaw = Math.round(ordinaryWage * SG_ER_RATE);
+  } else if (ordinaryWage > 50_000 && ordinaryWage <= 75_000) {
+    eeRaw = Math.round((ordinaryWage - 50_000) * 0.6);
+    erRaw = Math.round(ordinaryWage * SG_ER_RATE);
+  } else if (ordinaryWage > 75_000) {
+    eeRaw = Math.round(ordinaryWage * SG_EE_RATE);
+    erRaw = Math.round(ordinaryWage * SG_ER_RATE);
+  }
+  const ee = eeOn ? eeRaw : 0;
+  const er = erOn ? erRaw : 0;
   return { ordinaryWage, ee, er, total: ee + er };
 }
 
-export function computeSgCpfForPeriod(grossCents: number, period: PayPeriod): SgCpfParts {
+export function computeSgCpfForPeriod(
+  grossCents: number,
+  period: PayPeriod,
+  items?: SgStatutorySelection,
+): SgCpfParts {
   const monthly = monthlyFromPeriod(grossCents, period);
-  const monthlyParts = computeSgCpf(monthly);
+  const monthlyParts = computeSgCpf(monthly, items);
   const ee = periodShare(monthlyParts.ee, period);
   const er = periodShare(monthlyParts.er, period);
   return {
@@ -62,7 +83,8 @@ export function sgCpfRows(data: FinanceData, year: number, asOf?: string): SgCpf
   for (const pay of pays) {
     const emp = empById.get(pay.employeeId);
     const period = emp?.payPeriod ?? "monthly";
-    const parts = computeSgCpfForPeriod(pay.gross, period);
+    const items = emp ? resolveStatutoryToggles(emp) : undefined;
+    const parts = computeSgCpfForPeriod(pay.gross, period, items);
     const cur = fromPosts.get(pay.employeeId) ?? {
       employeeId: pay.employeeId,
       name: pay.name,
@@ -103,7 +125,8 @@ export function sgCpfRows(data: FinanceData, year: number, asOf?: string): SgCpf
       });
       continue;
     }
-    const monthly = computeSgCpf(emp.rate);
+    const items = resolveStatutoryToggles(emp);
+    const monthly = computeSgCpf(emp.rate, items);
     rows.push({
       employeeId: w.employeeId,
       name: w.name,

@@ -1,4 +1,4 @@
-# Prowtege v5.8.2
+# Prowtege v5.8.3
 
 **Offline-first double-entry treasury & accounting ledger** built for desktop (Tauri 2), Android (APK), and local static web — with zero cloud dependency, accounts, or subscriptions.
 
@@ -9,7 +9,7 @@ Pacific Harbor Trading is the built-in **5-year Philippine sample company** (**1
 - **2-Color Light/Dark Identity & Live Persistence Status Bar:** Crisp 2-color `bag-icon` brand marks across Web, Windows, and Android plus `agent-loading` startup/slow-work emblem; `Pending save…` → `Saving…` → `Saved` persistence phases with `3px` top bar, inline footer progress track, paint-yielding busy runner, and a non-blocking floating pill with elapsed time for slow operations (>250ms).
 - **Multi-Mode Print Preview & Stress-Tested CSV Exports:** **Single page (`◀/▶`)**, **Scroll**, and **2-up Multi-page** preview modes with **Fit 1 page**, row-aware pagination with repeating table headers, lazy-mounted print portals, single-BOM RFC-4180 CSV exports (21 spreadsheets verified across 5 years of transactions), and formula-injection guards.
 - **100% Unified Workspace Tables:** Every table across Register, Banks, Customers, Vendors, Employees, Invoices, Bills, Receipts, Checks, Reconcile, Forecast, **Reports (all sub-tabs)**, **Ledger (Journal, Chart of Accounts, Account Register)**, **Close (Checklist, Snapshot, Audit)**, and **Options → Recurring** shares consistent Search, Filters, View (**List** with resizable/hideable/alignable columns + **Auto-fit default** & **Auto-fit all**, and **Grid** virtualized cards).
-- **Modular 2026 Regional Tax & Payroll Engines:** Toggleable on/off in **Options → Tax & modules** — updated 2026 **Philippines** (SSS 15%, PhilHealth 5%, Pag-IBIG ₱10k cap, BIR RR 11-2018 Annex E, ₱90k 13th-month exempt split, mixed monthly + semi-monthly cutoffs), **UK** (15% / £5k Employer NI + PA taper), **US** (2026 IRS Rev. Proc. 2025-32), **AU** (12% Super Guarantee + Stage 3 PAYG/BAS), and **SG** (2026 S$8,000 CPF ceiling).
+- **Modular 2026–27 Regional Tax & Payroll Engines:** Toggleable per module in **Options → Tax & modules** with individual per-employee and per-paycheck statutory switches — updated **Philippines** (SSS 15%, PhilHealth 5%, Pag-IBIG ₱10k cap, BIR RR 11-2018 Annex E, ₱90k 13th-month exempt split, mixed monthly + semi-monthly cutoffs), **UK** (PAYE + 8%/2% EE & 15%/£5k ER NI), **US** (2026 IRS Rev. Proc. 2025-32 + FICA), **AU** (2026–27 ATO 15% bracket, Medicare threshold/shade-in & 12% Super Guarantee capped at A$270,830/yr), and **SG** (2026 CPF S$8,000 ceiling & graduated low-wage brackets).
 
 ## Screenshots
 
@@ -28,8 +28,8 @@ Pacific Harbor Trading is the built-in **5-year Philippine sample company** (**1
 ## Download Latest Release
 
 Prebuilt offline installers are published on [GitHub Releases](https://github.com/eect13/prowtege/releases/latest):
-- **Windows:** `Prowtege_5.8.2_x64-setup.exe` (NSIS) or `Prowtege_5.8.2_x64_en-US.msi` (MSI)
-- **Android:** `prowtege-v5.8.2-arm64-release.apk`
+- **Windows:** `Prowtege_5.8.3_x64-setup.exe` (NSIS) or `Prowtege_5.8.3_x64_en-US.msi` (MSI)
+- **Android:** `prowtege-v5.8.3-arm64-release.apk`
 - **Web (Static):** Built via `npm run deploy:web` or `node scripts/pack-web.mjs` (`builds/web/`, serve with `node builds/web/serve.mjs`)
 
 ## Install & Build Output (`builds/`)

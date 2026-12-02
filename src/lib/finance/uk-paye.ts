@@ -1,5 +1,5 @@
 import { wageBasesForBooks, type WageBasis } from "./payroll-posts";
-import type { FinanceData } from "./types";
+import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "./types";
 
 /**
  * UK PAYE + Class 1 NI estimate stub.
@@ -30,15 +30,27 @@ export type UkPayeParts = {
   eeTotal: number;
 };
 
-export function computeUkPaye(annualCents: number): UkPayeParts {
+export type UkStatutorySelection = Partial<Pick<StatutoryToggles, "ukPaye" | "ukNiEe" | "ukNiEr">>;
+
+function periodsInYear(period: PayPeriod): number {
+  if (period === "weekly") return 52;
+  if (period === "biweekly") return 26;
+  if (period === "semimonthly") return 24;
+  return 12;
+}
+
+export function computeUkPaye(annualCents: number, items?: UkStatutorySelection): UkPayeParts {
   const annual = Math.max(0, Math.round(annualCents));
+  const payeOn = items?.ukPaye ?? true;
+  const niEeOn = items?.ukNiEe ?? true;
+  const niErOn = items?.ukNiEr ?? true;
   const paReduction = annual > UK_PA_TAPER_START ? Math.floor((annual - UK_PA_TAPER_START) / 2) : 0;
   const effectivePa = Math.max(0, UK_PERSONAL_ALLOWANCE - paReduction);
   const taxable = Math.max(0, annual - effectivePa);
   const basicCap = UK_BASIC_BAND;
   const higherCap = UK_HIGHER_LIMIT;
   let paye = 0;
-  if (taxable > 0) {
+  if (payeOn && taxable > 0) {
     const basic = Math.min(taxable, basicCap);
     paye += Math.round(basic * 0.2);
     const higher = Math.min(Math.max(0, taxable - basicCap), Math.max(0, higherCap - basicCap));
@@ -48,16 +60,42 @@ export function computeUkPaye(annualCents: number): UkPayeParts {
   }
   const niMain = Math.max(0, Math.min(annual, UK_NI_UEL) - UK_NI_PT);
   const niUpper = Math.max(0, annual - UK_NI_UEL);
-  const niEe = Math.round(niMain * UK_NI_EE_MAIN) + Math.round(niUpper * UK_NI_EE_UPPER);
+  const niEe = niEeOn ? Math.round(niMain * UK_NI_EE_MAIN) + Math.round(niUpper * UK_NI_EE_UPPER) : 0;
   const niErBase = Math.max(0, annual - UK_NI_ST);
-  const niEr = Math.round(niErBase * UK_NI_ER);
+  const niEr = niErOn ? Math.round(niErBase * UK_NI_ER) : 0;
   return { annual, taxable, paye, niEe, niEr, eeTotal: paye + niEe };
+}
+
+export function computeUkPayeForPeriod(
+  grossCents: number,
+  period: PayPeriod,
+  items?: UkStatutorySelection,
+): UkPayeParts {
+  const gross = Math.max(0, Math.round(grossCents));
+  const periods = periodsInYear(period);
+  const annual = computeUkPaye(gross * periods, items);
+  const paye = Math.round(annual.paye / periods);
+  const niEe = Math.round(annual.niEe / periods);
+  const niEr = Math.round(annual.niEr / periods);
+  return {
+    annual: gross,
+    taxable: Math.round(annual.taxable / periods),
+    paye,
+    niEe,
+    niEr,
+    eeTotal: paye + niEe,
+  };
 }
 
 export type UkPayeRow = WageBasis & UkPayeParts;
 
 export function ukPayeRows(data: FinanceData, year: number, asOf?: string): UkPayeRow[] {
-  return wageBasesForBooks(data, year, asOf).map((w) => ({ ...w, ...computeUkPaye(w.annualized) }));
+  const empById = new Map((data.employees ?? []).map((e) => [e.id, e]));
+  return wageBasesForBooks(data, year, asOf).map((w) => {
+    const emp = empById.get(w.employeeId);
+    const items = emp ? resolveStatutoryToggles(emp) : undefined;
+    return { ...w, ...computeUkPaye(w.annualized, items) };
+  });
 }
 
 export function ukPayeCsvRows(data: FinanceData, year: number, asOf?: string): Array<Record<string, string | number>> {

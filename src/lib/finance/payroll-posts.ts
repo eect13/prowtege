@@ -20,12 +20,23 @@ export function postedEmployeePays(data: FinanceData, from: string, to: string):
   for (const [code, acct] of idx.accountsByCode) codes.set(code, acct.id);
   const journalsById = idx.journalsById;
   const empById = idx.employeesById;
+  const revDateBySource = new Map<string, string>();
+  for (const j of data.journals ?? []) {
+    if (j.sourceType === "reversal" && j.sourceId) revDateBySource.set(j.sourceId, j.date);
+  }
   const rows: PostedPay[] = [];
   const checks = [...(data.checks ?? [])]
     .filter((c) => c.employeeId)
     .filter((c) => {
       const date = c.postDate || c.issueDate;
-      return date && date >= from && date <= to && c.status !== "voided" && c.status !== "bounced";
+      if (!date || date < from || date > to) return false;
+      if (c.status === "voided" || c.status === "bounced") {
+        const revDate =
+          (c.reversalJournalId ? journalsById.get(c.reversalJournalId)?.date : undefined) ??
+          (c.journalId ? revDateBySource.get(c.journalId) : undefined);
+        if (!revDate || revDate <= to) return false;
+      }
+      return true;
     })
     .sort((a, b) => (a.postDate || a.issueDate).localeCompare(b.postDate || b.issueDate) || a.id.localeCompare(b.id));
   for (const check of checks) {

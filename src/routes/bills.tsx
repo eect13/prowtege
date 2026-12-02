@@ -432,7 +432,7 @@ function BillsPage() {
                     }
                     primaryAsItem={canPay ? { label: "Pay", onSelect: openPay } : undefined}
                     items={[
-                      ...(bill.status !== "void" && bill.status !== "paid"
+                      ...(bill.status !== "void"
                         ? [
                             {
                               label: "Void",
@@ -468,7 +468,7 @@ function BillsPage() {
                             { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bill", bill.id) },
                             ...(canPay ? [{ label: "Pay bill…", onSelect: openPay }] : []),
                             ...(bill.vendorId ? [{ label: "Open vendor", onSelect: () => openTxn("vendor", bill.vendorId) }] : []),
-                            ...(bill.status !== "void" && bill.status !== "paid"
+                            ...(bill.status !== "void"
                               ? [
                                   "separator" as const,
                                   {
@@ -664,7 +664,7 @@ function BillsPage() {
               <AccountCombo
                 valueId={form.accountId}
                 onChoose={(id) => setForm({ ...form, accountId: id })}
-                type="expense"
+                type={["expense", "asset", "liability", "equity"]}
                 label="Charge to"
               />
             </Field>

@@ -11,6 +11,7 @@ export function AccountCombo({
   label = "Account",
   placeholder = "Type an account",
   type = "expense",
+  createType: explicitCreateType,
   invalid,
   id,
   inputRef,
@@ -21,6 +22,7 @@ export function AccountCombo({
   label?: string;
   placeholder?: string;
   type?: AccountType | AccountType[] | "all";
+  createType?: AccountType;
   invalid?: boolean;
   id?: string;
   inputRef?: RefObject<HTMLInputElement | null>;
@@ -31,7 +33,8 @@ export function AccountCombo({
   const accounts = data.accounts.filter(
     (a) => !a.bankId && a.code !== "1200" && a.code !== "2000" && (!allowed || allowed.includes(a.type)),
   );
-  const createType: AccountType = type === "all" ? "expense" : Array.isArray(type) ? (type[0] ?? "expense") : type;
+  const createType: AccountType =
+    explicitCreateType ?? (type === "all" ? "expense" : Array.isArray(type) ? (type[0] ?? "expense") : type);
   const current = data.accounts.find((a) => a.id === valueId);
   return (
     <PartyCombo

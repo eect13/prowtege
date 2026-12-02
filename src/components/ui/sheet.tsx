@@ -1,7 +1,7 @@
 import * as SheetPrimitive from "@radix-ui/react-dialog";
 import { X } from "lucide-react";
 import * as React from "react";
-import { keepFloatingPickerOutside } from "@/lib/place-fixed";
+import { keepFloatingPickerOutside, syncVisualViewportCss } from "@/lib/place-fixed";
 import { cn } from "@/lib/utils";
 
 export const Sheet = SheetPrimitive.Root;
@@ -17,6 +17,7 @@ export function SheetContent({
   onFocusOutside,
   ...props
 }: React.ComponentProps<typeof SheetPrimitive.Content> & { side?: "left" | "right" | "bottom" }) {
+  React.useEffect(() => syncVisualViewportCss(), []);
   return (
     <SheetPrimitive.Portal>
       <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/40" />
@@ -24,8 +25,8 @@ export function SheetContent({
         className={cn(
           "fixed z-50 flex min-h-0 flex-col overflow-hidden overscroll-contain",
           side === "bottom"
-            ? "inset-x-0 bottom-0 max-h-[min(85dvh,40rem)] w-full rounded-t-2xl bg-card text-card-foreground sheet-bottom-panel pb-[max(1rem,env(safe-area-inset-bottom,0px))] pt-3"
-            : "h-dvh max-h-dvh w-[min(18rem,100%)] bg-sidebar text-sidebar-foreground sheet-panel pb-[max(1.25rem,env(safe-area-inset-bottom,0px))]",
+            ? "inset-x-0 bottom-0 max-h-[min(85dvh,calc(var(--vvh,100dvh)-0.75rem),40rem)] w-full rounded-t-2xl bg-card text-card-foreground sheet-bottom-panel pb-[max(1rem,env(safe-area-inset-bottom,0px))] pt-3"
+            : "h-dvh max-h-[var(--vvh,100dvh)] w-[min(18rem,100%)] bg-sidebar text-sidebar-foreground sheet-panel pb-[max(1.25rem,env(safe-area-inset-bottom,0px))]",
           side === "left" && "inset-y-0 left-0",
           side === "right" && "inset-y-0 right-0",
           className,

@@ -50,7 +50,7 @@ export function RegionalPayrollSections({
           title={`US FIT + FICA · W-2 style · ${year}`}
           note={`IRS 2026 Single-filer FIT ($16,100 std. deduction), SS 6.2% (wage base $184,500), Medicare 1.45%. ${US_BOOKS_DISCLAIMER}`}
           actions={
-            <CsvButton filename={`us-w2-estimate-${year}.csv`} rows={usW2CsvRows(data, year, asOf)} label="Export US W-2 estimate" />
+            <CsvButton filename={`us-w2-estimate-${year}.csv`} rows={() => usW2CsvRows(data, year, asOf)} label="Export US W-2 estimate" />
           }
           rows={us.rows}
           rowKey={(r) => r.employeeId}
@@ -81,9 +81,9 @@ export function RegionalPayrollSections({
         <SmartDataTable
           storageKey="prowtege-reports-sg-cpf"
           title={`Singapore CPF · ${year}`}
-          note={`2026 age ≤55 ordinary-wage stub: employee 20% / employer 17%, OW ceiling $8,000/month. ${SG_BOOKS_DISCLAIMER}`}
+          note={`2026 age ≤55 ordinary-wage stub: >S$750 EE 20% / ER 17%, S$500–S$750 graduated EE / ER 17%, OW ceiling S$8,000/mo. ${SG_BOOKS_DISCLAIMER}`}
           actions={
-            <CsvButton filename={`sg-cpf-estimate-${year}.csv`} rows={sgCpfCsvRows(data, year, asOf)} label="Export CPF estimate" />
+            <CsvButton filename={`sg-cpf-estimate-${year}.csv`} rows={() => sgCpfCsvRows(data, year, asOf)} label="Export CPF estimate" />
           }
           rows={sg}
           rowKey={(r) => r.employeeId}
@@ -114,9 +114,9 @@ export function RegionalPayrollSections({
         <SmartDataTable
           storageKey="prowtege-reports-au-bas"
           title={`Australia PAYG / BAS · ${year}`}
-          note={`GST from output/input accounts, PAYG estimate (resident brackets + 2% Medicare levy), and 12% Superannuation Guarantee. ${AU_BOOKS_DISCLAIMER}`}
+          note={`2026–27 ATO rates: 15% second bracket, Medicare levy 2% (exempt ≤A$28,011), 12% Super Guarantee (capped A$270,830/yr). ${AU_BOOKS_DISCLAIMER}`}
           actions={
-            <CsvButton filename={`au-bas-payg-${year}.csv`} rows={auBasCsvRows(data, year, asOf)} label="Export BAS / PAYG" />
+            <CsvButton filename={`au-bas-payg-${year}.csv`} rows={() => auBasCsvRows(data, year, asOf)} label="Export BAS / PAYG" />
           }
           rows={auItems}
           rowKey={(r) => r.id}
@@ -151,7 +151,7 @@ export function RegionalPayrollSections({
           title={`UK PAYE + NI · ${year}`}
           note={`Personal allowance £12,570 (tapered above £100k), basic 20% / higher 40% / additional 45%. Class 1 NI employee 8% then 2%; employer 15% above £5,000 ST. ${UK_BOOKS_DISCLAIMER}`}
           actions={
-            <CsvButton filename={`uk-paye-ni-${year}.csv`} rows={ukPayeCsvRows(data, year, asOf)} label="Export PAYE + NI" />
+            <CsvButton filename={`uk-paye-ni-${year}.csv`} rows={() => ukPayeCsvRows(data, year, asOf)} label="Export PAYE + NI" />
           }
           rows={uk}
           rowKey={(r) => r.employeeId}
@@ -191,8 +191,8 @@ export function GenericVatWorkbook({ asOf, currency }: { asOf: string; currency:
       note={`Default rate ${w.rate}%${w.taxEnabled ? "" : " (sales tax is off — rate is a placeholder)"}. Monthly buckets from 2200 / 1300 journals. ${VAT_BOOKS_DISCLAIMER}`}
       actions={
         <>
-          <CsvButton filename={`vat-gst-workbook-${asOf}.csv`} rows={genericVatCsvRows(data, asOf)} label="Export VAT/GST workbook" />
-          <CsvButton filename={`vat-gst-monthly-${asOf}.csv`} rows={genericVatMonthlyCsvRows(data, asOf)} label="Export monthly VAT/GST" />
+          <CsvButton filename={`vat-gst-workbook-${asOf}.csv`} rows={() => genericVatCsvRows(data, asOf)} label="Export VAT/GST workbook" />
+          <CsvButton filename={`vat-gst-monthly-${asOf}.csv`} rows={() => genericVatMonthlyCsvRows(data, asOf)} label="Export monthly VAT/GST" />
         </>
       }
       rows={w.months}
@@ -240,12 +240,12 @@ export function FxPanel({ asOf, currency }: { asOf: string; currency: string }) 
         note={`Home ${currency || "—"} · secondary ${secondary || "—"}. ${FX_BOOKS_DISCLAIMER} Invoices stay in home currency (no per-document FX field).`}
         actions={
           <>
-            <CsvButton filename={`fx-rates-${asOf}.csv`} rows={fxRateCsvRows(data)} label="Export FX rates" />
-            <CsvButton filename={`fx-documents-${asOf}.csv`} rows={fxDocumentCsvRows(data, asOf)} label="Export converted docs" />
+            <CsvButton filename={`fx-rates-${asOf}.csv`} rows={() => fxRateCsvRows(data)} label="Export FX rates" />
+            <CsvButton filename={`fx-documents-${asOf}.csv`} rows={() => fxDocumentCsvRows(data, asOf)} label="Export converted docs" />
           </>
         }
         rows={rates}
-        rowKey={(r) => r.id}
+        rowKey={(r, idx) => `${r.id || `${r.from}-${r.to}-${r.asOf}`}-${idx}`}
         defaultSortKey="asOf"
         defaultSortDir="desc"
         searchPlaceholder="Search currency pair…"
@@ -269,7 +269,7 @@ export function FxPanel({ asOf, currency }: { asOf: string; currency: string }) 
         title="Documents in secondary currency"
         note="Converted at the latest rate on or before the as-of date (or the document date)."
         rows={shownDocs}
-        rowKey={(r) => `${r.kind}-${r.number}-${r.date}`}
+        rowKey={(r, idx) => `${r.kind}-${r.number}-${r.date}-${idx}`}
         defaultSortKey="number"
         searchPlaceholder="Search party or document #…"
         searchText={(r) => `${r.kind} ${r.number} ${r.party}`}

@@ -36,18 +36,19 @@ function Desk() {
   const voidBill = useFinanceStore((s) => s.voidBill);
   const { settings, banks, customers, vendors, invoices, bills, checks } = data;
 
-  const book = useMemo(() => totalCash(data), [data]);
-  const spendable = useMemo(() => spendableCash(data), [data]);
-  const safekeeping = useMemo(() => safekeepingCash(data), [data]);
+  const today = todayIso();
+  const book = useMemo(() => totalCash(data, today), [data, today]);
+  const spendable = useMemo(() => spendableCash(data, today), [data, today]);
+  const safekeeping = useMemo(() => safekeepingCash(data, today), [data, today]);
   const pending = useMemo(
-    () => pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true }),
-    [data],
+    () => pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true, asOf: today }),
+    [data, today],
   );
   const inBank = spendable + pending;
   const receivables = useMemo(() => openReceivables(data), [data]);
   const payables = useMemo(() => openPayables(data), [data]);
   const projected = useMemo(() => projectedCash(data), [data]);
-  const byBank = useMemo(() => cashByBankId(data), [data]);
+  const byBank = useMemo(() => cashByBankId(data, today), [data, today]);
   const days = parseForecastDays(settings.forecastDays);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const points = useMemo(() => cashForecast(data, days, forecastAsOf(data)), [days, data]);

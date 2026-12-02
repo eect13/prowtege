@@ -39,9 +39,21 @@ import { employeeRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
-import { computePhPayroll, employeePayAlreadyPosted, periodPayAmount, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "@/lib/finance/ph-payroll";
+import { employeePayAlreadyPosted, periodPayAmount, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "@/lib/finance/ph-payroll";
+import { activePayrollRegime, computeCompanyPayroll, REGIME_LABEL, STATUTORY_FIELDS_BY_REGIME } from "@/lib/finance/statutory-payroll";
 import { useEntrySort } from "@/lib/finance/sort";
-import { EMPTY_EMPLOYEE, type Employee, type PayPeriod, type PayType } from "@/lib/finance/types";
+import {
+  ALL_STATUTORY_OFF,
+  ALL_STATUTORY_ON,
+  EMPTY_EMPLOYEE,
+  hasAnyStatutoryForRegime,
+  resolveStatutoryToggles,
+  type Employee,
+  type PayPeriod,
+  type PayrollRegime,
+  type PayType,
+  type StatutoryToggles,
+} from "@/lib/finance/types";
 import { stopOpen } from "@/lib/finance/open-record";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { usePhoneUi } from "@/lib/phone-layout";
@@ -90,6 +102,7 @@ type FormState = {
   notes: string;
   active: boolean;
   statutory: boolean;
+  statutoryItems: StatutoryToggles;
 };
 
 function toForm(e?: Employee | null): FormState {
@@ -107,6 +120,7 @@ function toForm(e?: Employee | null): FormState {
       notes: "",
       active: true,
       statutory: true,
+      statutoryItems: { ...ALL_STATUTORY_ON },
     };
   }
   return {
@@ -122,6 +136,7 @@ function toForm(e?: Employee | null): FormState {
     notes: e.notes,
     active: e.active,
     statutory: e.statutory !== false,
+    statutoryItems: resolveStatutoryToggles(e),
   };
 }
 
@@ -130,7 +145,7 @@ function EmployeesPage() {
   const idx = getFinanceIndex(data);
   const phone = usePhoneUi();
   const { openMenu } = useContextMenu();
-  const phPayroll = data.settings.modulePhPayroll;
+  const regime = activePayrollRegime(data.settings);
   const addEmployee = useFinanceStore((s) => s.addEmployee);
   const updateEmployee = useFinanceStore((s) => s.updateEmployee);
   const removeEmployee = useFinanceStore((s) => s.removeEmployee);
@@ -213,7 +228,7 @@ function EmployeesPage() {
   const [runOpen, setRunOpen] = useState(false);
   const [runDate, setRunDate] = useState(todayIso());
   const [runBankId, setRunBankId] = useState("");
-  const [payStatutory, setPayStatutory] = useState(true);
+  const [payStatutoryItems, setPayStatutoryItems] = useState<StatutoryToggles>(() => ({ ...ALL_STATUTORY_ON }));
   const lumpThisRun = useMemo(() => staffPayrollLumpCovers(data, runDate), [data, runDate]);
   const paidThisRun = useMemo(() => salariedPayAlreadyPosted(data, runDate), [data, runDate]);
   const runBlocked = lumpThisRun || paidThisRun;
@@ -226,7 +241,13 @@ function EmployeesPage() {
     setEditId(null);
     setCreating(true);
     const bankId = banks.find((b) => b.nickname === "Payroll")?.id ?? banks[0]?.id ?? "";
-    setForm({ ...toForm(null), bankId, statutory: phPayroll });
+    const enabled = regime !== "none";
+    setForm({
+      ...toForm(null),
+      bankId,
+      statutory: enabled,
+      statutoryItems: enabled ? { ...ALL_STATUTORY_ON } : { ...ALL_STATUTORY_OFF },
+    });
   }
 
   function openEdit(e: Employee) {
@@ -259,7 +280,13 @@ function EmployeesPage() {
         payPeriod: form.payPeriod,
         notes: form.notes,
         active: form.active,
-        statutory: phPayroll ? form.statutory : editing ? editing.statutory : false,
+        statutory:
+          regime !== "none"
+            ? hasAnyStatutoryForRegime(regime, form.statutoryItems)
+            : editing
+              ? editing.statutory
+              : false,
+        statutoryItems: form.statutoryItems,
       };
       if (editing) {
         updateEmployee(editing.id, payload);
@@ -300,7 +327,9 @@ function EmployeesPage() {
     setPayBankId(e.bankId || banks[0]?.id || "");
     setPayHours("");
     setPayWithholding("");
-    setPayStatutory(phPayroll && e.statutory !== false);
+    setPayStatutoryItems(
+      regime !== "none" ? resolveStatutoryToggles(e) : { ...ALL_STATUTORY_OFF },
+    );
     const periodAmt = periodPayAmount(e.rate, e.payPeriod ?? "monthly", e.payType);
     setPayAmount(e.payType === "salary" && periodAmt ? String(periodAmt / 100) : "");
   }
@@ -313,6 +342,7 @@ function EmployeesPage() {
       return;
     }
     try {
+      const anyStat = regime !== "none" && hasAnyStatutoryForRegime(regime, payStatutoryItems);
       payEmployee({
         employeeId: payId,
         amount: parsedPay.cents,
@@ -320,7 +350,8 @@ function EmployeesPage() {
         withholding: parseAmountToCents(payWithholding),
         date: payDate,
         bankId: payBankId,
-        statutory: payStatutory,
+        statutory: anyStat,
+        statutoryItems: payStatutoryItems,
       });
       toast.success("Paycheck posted to the register.");
       setPayId(null);
@@ -653,9 +684,9 @@ function EmployeesPage() {
             <DialogTitle>{editing ? editing.name : "New employee"}</DialogTitle>
             <DialogDescription>
               Roster details for paychecks. Hourly rate is per hour; salary is monthly.
-              {phPayroll
-                ? " PH statutory (SSS, PhilHealth, Pag-IBIG, TRAIN) is available when the Philippines payroll module is on."
-                : " Turn on Philippines payroll in Settings → Tax & payroll modules for SSS / PhilHealth / Pag-IBIG / TRAIN."}
+              {regime !== "none"
+                ? ` Statutory deductions (${REGIME_LABEL[regime]}) can be toggled individually per employee.`
+                : " Turn on a payroll module in Options → Tax & payroll modules for statutory withholdings."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 sm:grid-cols-2">
@@ -715,14 +746,6 @@ function EmployeesPage() {
             <Field label="Notes">
               <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
             </Field>
-            {phPayroll ? (
-            <Field label="PH statutory (2026)">
-              <div className="flex h-10 items-center gap-2">
-                <Switch checked={form.statutory} onCheckedChange={(v) => setForm({ ...form, statutory: v })} />
-                <span className="text-sm text-muted-foreground">SSS, PhilHealth, Pag-IBIG, TRAIN</span>
-              </div>
-            </Field>
-            ) : null}
             <Field label="Status">
               <Select value={form.active ? "active" : "inactive"} onValueChange={(v) => setForm({ ...form, active: v === "active" })}>
                 <SelectTrigger>
@@ -734,6 +757,21 @@ function EmployeesPage() {
                 </SelectContent>
               </Select>
             </Field>
+            {regime !== "none" ? (
+              <div className="sm:col-span-2">
+                <StatutoryToggleGroup
+                  regime={regime}
+                  value={form.statutoryItems}
+                  onChange={(statutoryItems) =>
+                    setForm({
+                      ...form,
+                      statutoryItems,
+                      statutory: hasAnyStatutoryForRegime(regime, statutoryItems),
+                    })
+                  }
+                />
+              </div>
+            ) : null}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={closeDialog}>
@@ -751,11 +789,11 @@ function EmployeesPage() {
             <DialogDescription>
               Writes a check from the selected bank. Hourly is hours × rate.
               {staffPayrollLumpCovers(data, payDate) || (payingEmp && employeePayAlreadyPosted(data, payingEmp.id, payDate))
-                ? " This month is already covered — this slip is extra cash, not a second pay run."
+                ? " This pay period already has a posted paycheck — check this slip as an extra payment if intentional."
                 : ""}
-              {phPayroll
-                ? " PH statutory computes SSS, PhilHealth, Pag-IBIG, and TRAIN withholding for this period."
-                : " Generic net pay only — enable Philippines payroll in Settings for statutory withholdings."}
+              {regime !== "none"
+                ? ` ${REGIME_LABEL[regime]} computes enabled employee deductions and employer contributions for this period.`
+                : " Generic net pay only — enable a payroll module in Options → Tax & payroll modules for statutory withholdings."}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
@@ -786,13 +824,12 @@ function EmployeesPage() {
             <Field label={payingEmp?.payType === "hourly" ? "Gross" : "Amount"}>
               <Input inputMode="decimal" value={payAmount} onChange={(e) => setPayAmount(e.target.value)} />
             </Field>
-            {phPayroll ? (
-            <Field label="PH statutory (2026)">
-              <div className="flex h-10 items-center gap-2">
-                <Switch checked={payStatutory} onCheckedChange={setPayStatutory} />
-                <span className="text-sm text-muted-foreground">SSS, PhilHealth, Pag-IBIG, TRAIN</span>
-              </div>
-            </Field>
+            {regime !== "none" ? (
+              <StatutoryToggleGroup
+                regime={regime}
+                value={payStatutoryItems}
+                onChange={setPayStatutoryItems}
+              />
             ) : null}
             <Field label="Other deduction">
               <Input inputMode="decimal" value={payWithholding} onChange={(e) => setPayWithholding(e.target.value)} />
@@ -800,10 +837,11 @@ function EmployeesPage() {
             {payingEmp ? (
               <PayPreview
                 emp={payingEmp}
+                regime={regime}
                 amount={payAmount}
                 hours={payHours}
                 extra={payWithholding}
-                statutory={payStatutory}
+                statutoryItems={payStatutoryItems}
                 currency={data.settings.currency}
               />
             ) : null}
@@ -827,7 +865,7 @@ function EmployeesPage() {
                 : paidThisRun
                   ? `Period ${runDate.slice(0, 7)} already has paychecks for salaried staff. Pay all would post them again. A single slip is only for an extra payment. Hourly people still need hours.`
                   : "Posts a period paycheck for each active salaried employee (weekly is 12/52 of monthly, twice a month is half). Hourly people need hours on a single slip."}
-              {phPayroll ? " PH statutory is taken from each employee." : ""}
+              {regime !== "none" ? ` Statutory settings (${REGIME_LABEL[regime]}) are taken from each employee.` : ""}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
@@ -879,19 +917,84 @@ function EmployeesPage() {
   );
 }
 
+function StatutoryToggleGroup({
+  regime,
+  value,
+  onChange,
+}: {
+  regime: Exclude<PayrollRegime, "none">;
+  value: StatutoryToggles;
+  onChange: (next: StatutoryToggles) => void;
+}) {
+  const fields = STATUTORY_FIELDS_BY_REGIME[regime];
+  const allOn = fields.every((f) => value[f.key]);
+  const allOff = fields.every((f) => !value[f.key]);
+  function setAll(on: boolean) {
+    const patch: Partial<StatutoryToggles> = {};
+    for (const f of fields) patch[f.key] = on;
+    onChange({ ...value, ...patch });
+  }
+  return (
+    <div className="rounded-xl border border-border px-3 py-2.5">
+      <div className="mb-2 flex items-center justify-between gap-2">
+        <span className="text-xs font-medium text-foreground">{REGIME_LABEL[regime]}</span>
+        <div className="flex items-center gap-1">
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            disabled={allOn}
+            onClick={() => setAll(true)}
+          >
+            All on
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="h-6 px-2 text-xs"
+            disabled={allOff}
+            onClick={() => setAll(false)}
+          >
+            All off
+          </Button>
+        </div>
+      </div>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {fields.map((f) => (
+          <label
+            key={f.key}
+            className="flex min-h-9 cursor-pointer items-center justify-between gap-2 rounded-lg border border-border/60 bg-background/50 px-2.5 py-1.5 text-sm"
+          >
+            <span className="text-foreground">{f.label}</span>
+            <Switch
+              aria-label={f.label}
+              checked={Boolean(value[f.key])}
+              onCheckedChange={(checked) => onChange({ ...value, [f.key]: checked })}
+            />
+          </label>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function PayPreview({
   emp,
+  regime,
   amount,
   hours,
   extra,
-  statutory,
+  statutoryItems,
   currency,
 }: {
   emp: Employee;
+  regime: PayrollRegime;
   amount: string;
   hours: string;
   extra: string;
-  statutory: boolean;
+  statutoryItems: StatutoryToggles;
   currency: string;
 }) {
   const h = Number(hours);
@@ -902,10 +1005,11 @@ function PayPreview({
       : emp.payType === "hourly" && Number.isFinite(h) && h > 0
         ? Math.round(h * emp.rate)
         : 0;
-  const parts = computePhPayroll({
+  const parts = computeCompanyPayroll({
+    regime,
     gross,
     period: emp.payPeriod ?? "monthly",
-    statutory,
+    toggles: statutoryItems,
     extra: parseAmountToCents(extra),
   });
   const row = (label: string, cents: number) =>
@@ -919,10 +1023,12 @@ function PayPreview({
     <div className="rounded-xl border border-border px-3 py-2.5">
       <p className="mb-2 text-xs font-medium uppercase tracking-wide text-muted-foreground">This paycheck</p>
       {row("Gross", gross)}
-      {row("SSS", parts.sssEe)}
-      {row("PhilHealth", parts.philEe)}
-      {row("Pag-IBIG", parts.pagEe)}
-      {row("Withholding tax", parts.bir)}
+      {parts.previewRows.map((r) => (
+        <div key={r.label} className="flex justify-between gap-3 text-sm">
+          <span className="text-muted-foreground">{r.label}</span>
+          <span className="tabular-nums">{formatMoney(r.amount, currency)}</span>
+        </div>
+      ))}
       {row("Other", parts.extra)}
       <div className="mt-2 flex justify-between gap-3 text-sm font-medium">
         <span>Net</span>

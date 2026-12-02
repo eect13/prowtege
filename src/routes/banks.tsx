@@ -109,6 +109,7 @@ function BanksPage() {
     nickname: "",
     accountNumber: "",
     opening: "",
+    date: todayIso(),
     isSafekeeping: false,
     parentBankId: "",
   });
@@ -128,10 +129,11 @@ function BanksPage() {
     memo: "",
   });
 
-  const books = useMemo(() => bookByBankId(data), [data]);
-  const pendingMap = useMemo(() => pendingByBankId(data), [data]);
-  const spendableTotal = useMemo(() => spendableCash(data), [data]);
-  const safekeepingTotal = useMemo(() => safekeepingCash(data), [data]);
+  const today = todayIso();
+  const books = useMemo(() => bookByBankId(data, today), [data, today]);
+  const pendingMap = useMemo(() => pendingByBankId(data, today), [data, today]);
+  const spendableTotal = useMemo(() => spendableCash(data, today), [data, today]);
+  const safekeepingTotal = useMemo(() => safekeepingCash(data, today), [data, today]);
   const skByParent = useMemo(() => {
     const map = new Map<string, Bank>();
     for (const b of banks) {
@@ -269,6 +271,7 @@ function BanksPage() {
       nickname: "",
       accountNumber: "",
       opening: "",
+      date: todayIso(),
       isSafekeeping: false,
       parentBankId: "",
     });
@@ -674,9 +677,14 @@ function BanksPage() {
             <Field label="Account number">
               <Input value={bankForm.accountNumber} onChange={(e) => setBankForm({ ...bankForm, accountNumber: e.target.value })} placeholder="•••• 1234" />
             </Field>
-            <Field label={`Opening balance (${settings.currency})`}>
-              <Input value={bankForm.opening} onChange={(e) => setBankForm({ ...bankForm, opening: e.target.value })} inputMode="decimal" placeholder="0.00" />
-            </Field>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field label={`Opening balance (${settings.currency})`}>
+                <Input value={bankForm.opening} onChange={(e) => setBankForm({ ...bankForm, opening: e.target.value })} inputMode="decimal" placeholder="0.00" />
+              </Field>
+              <Field label="Opening date">
+                <DateInput value={bankForm.date} onChange={(date) => setBankForm({ ...bankForm, date })} />
+              </Field>
+            </div>
             <div className="flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2 text-sm">
               <div>
                 <p className="font-medium">Safekeeping (-SK) holding account</p>
@@ -735,10 +743,11 @@ function BanksPage() {
                     nickname: bankForm.nickname.trim() || bankForm.name.trim(),
                     accountNumber: bankForm.accountNumber.trim() || (bankForm.isSafekeeping ? "Safekeeping" : "—"),
                     openingBalance: parsedOpening.cents,
+                    date: bankForm.date,
                     isSafekeeping: bankForm.isSafekeeping,
                     parentBankId: bankForm.isSafekeeping && bankForm.parentBankId ? bankForm.parentBankId : undefined,
                   });
-                  setBankForm({ name: "", nickname: "", accountNumber: "", opening: "", isSafekeeping: false, parentBankId: "" });
+                  setBankForm({ name: "", nickname: "", accountNumber: "", opening: "", date: todayIso(), isSafekeeping: false, parentBankId: "" });
                   setDialog(null);
                   toast.success(`Added ${bankForm.nickname.trim() || bankForm.name.trim()}.`);
                 } catch (err) {
@@ -791,6 +800,7 @@ function BanksPage() {
                 valueId={moneyForm.accountId}
                 onChoose={(id) => setMoneyForm({ ...moneyForm, accountId: id })}
                 type="all"
+                createType={moneyForm.kind === "deposit" ? "income" : "expense"}
                 label="Account"
                 placeholder="Type an account"
               />

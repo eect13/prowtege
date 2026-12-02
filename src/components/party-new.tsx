@@ -20,7 +20,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { addDaysIso, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
-import { receiptTotal } from "@/lib/finance/ledger";
+import { invoiceTax, receiptTotal } from "@/lib/finance/ledger";
 import { methodNeedsReference, methodRefLabel } from "@/lib/finance/methods";
 import { cashLineTypeLabel, detectPreSaveDuplicate, nextUnusedCheckNumber, type DuplicateMatch } from "@/lib/finance/register";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
@@ -361,6 +361,7 @@ function PartyBillDialog({
     memo: "",
     reference: "",
     taxRate: String(data.settings.taxEnabled ? data.settings.defaultTaxRate : 0),
+    taxMode: "exclusive" as "exclusive" | "inclusive",
   });
 
   useEffect(() => {
@@ -373,6 +374,7 @@ function PartyBillDialog({
       memo: "",
       reference: "",
       taxRate: String(data.settings.taxEnabled ? data.settings.defaultTaxRate : 0),
+      taxMode: "exclusive",
     });
   }, [open, defaultExpense, data.settings.taxEnabled, data.settings.defaultTaxRate]);
 
@@ -392,19 +394,32 @@ function PartyBillDialog({
               <DateInput value={form.dueDate} onChange={(dueDate) => setForm({ ...form, dueDate })} />
             </Field>
           </div>
-          <Field label="Amount">
+          <Field label={data.settings.taxEnabled && form.taxMode === "inclusive" ? "Total amount (tax-inclusive)" : "Subtotal / amount"}>
             <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
           </Field>
           {data.settings.taxEnabled ? (
-            <Field label="Tax %">
-              <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
-            </Field>
+            <div className="grid grid-cols-2 gap-2">
+              <Field label="Tax mode">
+                <Select value={form.taxMode} onValueChange={(v) => setForm({ ...form, taxMode: v as "exclusive" | "inclusive" })}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="exclusive">Tax-exclusive</SelectItem>
+                    <SelectItem value="inclusive">Tax-inclusive</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+              <Field label="Tax %">
+                <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
+              </Field>
+            </div>
           ) : null}
           <Field label="Charge to">
             <AccountCombo
               valueId={form.accountId}
               onChoose={(id) => setForm({ ...form, accountId: id })}
-              type="expense"
+              type={["expense", "asset", "liability", "equity"]}
               label="Charge to"
             />
           </Field>
@@ -419,15 +434,25 @@ function PartyBillDialog({
           <Button
             onClick={() => {
               try {
+                const parsed = parseStrictAmountCents(form.amount);
+                if (!parsed.ok) {
+                  toast.error(parsed.error);
+                  return;
+                }
+                const taxRate = data.settings.taxEnabled ? Math.max(0, Number(form.taxRate) || 0) : 0;
+                const grossAmount =
+                  taxRate > 0 && form.taxMode === "exclusive"
+                    ? parsed.cents + invoiceTax(parsed.cents, taxRate, data.settings.taxEnabled)
+                    : parsed.cents;
                 createBill({
                   vendorId,
                   date: form.date,
                   dueDate: form.dueDate,
-                  amount: parseAmountToCents(form.amount),
+                  amount: grossAmount,
                   accountId: form.accountId,
                   memo: form.memo,
                   reference: form.reference,
-                  taxRate: data.settings.taxEnabled ? Number(form.taxRate) || 0 : 0,
+                  taxRate,
                 });
                 onClose();
                 toast.success("Bill posted.");

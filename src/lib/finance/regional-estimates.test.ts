@@ -42,6 +42,14 @@ describe("Singapore CPF stub", () => {
     const semi = computeSgCpfForPeriod(400_000, "semimonthly");
     assert.equal(semi.ee, Math.round(monthly.ee / 2));
   });
+
+  it("applies 2026 low-wage graduated employee/employer CPF brackets", () => {
+    assert.deepEqual(computeSgCpf(4_000), { ordinaryWage: 4_000, ee: 0, er: 0, total: 0 });
+    assert.deepEqual(computeSgCpf(40_000), { ordinaryWage: 40_000, ee: 0, er: 6_800, total: 6_800 });
+    const grad = computeSgCpf(60_000);
+    assert.equal(grad.ee, Math.round(10_000 * 0.6));
+    assert.equal(grad.er, Math.round(60_000 * 0.17));
+  });
 });
 
 describe("UK PAYE + NI stub", () => {
@@ -59,16 +67,23 @@ describe("UK PAYE + NI stub", () => {
   });
 });
 
-describe("AU PAYG stub", () => {
-  it("is tax-free at the threshold and levies Medicare on the whole", () => {
+describe("AU PAYG stub (2026–27 ATO)", () => {
+  it("is tax-free and exempt from Medicare at/below A$28,011", () => {
     const p = computeAuPayg(1_820_000);
     assert.equal(p.payg, 0);
-    assert.equal(p.medicare, Math.round(1_820_000 * 0.02));
+    assert.equal(p.medicare, 0);
   });
 
-  it("applies 16% in the next band", () => {
-    const p = computeAuPayg(2_820_000); // $10,000 into 16%
-    assert.equal(p.payg, 160_000);
+  it("applies 15% second bracket, Medicare shade-in, full 2% Medicare, and Super cap", () => {
+    const p = computeAuPayg(2_820_000); // A$10,000 into 15% + A$189 above A$28,011 threshold
+    assert.equal(p.payg, 150_000);
+    assert.equal(p.medicare, Math.round((2_820_000 - 2_801_100) * 0.1));
+
+    const mid = computeAuPayg(4_000_000); // A$40,000 > A$35,013 full 2%
+    assert.equal(mid.medicare, Math.round(4_000_000 * 0.02));
+
+    const high = computeAuPayg(40_000_000); // > A$270,830 Super cap
+    assert.equal(high.superGuarantee, Math.round(27_083_000 * 0.12));
   });
 });
 

@@ -484,6 +484,8 @@ export interface RecurringItem {
   dayOfMonth: number;
   nextDate: string;
   active: boolean;
+  /** Tax % for recurring bills (defaults to 0 / exempt when omitted). */
+  taxRate?: number;
 }
 
 export interface BudgetItem {
@@ -498,6 +500,89 @@ export interface BudgetItem {
 
 export type PayType = "salary" | "hourly";
 export type PayPeriod = "weekly" | "biweekly" | "semimonthly" | "monthly";
+export type PayrollRegime = "ph" | "us" | "uk" | "au" | "sg" | "none";
+
+export interface StatutoryToggles {
+  phSss: boolean;
+  phPhilhealth: boolean;
+  phPagibig: boolean;
+  phBir: boolean;
+  usFit: boolean;
+  usSs: boolean;
+  usMedicare: boolean;
+  ukPaye: boolean;
+  ukNiEe: boolean;
+  ukNiEr: boolean;
+  auPayg: boolean;
+  auMedicare: boolean;
+  auSuper: boolean;
+  sgCpfEe: boolean;
+  sgCpfEr: boolean;
+}
+
+export const ALL_STATUTORY_ON: StatutoryToggles = {
+  phSss: true,
+  phPhilhealth: true,
+  phPagibig: true,
+  phBir: true,
+  usFit: true,
+  usSs: true,
+  usMedicare: true,
+  ukPaye: true,
+  ukNiEe: true,
+  ukNiEr: true,
+  auPayg: true,
+  auMedicare: true,
+  auSuper: true,
+  sgCpfEe: true,
+  sgCpfEr: true,
+};
+
+export const ALL_STATUTORY_OFF: StatutoryToggles = {
+  phSss: false,
+  phPhilhealth: false,
+  phPagibig: false,
+  phBir: false,
+  usFit: false,
+  usSs: false,
+  usMedicare: false,
+  ukPaye: false,
+  ukNiEe: false,
+  ukNiEr: false,
+  auPayg: false,
+  auMedicare: false,
+  auSuper: false,
+  sgCpfEe: false,
+  sgCpfEr: false,
+};
+
+export function resolveStatutoryToggles(
+  employee?: Pick<Employee, "statutory" | "statutoryItems"> | null,
+  override?: Partial<StatutoryToggles>,
+): StatutoryToggles {
+  const base = employee?.statutory === false ? ALL_STATUTORY_OFF : ALL_STATUTORY_ON;
+  return {
+    ...base,
+    ...(employee?.statutoryItems ?? {}),
+    ...(override ?? {}),
+  };
+}
+
+export const REGIME_TOGGLE_KEYS: Record<Exclude<PayrollRegime, "none">, Array<keyof StatutoryToggles>> = {
+  ph: ["phSss", "phPhilhealth", "phPagibig", "phBir"],
+  us: ["usFit", "usSs", "usMedicare"],
+  uk: ["ukPaye", "ukNiEe", "ukNiEr"],
+  au: ["auPayg", "auMedicare", "auSuper"],
+  sg: ["sgCpfEe", "sgCpfEr"],
+};
+
+export function hasAnyStatutoryForRegime(
+  regime: PayrollRegime,
+  toggles: StatutoryToggles,
+): boolean {
+  if (regime === "none") return false;
+  return REGIME_TOGGLE_KEYS[regime].some((k) => toggles[k]);
+}
 
 export interface Employee {
   id: string;
@@ -512,8 +597,10 @@ export interface Employee {
   hireDate: string;
   /** How often this person is paid. Used by Pay all active. */
   payPeriod: PayPeriod;
-  /** PH 2026 SSS / PhilHealth / Pag-IBIG / TRAIN withholding. Default on. */
+  /** Master statutory toggle (used when per-item `statutoryItems` is omitted). */
   statutory: boolean;
+  /** Fine-grained per-contribution / tax toggles across PH / US / UK / AU / SG. */
+  statutoryItems?: StatutoryToggles;
   active: boolean;
   notes: string;
   sortOrder: number;
@@ -530,6 +617,7 @@ export const EMPTY_EMPLOYEE: Omit<Employee, "id"> = {
   hireDate: "",
   payPeriod: "monthly",
   statutory: true,
+  statutoryItems: { ...ALL_STATUTORY_ON },
   active: true,
   notes: "",
   sortOrder: 0,

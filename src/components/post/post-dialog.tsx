@@ -651,14 +651,20 @@ function PostDialog({
               toId === origTo,
           );
           const toName = banks.find((b) => b.id === toId)?.nickname ?? "bank";
+          const banksChanged = dest !== origFrom || toId !== origTo;
+          const nextDesc =
+            memo.trim() || (!banksChanged && edit.party ? edit.party : `Transfer ${destBankName} → ${toName}`);
           updateJournalEntry(edit.sourceId, {
             date,
-            amount: cents,
             ...(isReconciled && isMemoOnly
               ? { memo: memo.trim() }
-              : { description: memo.trim() || edit.party || `Transfer ${destBankName} → ${toName}`, memo: memo.trim() }),
-            fromBankId: dest,
-            toBankId: toId,
+              : {
+                  amount: cents,
+                  description: nextDesc,
+                  memo: memo.trim(),
+                  fromBankId: dest,
+                  toBankId: toId,
+                }),
             allowReconciled: isReconciled && isMemoOnly,
           });
           toast.success(isReconciled ? "Memo saved." : `Transfer saved — ${formattedCents} (${destBankName} → ${toName}).`);
@@ -684,9 +690,14 @@ function PostDialog({
           );
           updateJournalEntry(edit.sourceId, {
             date,
-            ...(isMultiLineJournal ? {} : { amount: cents, accountId: accountId || undefined }),
-            ...(isReconciled ? { memo: memo.trim() } : { description: nextDesc, memo: memo.trim() }),
-            bankId: dest,
+            ...(isReconciled && isMemoOnly
+              ? { memo: memo.trim() }
+              : {
+                  ...(isMultiLineJournal ? {} : { amount: cents, accountId: accountId || undefined }),
+                  description: nextDesc,
+                  memo: memo.trim(),
+                  bankId: dest,
+                }),
             allowReconciled: isReconciled && isMemoOnly,
           });
           toast.success(
@@ -1328,13 +1339,15 @@ function PostDialog({
                             items={
                               tab === "in"
                                 ? data.customers.map((c) => ({ id: c.id, name: c.name }))
-                                : data.vendors.map((v) => ({ id: v.id, name: v.name }))
+                                : data.vendors
+                                    .filter((v) => !(v.notes || "").includes("Employee payee ("))
+                                    .map((v) => ({ id: v.id, name: v.name }))
                             }
                             valueId={tab === "in" ? customerId : vendorId}
                             valueName={
                               tab === "in"
                                 ? (data.customers.find((c) => c.id === customerId)?.name ?? payee)
-                                : (data.vendors.find((v) => v.id === vendorId)?.name ?? payee)
+                                : (data.vendors.find((v) => v.id === vendorId && !(v.notes || "").includes("Employee payee ("))?.name ?? payee)
                             }
                             inputRef={payeeRef}
                             invalid={
@@ -1549,7 +1562,7 @@ function PostDialog({
                                     onChange={(e) => setIncludeTax(e.target.checked)}
                                     className="size-4 accent-primary"
                                   />
-                                  <span>Include tax ({Number(saleTaxRate) || 0}%)</span>
+                                  <span>Add tax ({Number(saleTaxRate) || 0}%)</span>
                                 </label>
                                 {includeTax ? (
                                   <div className="flex items-center gap-1.5">

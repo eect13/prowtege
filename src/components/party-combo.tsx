@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { Input } from "@/components/ui/input";
 import { ghostSuffixFor, rankComboMatches } from "@/lib/combo-match";
 import { cn } from "@/lib/utils";
-import { onViewportChange, placeFixedPopover } from "@/lib/place-fixed";
+import { allowPortaledScroll, onViewportChange, placeFixedPopover } from "@/lib/place-fixed";
 
 export function PartyCombo({
   items,
@@ -198,8 +198,9 @@ export function PartyCombo({
       {open && (matches.length > 0 || canCreate)
         ? createPortal(
             <ul
+              ref={allowPortaledScroll}
               data-party-list
-              className="fixed overflow-y-auto rounded-xl bg-popover p-1 elevation"
+              className="fixed overflow-y-auto overscroll-contain rounded-xl bg-popover p-1 elevation"
               style={{
                 top: box.top,
                 left: box.left,

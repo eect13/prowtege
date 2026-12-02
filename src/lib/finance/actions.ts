@@ -29,10 +29,20 @@ import type {
   ReceiptMethod,
   RecurringItem,
   Settings,
+  StatutoryToggles,
   Vendor,
 } from "./types";
-import { DEFAULT_REGIONAL_MODULES, parseForecastDays } from "./types";
-import { computePhPayroll, employeePayAlreadyPosted, periodPayAmount, PH_PAYROLL_CODES, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "./ph-payroll";
+import {
+  ALL_STATUTORY_OFF,
+  ALL_STATUTORY_ON,
+  DEFAULT_REGIONAL_MODULES,
+  hasAnyStatutoryForRegime,
+  parseForecastDays,
+  resolveStatutoryToggles,
+} from "./types";
+import { employeePayAlreadyPosted, periodPayAmount, PH_PAYROLL_CODES, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "./ph-payroll";
+import { activePayrollRegime, computeCompanyPayroll } from "./statutory-payroll";
+import { ensureSystemAccounts } from "./normalize";
 import { archiveClosedYear, packedThrough } from "./year-archive";
 import { capAuditEvents } from "./audit-cap";
 import {
@@ -411,6 +421,7 @@ export interface AddEmployeeInput {
   hireDate?: string;
   payPeriod?: Employee["payPeriod"];
   statutory?: boolean;
+  statutoryItems?: Partial<StatutoryToggles>;
   active?: boolean;
   notes?: string;
 }
@@ -762,7 +773,7 @@ export function setCheckStatus(data: FinanceData, id: string, status: CheckStatu
     kind: "check",
     sourceId: id,
     bankId: check.bankId,
-    dates: isVoiding ? [check.issueDate, date] : [check.issueDate],
+    dates: isVoiding ? [date] : [check.issueDate],
   });
   if (isVoiding) {
     const original = data.journals.find((j) => j.id === check.journalId);
@@ -782,7 +793,7 @@ export function setCheckStatus(data: FinanceData, id: string, status: CheckStatu
       `check-${status}`,
       `${status === "voided" ? "Voided" : "Bounced"} check #${check.checkNumber} (${formatMoney(check.amount, data.settings.currency)})`,
     );
-    return finalizePeriodMutation(next, data, [check.issueDate, date], `check-${status}`, `Check ${check.checkNumber}`);
+    return finalizePeriodMutation(next, data, [date], `check-${status}`, `Check ${check.checkNumber}`);
   }
   // pending ↔ cleared keeps check.status and recon aligned (register badge + Checks list).
   const recon = status === "cleared" ? "cleared" : "pending";
@@ -1006,8 +1017,7 @@ export function voidInvoice(data: FinanceData, id: string, date = todayIso()): F
   if (!invoice) throw new Error("Invoice not found");
   if (invoice.status === "void") return data;
   const childReceipts = data.receipts.filter((r) => r.invoiceId === id && r.status === "posted");
-  const dates = [invoice.date, date, ...childReceipts.map((r) => r.date)];
-  for (const d of dates) assertOpenPeriod(data, d);
+  assertOpenPeriod(data, date);
   for (const r of childReceipts) {
     assertUnlocked(data, "payment", r.id, r.bankId);
     const locked = lineOnFinishedRecon(data, "payment", r.id, r.bankId);
@@ -1049,7 +1059,7 @@ export function voidInvoice(data: FinanceData, id: string, date = todayIso()): F
       ...(revByReceiptId.has(r.id) ? { reversalJournalId: revByReceiptId.get(r.id) } : {}),
     } : r),
     journals
-  }, data, dates, "void-invoice", `Void ${invoice.number}`);
+  }, data, [date], "void-invoice", `Void ${invoice.number}`);
 }
 export function removeInvoice(data: FinanceData, id: string): FinanceData {
   const invoice = data.invoices.find((i) => i.id === id);
@@ -1302,7 +1312,6 @@ export function voidReceipt(data: FinanceData, id: string, date = todayIso()): F
   if (!receipt) throw new Error("Receipt not found");
   if (receipt.status === "void") return data;
   if (receipt.status === "held" && !receipt.journalId) {
-    assertOpenPeriod(data, receipt.date);
     assertOpenPeriod(data, date);
     return finalizePeriodMutation(
       {
@@ -1312,7 +1321,7 @@ export function voidReceipt(data: FinanceData, id: string, date = todayIso()): F
         ),
       },
       data,
-      [receipt.date, date],
+      [date],
       "void-receipt",
       `Void ${receipt.number}`,
     );
@@ -1322,7 +1331,7 @@ export function voidReceipt(data: FinanceData, id: string, date = todayIso()): F
     kind,
     sourceId: id,
     bankId: receipt.bankId,
-    dates: [receipt.date, date],
+    dates: [date],
   });
   const original = data.journals.find((j) => j.id === receipt.journalId);
   if (!original) throw new Error("Original journal missing");
@@ -1356,7 +1365,7 @@ export function voidReceipt(data: FinanceData, id: string, date = todayIso()): F
       reversalJournalId: reversal.id
     } : r),
     journals: [...data.journals, reversal]
-  }, data, [receipt.date, date], "void-receipt", `Void ${receipt.number}`);
+  }, data, [date], "void-receipt", `Void ${receipt.number}`);
 }
 export function removeReceipt(data: FinanceData, id: string): FinanceData {
   const receipt = data.receipts.find((r) => r.id === id);
@@ -1526,8 +1535,7 @@ export function voidBill(data: FinanceData, id: string, date = todayIso()): Fina
   const bill = data.bills.find((b) => b.id === id);
   if (!bill) throw new Error("Bill not found");
   if (bill.status === "void") return data;
-  const dates = [bill.date, date, ...bill.payments.map((p) => p.date)];
-  for (const d of dates) assertOpenPeriod(data, d);
+  assertOpenPeriod(data, date);
   for (const pay of bill.payments) {
     assertUnlocked(data, "bill-payment", pay.id, pay.bankId);
     const locked = lineOnFinishedRecon(data, "bill-payment", pay.id, pay.bankId);
@@ -1551,7 +1559,7 @@ export function voidBill(data: FinanceData, id: string, date = todayIso()): Fina
       status: "void"
     } : b),
     journals
-  }, data, dates, "void-bill", `Void ${bill.number}`);
+  }, data, [date], "void-bill", `Void ${bill.number}`);
 }
 export function removeBill(data: FinanceData, id: string): FinanceData {
   const bill = data.bills.find((b) => b.id === id);
@@ -2470,6 +2478,7 @@ export function updateBillRecord(
   const dueDate = patch.dueDate ?? bill.dueDate;
   const amount = Math.round(patch.amount ?? bill.amount);
   const memo = patch.memo ?? bill.memo;
+  const reference = patch.reference !== undefined ? String(patch.reference) : bill.reference;
   const taxRate = patch.taxRate ?? bill.taxRate ?? 0;
   const accountId = patch.accountId ?? bill.accountId;
   if (patch.accountId && patch.accountId !== bill.accountId) {
@@ -2477,6 +2486,9 @@ export function updateBillRecord(
   }
   assertOpenPeriod(data, bill.date);
   assertOpenPeriod(data, date);
+  if (bill.payments.some((p) => p.date && date > p.date)) {
+    throw new Error("Bill date cannot be after a recorded payment.");
+  }
   const paid = bill.payments.reduce((s, p) => s + p.amount, 0);
   if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error("Amount must be greater than zero");
   if (amount < paid) throw new Error("Amount cannot be less than already paid.");
@@ -2547,6 +2559,7 @@ export function updateBillRecord(
       amount,
       accountId,
       memo,
+      reference,
       taxRate,
       status
     } : b)
@@ -2724,11 +2737,15 @@ export function updateJournalEntry(data: FinanceData, id: string, patch: UpdateJ
     }
   }
 
+  const origDebitAcct = journal.lines.find((l) => l.debit > 0)?.accountId;
+  const origCreditAcct = journal.lines.find((l) => l.credit > 0)?.accountId;
+  const accountsChanged =
+    Boolean(debitAccountId && debitAccountId !== origDebitAcct) ||
+    Boolean(creditAccountId && creditAccountId !== origCreditAcct);
   const memoOnly =
     !amountChanged &&
     !bankChanged &&
-    !debitAccountId &&
-    !creditAccountId &&
+    !accountsChanged &&
     nextDate === journal.date;
 
   if (wasReconciled && !memoOnly && journal.sourceType === "transfer" && reconByBank) {
@@ -2811,6 +2828,9 @@ export function updateInvoiceRecord(
   const notes = patch.notes ?? invoice.notes;
   assertOpenPeriod(data, invoice.date);
   assertOpenPeriod(data, date);
+  if (invoice.payments.some((p) => p.date && date > p.date)) {
+    throw new Error("Invoice date cannot be after a recorded payment.");
+  }
   let lines = invoice.lines;
   if (patch.lines) {
     for (const rawLine of patch.lines) {
@@ -2968,9 +2988,19 @@ function applySettingsPatch(data: FinanceData, patch: Partial<Settings>): Financ
     secondaryCurrency: patch.secondaryCurrency ?? data.settings.secondaryCurrency ?? "",
     forecastDays: parseForecastDays(patch.forecastDays ?? data.settings.forecastDays),
   };
+  const anyPayroll = Boolean(
+    settings.modulePhPayroll ||
+      settings.modules?.usPayroll ||
+      settings.modules?.ukPaye ||
+      settings.modules?.auBas ||
+      settings.modules?.sgCpf,
+  );
   let accounts = data.accounts;
-  if (settings.modulePhPayroll) {
-    accounts = ensurePhPayrollAccounts(accounts);
+  if (settings.modulePhPayroll || anyPayroll) {
+    accounts = ensureSystemAccounts(accounts, {
+      phPayroll: settings.modulePhPayroll,
+      anyPayroll,
+    });
   }
   return {
     ...data,
@@ -3004,19 +3034,6 @@ export function updateSettings(data: FinanceData, patch: Partial<Settings>): Fin
   return next;
 }
 
-function ensurePhPayrollAccounts(accounts: FinanceData["accounts"]): FinanceData["accounts"] {
-  let next = accounts;
-  const add = (code: string, id: string, name: string, type: "liability" | "expense") => {
-    if (next.some((a) => a.code === code)) return;
-    next = [...next, { id, code, name, type, system: true }];
-  };
-  add("2211", "acct-2211", "SSS Payable", "liability");
-  add("2212", "acct-2212", "PhilHealth Payable", "liability");
-  add("2213", "acct-2213", "Pag-IBIG Payable", "liability");
-  add("2214", "acct-2214", "Withholding Tax Payable", "liability");
-  add("5310", "acct-5310", "Employer contributions", "expense");
-  return next;
-}
 export function reassignCashBank(data: FinanceData, input: ReassignCashBankInput): FinanceData {
   if (input.kind === "opening") throw new Error("Opening balance stays on its banks.");
   const date = cashLineDate(data, input.kind, input.sourceId);
@@ -3359,6 +3376,10 @@ export function closeBooks(
 export function reopenBooks(data: FinanceData, reason = ""): FinanceData {
   const current = (data.settings.closedThrough ?? "").trim();
   if (!current) throw new Error("Books are already open.");
+  const packed = packedThrough(data);
+  if (packed && current <= packed) {
+    throw new Error(`Year through ${packed} is already archived/packed and cannot be reopened.`);
+  }
   const note = reason.trim() || "Reopened from this browser.";
   const closingSnap = (data.closeHistory ?? []).find((s) => s.through === current && !s.reopenedAt);
   const history = (data.closeHistory ?? []).map((s) =>
@@ -3788,6 +3809,7 @@ export function mergeVendors(data: FinanceData, keepId: string, dropId: string):
 
 export function upsertRecurring(data: FinanceData, item: Omit<RecurringItem, "id"> & { id?: string }): FinanceData {
   const id = item.id ?? newId();
+  const taxRate = item.taxRate !== undefined ? Math.max(0, Number(item.taxRate) || 0) : 0;
   const next: RecurringItem = {
     id,
     kind: item.kind === "bill" ? "bill" : "check",
@@ -3800,6 +3822,7 @@ export function upsertRecurring(data: FinanceData, item: Omit<RecurringItem, "id
     dayOfMonth: Math.min(28, Math.max(1, Math.round(item.dayOfMonth) || 1)),
     nextDate: item.nextDate,
     active: item.active !== false,
+    ...(taxRate > 0 ? { taxRate } : {}),
   };
   const exists = (data.recurrences ?? []).some((r) => r.id === id);
   return {
@@ -3853,6 +3876,7 @@ export function postRecurring(data: FinanceData, id: string): FinanceData {
       accountId: item.accountId,
       memo: item.memo || item.name,
       reference: item.name,
+      taxRate: item.taxRate ?? 0,
     });
   }
   return appendAudit(
@@ -3892,6 +3916,12 @@ export function postDueRecurring(
 export function addEmployee(data: FinanceData, input: AddEmployeeInput): FinanceData {
   const name = String(input.name ?? "").trim();
   if (!name) throw new Error("Enter an employee name.");
+  const statutoryFlag = input.statutory !== false;
+  const statutoryItems: StatutoryToggles = input.statutoryItems
+    ? { ...(statutoryFlag ? ALL_STATUTORY_ON : ALL_STATUTORY_OFF), ...input.statutoryItems }
+    : statutoryFlag
+      ? { ...ALL_STATUTORY_ON }
+      : { ...ALL_STATUTORY_OFF };
   const employee = {
     id: newId(),
     name,
@@ -3906,7 +3936,8 @@ export function addEmployee(data: FinanceData, input: AddEmployeeInput): Finance
       input.payPeriod === "weekly" || input.payPeriod === "biweekly" || input.payPeriod === "semimonthly"
         ? input.payPeriod
         : "monthly",
-    statutory: input.statutory !== false,
+    statutory: Object.values(statutoryItems).some(Boolean),
+    statutoryItems,
     active: input.active !== false,
     notes: String(input.notes ?? ""),
     sortOrder: (data.employees ?? []).length,
@@ -3921,6 +3952,19 @@ export function updateEmployee(data: FinanceData, id: string, patch: Partial<Emp
     ...data,
     employees: data.employees.map((e) => {
       if (e.id !== id) return e;
+      const curToggles = resolveStatutoryToggles(e);
+      let nextToggles = curToggles;
+      if (patch.statutoryItems !== undefined) {
+        nextToggles = { ...curToggles, ...patch.statutoryItems };
+      } else if (patch.statutory !== undefined) {
+        nextToggles = patch.statutory ? { ...ALL_STATUTORY_ON } : { ...ALL_STATUTORY_OFF };
+      }
+      const nextStatutory =
+        patch.statutoryItems !== undefined
+          ? Object.values(nextToggles).some(Boolean)
+          : patch.statutory !== undefined
+            ? Boolean(patch.statutory)
+            : e.statutory !== false;
       return {
         ...e,
         ...patch,
@@ -3939,7 +3983,8 @@ export function updateEmployee(data: FinanceData, id: string, patch: Partial<Emp
           patch.payPeriod === "monthly"
             ? patch.payPeriod
             : e.payPeriod ?? "monthly",
-        statutory: patch.statutory !== undefined ? Boolean(patch.statutory) : e.statutory !== false,
+        statutory: nextStatutory,
+        statutoryItems: nextToggles,
         active: patch.active !== undefined ? Boolean(patch.active) : e.active,
         notes: patch.notes !== undefined ? String(patch.notes) : e.notes,
       };
@@ -3996,6 +4041,7 @@ export function payEmployee(data: FinanceData, input: {
   bankId?: string;
   memo?: string;
   statutory?: boolean;
+  statutoryItems?: Partial<StatutoryToggles>;
 }): FinanceData {
   const employee = (data.employees ?? []).find((e) => e.id === input.employeeId);
   if (!employee) throw new Error("Employee not found");
@@ -4013,10 +4059,17 @@ export function payEmployee(data: FinanceData, input: {
         : 0;
   if (amount <= 0) throw new Error("Enter a paycheck amount.");
   const extra = Math.max(0, Math.round(Number(input.withholding) || 0));
-  const moduleOn = data.settings.modulePhPayroll === true;
-  const statutory = moduleOn && (input.statutory ?? employee.statutory !== false);
+  const regime = activePayrollRegime(data.settings);
+  const baseToggles =
+    input.statutory === false && !input.statutoryItems
+      ? { ...ALL_STATUTORY_OFF }
+      : resolveStatutoryToggles(employee);
+  const toggles: StatutoryToggles = input.statutoryItems
+    ? { ...baseToggles, ...input.statutoryItems }
+    : baseToggles;
+  const anyStatutory = regime !== "none" && hasAnyStatutoryForRegime(regime, toggles);
   const period = employee.payPeriod ?? "monthly";
-  const parts = computePhPayroll({ gross: amount, period, statutory, extra });
+  const parts = computeCompanyPayroll({ regime, gross: amount, period, toggles, extra });
   if (parts.net <= 0) throw new Error("Deductions must be less than gross pay.");
   const date = input.date || todayIso();
   const payroll = data.accounts.find((a) => a.code === "5300") ?? data.accounts.find((a) => a.type === "expense");
@@ -4050,7 +4103,7 @@ export function payEmployee(data: FinanceData, input: {
   }
   const hoursBit = employee.payType === "hourly" && Number.isFinite(hours) && hours > 0 ? ` · ${hours}h` : "";
   const memo = input.memo?.trim() || `Payroll — ${employee.title || "employee"}${hoursBit}`;
-  if (!statutory && extra <= 0) {
+  if (!anyStatutory && extra <= 0) {
     const posted = issueCheck(working, {
       bankId: bank.id,
       vendorId: vendor.id,
@@ -4068,6 +4121,13 @@ export function payEmployee(data: FinanceData, input: {
       checks: posted.checks.map((c) => (c.id === last.id ? { ...c, employeeId: employee.id } : c)),
     };
   }
+  working = {
+    ...working,
+    accounts: ensureSystemAccounts(working.accounts, {
+      phPayroll: regime === "ph",
+      anyPayroll: regime !== "none",
+    }),
+  };
   function acct(code: string, label: string) {
     const found = working.accounts.find((a) => a.code === code);
     if (!found) throw new Error(`${label} account missing.`);
@@ -4082,21 +4142,14 @@ export function payEmployee(data: FinanceData, input: {
   ];
   if (parts.employerCost > 0) {
     const er = acct(PH_PAYROLL_CODES.employer, "Employer contributions");
-    lines.push({ accountId: er.id, debit: parts.employerCost, credit: 0, memo: "Employer SSS / PhilHealth / Pag-IBIG" });
+    lines.push({ accountId: er.id, debit: parts.employerCost, credit: 0, memo: "Employer statutory contributions" });
   }
   lines.push({ accountId: bank.accountId, debit: 0, credit: parts.net });
-  const credit = (code: string, label: string, cents: number, memoLine: string) => {
-    if (cents <= 0) return;
-    const a = acct(code, label);
-    lines.push({ accountId: a.id, debit: 0, credit: cents, memo: memoLine });
-  };
-  if (statutory) {
-    credit(PH_PAYROLL_CODES.sss, "SSS Payable", parts.sssEe + parts.sssEr + parts.sssEc, "SSS");
-    credit(PH_PAYROLL_CODES.philhealth, "PhilHealth Payable", parts.philEe + parts.philEr, "PhilHealth");
-    credit(PH_PAYROLL_CODES.pagibig, "Pag-IBIG Payable", parts.pagEe + parts.pagEr, "Pag-IBIG");
-    credit(PH_PAYROLL_CODES.wht, "Withholding Tax Payable", parts.bir, "Withholding tax");
+  for (const liab of parts.liabilityCredits) {
+    if (liab.amount <= 0) continue;
+    const a = acct(liab.code, liab.label);
+    lines.push({ accountId: a.id, debit: 0, credit: liab.amount, memo: liab.label });
   }
-  credit(PH_PAYROLL_CODES.other, "Payroll Withholdings", parts.extra, "Other withholding");
   const journal = makeJournal({
     date,
     description: `Check ${checkNumber} — ${employee.name}`,
@@ -4185,6 +4238,7 @@ export function payEmployees(
       bankId: input.bankId || emp.bankId,
       withholding: input.withholding,
       statutory: input.statutory ?? emp.statutory !== false,
+      statutoryItems: input.statutory === false ? ALL_STATUTORY_OFF : emp.statutoryItems,
       memo: `Payroll — ${PERIOD_LABEL[period] ?? "monthly"} — ${emp.title || "employee"}`,
     });
     posted += 1;

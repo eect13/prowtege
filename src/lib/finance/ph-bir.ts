@@ -131,6 +131,8 @@ export function paycheckStatutoryParts(
   return { gross, sssEeEr, phil, pag, wht, other, employer };
 }
 
+const BONUS_OR_13TH_MEMO = /\b(13th|bonus)\b/i;
+
 function postedGrossInYear(
   data: FinanceData,
   employeeId: string,
@@ -140,12 +142,23 @@ function postedGrossInYear(
 ): number {
   const { from, to: yearEnd } = yearBounds(year);
   const to = asOf && asOf.startsWith(String(year)) && asOf < yearEnd ? asOf : yearEnd;
+  const revDateBySource = new Map<string, string>();
+  for (const j of data.journals ?? []) {
+    if (j.sourceType === "reversal" && j.sourceId) revDateBySource.set(j.sourceId, j.date);
+  }
+  const jMap = opts?.journalsById ?? new Map((data.journals ?? []).map((j) => [j.id, j]));
   let total = 0;
   for (const check of data.checks ?? []) {
     if (check.employeeId !== employeeId) continue;
+    if (BONUS_OR_13TH_MEMO.test(check.memo || "")) continue;
     const date = check.postDate || check.issueDate;
     if (!date || date < from || date > to) continue;
-    if (check.status === "voided" || check.status === "bounced") continue;
+    if (check.status === "voided" || check.status === "bounced") {
+      const revDate =
+        (check.reversalJournalId ? jMap.get(check.reversalJournalId)?.date : undefined) ??
+        (check.journalId ? revDateBySource.get(check.journalId) : undefined);
+      if (!revDate || revDate <= to) continue;
+    }
     total += paycheckStatutoryParts(data, check, opts).gross;
   }
   return total;

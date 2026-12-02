@@ -275,7 +275,7 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
             Collect
           </Button>
         ) : null}
-        {invoice.status !== "void" && invoice.status !== "paid" ? (
+        {invoice.status !== "void" ? (
           <Button
             variant="ghost"
             onClick={() => {
@@ -323,7 +323,7 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
   const removeBill = useFinanceStore((s) => s.removeBill);
   const [paying, setPaying] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [edit, setEdit] = useState({ date: "", dueDate: "", amount: "", memo: "", taxRate: "" });
+  const [edit, setEdit] = useState({ date: "", dueDate: "", amount: "", memo: "", reference: "", accountId: "", taxRate: "" });
   const [payForm, setPayForm] = useState({
     amount: "",
     date: todayIso(),
@@ -340,6 +340,8 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
       dueDate: bill.dueDate,
       amount: String(bill.amount / 100),
       memo: bill.memo,
+      reference: bill.reference ?? "",
+      accountId: bill.accountId,
       taxRate: String(bill.taxRate ?? 0),
     });
   }, [bill, onClose]);
@@ -378,7 +380,7 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
         <Field label="Due date">
           <DateInput value={edit.dueDate} onChange={(dueDate) => setEdit({ ...edit, dueDate })} />
         </Field>
-        <Field label="Amount">
+        <Field label="Amount (total AP)">
           <Input value={edit.amount} inputMode="decimal" onChange={(e) => setEdit({ ...edit, amount: e.target.value })} />
         </Field>
         {data.settings.taxEnabled || (bill.taxRate ?? 0) > 0 ? (
@@ -386,10 +388,41 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
             <Input value={edit.taxRate} inputMode="decimal" onChange={(e) => setEdit({ ...edit, taxRate: e.target.value })} />
           </Field>
         ) : null}
+        <Field label="Charge to">
+          <AccountCombo
+            valueId={edit.accountId}
+            onChoose={(accountId) => setEdit({ ...edit, accountId })}
+            type={["expense", "asset", "liability", "equity"]}
+            label="Charge to"
+          />
+        </Field>
+        <Field label="Reference">
+          <Input value={edit.reference} onChange={(e) => setEdit({ ...edit, reference: e.target.value })} />
+        </Field>
         <Field label="Memo">
           <Input value={edit.memo} onChange={(e) => setEdit({ ...edit, memo: e.target.value })} />
         </Field>
       </div>
+      {(() => {
+        const draftAmt = parseAmountToCents(edit.amount) || 0;
+        const taxPct = Math.max(0, Number(edit.taxRate) || 0);
+        if (draftAmt <= 0 || taxPct <= 0) return null;
+        const taxCents = draftAmt - Math.round((draftAmt * 100) / (100 + taxPct));
+        const netCents = draftAmt - taxCents;
+        return (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
+            <span>
+              Subtotal <Money amount={netCents} currency={data.settings.currency} className="font-medium text-foreground" />
+            </span>
+            <span>
+              Input VAT ({taxPct}%) <Money amount={taxCents} currency={data.settings.currency} className="font-medium text-foreground" />
+            </span>
+            <span>
+              Total AP <Money amount={draftAmt} currency={data.settings.currency} className="font-semibold text-foreground" />
+            </span>
+          </div>
+        );
+      })()}
       <div className="grid grid-cols-2 gap-3 text-sm">
         <Meta label="Amount" value={<Money amount={bill.amount} currency={data.settings.currency} />} />
         <Meta label="Balance" value={<Money amount={due} currency={data.settings.currency} />} />
@@ -496,6 +529,8 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
                 date: edit.date,
                 dueDate: edit.dueDate,
                 amount: parsedAmt.cents,
+                accountId: edit.accountId,
+                reference: edit.reference,
                 memo: edit.memo,
                 taxRate: Number(edit.taxRate) || 0,
               });
@@ -513,7 +548,7 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
             Pay
           </Button>
         ) : null}
-        {bill.status !== "void" && bill.status !== "paid" ? (
+        {bill.status !== "void" ? (
           <Button
             variant="ghost"
             onClick={() => {

@@ -91,9 +91,13 @@ describe("v5.8.1 audit fixes: persistence honesty, accounting integrity & vendor
     const chk = data.checks.at(-1)!;
     const locked = { ...data, settings: { ...data.settings, closedThrough: "2026-01-31" } };
 
-    // Toggling pending -> cleared or voiding in open date must still respect closed check.issueDate.
+    // Toggling pending -> cleared or backdating a void into a closed period must throw;
+    // voiding an uncleared prior-period check into an OPEN reversal period is allowed (posts reversal on the open date).
     expect(() => setCheckStatus(locked, chk.id, "cleared", "2026-02-10")).toThrow(/closed/i);
-    expect(() => setCheckStatus(locked, chk.id, "voided", "2026-02-10")).toThrow(/closed/i);
+    expect(() => setCheckStatus(locked, chk.id, "voided", "2026-01-20")).toThrow(/closed/i);
+    const voidedInOpenFeb = setCheckStatus(locked, chk.id, "voided", "2026-02-10");
+    expect(voidedInOpenFeb.checks.find((c) => c.id === chk.id)?.status).toBe("voided");
+    expect(voidedInOpenFeb.journals.at(-1)?.date).toBe("2026-02-10");
 
     // Deleting an expense cash line whose reversal or primary is locked must enforce reversal guards cleanly.
     const expData = addExpense(data, { date: "2026-02-05", bankId: "b1", amount: 5_000, accountId: expAcct.id, description: "Bank charge" });

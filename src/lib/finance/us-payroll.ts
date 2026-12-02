@@ -1,5 +1,5 @@
 import { employeeWageBasis, wageBasesForBooks, type WageBasis } from "./payroll-posts";
-import type { FinanceData } from "./types";
+import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "./types";
 
 /**
  * Practical US FIT + FICA stub for books / accountant.
@@ -58,18 +58,32 @@ export type UsPayrollParts = {
   erTotal: number;
 };
 
-export function computeUsPayroll(annualWagesCents: number): UsPayrollParts {
+export type UsStatutorySelection = Partial<Pick<StatutoryToggles, "usFit" | "usSs" | "usMedicare">>;
+
+function periodsInYear(period: PayPeriod): number {
+  if (period === "weekly") return 52;
+  if (period === "biweekly") return 26;
+  if (period === "semimonthly") return 24;
+  return 12;
+}
+
+export function computeUsPayroll(annualWagesCents: number, items?: UsStatutorySelection): UsPayrollParts {
   const wages = Math.max(0, Math.round(annualWagesCents));
-  const ssWages = Math.min(wages, US_SS_WAGE_BASE);
-  const medicareWages = wages;
-  const ssEe = Math.round(ssWages * US_SS_RATE);
+  const fitOn = items?.usFit ?? true;
+  const ssOn = items?.usSs ?? true;
+  const medOn = items?.usMedicare ?? true;
+  const ssWages = ssOn ? Math.min(wages, US_SS_WAGE_BASE) : 0;
+  const medicareWages = medOn ? wages : 0;
+  const ssEe = ssOn ? Math.round(ssWages * US_SS_RATE) : 0;
   const ssEr = ssEe;
-  const medicareEe = Math.round(medicareWages * US_MEDICARE_RATE);
+  const medicareEe = medOn ? Math.round(medicareWages * US_MEDICARE_RATE) : 0;
   const medicareEr = medicareEe;
   const additionalMedicare =
-    wages > US_ADDL_MEDICARE_THRESHOLD ? Math.round((wages - US_ADDL_MEDICARE_THRESHOLD) * US_ADDL_MEDICARE_RATE) : 0;
+    medOn && wages > US_ADDL_MEDICARE_THRESHOLD
+      ? Math.round((wages - US_ADDL_MEDICARE_THRESHOLD) * US_ADDL_MEDICARE_RATE)
+      : 0;
   const taxable = Math.max(0, wages - US_STD_DEDUCTION_SINGLE);
-  const fit = taxOnBrackets(taxable);
+  const fit = fitOn ? taxOnBrackets(taxable) : 0;
   return {
     wages,
     ssWages,
@@ -85,12 +99,44 @@ export function computeUsPayroll(annualWagesCents: number): UsPayrollParts {
   };
 }
 
+export function computeUsPayrollForPeriod(
+  grossCents: number,
+  period: PayPeriod,
+  items?: UsStatutorySelection,
+): UsPayrollParts {
+  const gross = Math.max(0, Math.round(grossCents));
+  const periods = periodsInYear(period);
+  const annual = computeUsPayroll(gross * periods, items);
+  const ssEe = Math.round(annual.ssEe / periods);
+  const ssEr = Math.round(annual.ssEr / periods);
+  const medicareEe = Math.round(annual.medicareEe / periods);
+  const medicareEr = Math.round(annual.medicareEr / periods);
+  const additionalMedicare = Math.round(annual.additionalMedicare / periods);
+  const fit = Math.round(annual.fit / periods);
+  return {
+    wages: gross,
+    ssWages: Math.round(annual.ssWages / periods),
+    medicareWages: Math.round(annual.medicareWages / periods),
+    ssEe,
+    ssEr,
+    medicareEe,
+    medicareEr,
+    additionalMedicare,
+    fit,
+    eeTotal: fit + ssEe + medicareEe + additionalMedicare,
+    erTotal: ssEr + medicareEr,
+  };
+}
+
 export type UsW2Row = WageBasis & UsPayrollParts;
 
 export function usW2Rows(data: FinanceData, year: number, asOf?: string): UsW2Row[] {
+  const empById = new Map((data.employees ?? []).map((e) => [e.id, e]));
   return wageBasesForBooks(data, year, asOf).map((w) => {
+    const emp = empById.get(w.employeeId);
+    const items = emp ? resolveStatutoryToggles(emp) : undefined;
     // W-2 style: apply annual tables to YTD wages (SS wage base is annual).
-    const parts = computeUsPayroll(w.ytdGross);
+    const parts = computeUsPayroll(w.ytdGross, items);
     return { ...w, ...parts };
   });
 }

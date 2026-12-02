@@ -1375,6 +1375,7 @@ function RecurringCard() {
   const [recDay, setRecDay] = useState("1");
   const [recNextDate, setRecNextDate] = useState(todayIso());
   const [recMemo, setRecMemo] = useState("");
+  const [recTaxRate, setRecTaxRate] = useState("0");
   const [recActive, setRecActive] = useState(true);
 
   const activeBanks = useMemo(() => data.banks.filter((b) => !b.archived && !b.isSafekeeping), [data.banks]);
@@ -1400,6 +1401,7 @@ function RecurringCard() {
       setRecDay(String(Math.min(28, Number(today.slice(8, 10)) || 1)));
       setRecNextDate(today);
       setRecMemo("");
+      setRecTaxRate("0");
       setRecActive(true);
       return;
     }
@@ -1413,6 +1415,7 @@ function RecurringCard() {
     setRecDay(String(target.dayOfMonth || 1));
     setRecNextDate(target.nextDate || todayIso());
     setRecMemo(target.memo ?? "");
+    setRecTaxRate(String(target.taxRate ?? 0));
     setRecActive(target.active !== false);
   }
 
@@ -1457,6 +1460,7 @@ function RecurringCard() {
         dayOfMonth: dayNum,
         nextDate: recNextDate,
         active: recActive,
+        ...(recKind === "bill" && data.settings.taxEnabled ? { taxRate: Math.max(0, Number(recTaxRate) || 0) } : {}),
       });
       toast.success(editingRec === "new" ? `Added ${cleanName}.` : `Saved ${cleanName}.`);
       setEditingRec(null);
@@ -1934,10 +1938,26 @@ function RecurringCard() {
               </Field>
             ) : null}
             <div className={recKind === "bill" ? "sm:col-span-2" : undefined}>
-              <Field label="Expense account">
-                <AccountCombo valueId={recAccountId} type="expense" onChoose={(id) => setRecAccountId(id)} />
+              <Field label="Expense / category account">
+                <AccountCombo
+                  valueId={recAccountId}
+                  type={["expense", "asset", "liability", "equity"]}
+                  onChoose={(id) => setRecAccountId(id)}
+                />
               </Field>
             </div>
+            {recKind === "bill" && data.settings.taxEnabled ? (
+              <div className="sm:col-span-2">
+                <Field label="Tax % (optional — included in total)">
+                  <Input
+                    value={recTaxRate}
+                    onChange={(e) => setRecTaxRate(e.target.value)}
+                    inputMode="decimal"
+                    placeholder="0"
+                  />
+                </Field>
+              </div>
+            ) : null}
             <div className="sm:col-span-2">
               <Field label={recKind === "bill" ? "Vendor" : "Vendor / payee (optional)"}>
                 <PartyCombo

@@ -2,6 +2,45 @@
 
 export type FixedPlace = { top: number; left: number; width: number; maxHeight: number };
 
+let vvSynced = false;
+
+/** Keep `--vvh` and `--vvt` updated with window.visualViewport so dialogs & sheets clear soft keyboards. */
+export function syncVisualViewportCss(): () => void {
+  if (typeof window === "undefined") return () => {};
+  const apply = () => {
+    const vv = window.visualViewport;
+    const h = Math.max(240, Math.round(vv?.height ?? window.innerHeight));
+    const top = Math.max(0, Math.round(vv?.offsetTop ?? 0));
+    const root = document.documentElement.style;
+    root.setProperty("--vvh", `${h}px`);
+    root.setProperty("--vvt", `${top}px`);
+  };
+  apply();
+  if (vvSynced) return () => {};
+  vvSynced = true;
+  window.addEventListener("resize", apply);
+  window.visualViewport?.addEventListener("resize", apply);
+  window.visualViewport?.addEventListener("scroll", apply);
+  return () => {};
+}
+
+const portaledScrollCleanups = new WeakMap<HTMLElement, () => void>();
+
+/** Stop wheel/touchmove propagation on portaled lists/calendars so Radix RemoveScroll inside Dialogs does not block scrolling. */
+export function allowPortaledScroll(node: HTMLElement | null): void {
+  if (!node) return;
+  if (portaledScrollCleanups.has(node)) return;
+  const stop = (e: Event) => {
+    e.stopPropagation();
+  };
+  node.addEventListener("wheel", stop, { passive: true });
+  node.addEventListener("touchmove", stop, { passive: true });
+  portaledScrollCleanups.set(node, () => {
+    node.removeEventListener("wheel", stop);
+    node.removeEventListener("touchmove", stop);
+  });
+}
+
 function viewBox() {
   const vv = typeof window !== "undefined" ? window.visualViewport : null;
   return {

@@ -555,6 +555,13 @@ function computeCashBook(
     : undefined;
   const snapByBank = new Map((snap?.banks ?? []).map((b) => [b.bankId, b]));
 
+  const openingDateByBank = new Map<string, string>();
+  for (const journal of data.journals) {
+    if (journal.sourceType === "opening" && journal.sourceId) {
+      openingDateByBank.set(journal.sourceId, journal.date);
+    }
+  }
+
   for (const b of data.banks) {
     if (bankId ? b.id !== bankId : !activeBankIds.has(b.id)) continue;
     const snapRow = snapByBank.get(b.id);
@@ -563,6 +570,8 @@ function computeCashBook(
       freezeByBank.set(b.id, snap.through);
       continue;
     }
+    const opDate = openingDateByBank.get(b.id);
+    if (dateTo && opDate && opDate > dateTo) continue;
     opening += b.openingBalance;
   }
   if (snap && (bankId ? freezeByBank.has(bankId) : freezeByBank.size > 0)) {

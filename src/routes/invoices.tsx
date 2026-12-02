@@ -179,7 +179,7 @@ function InvoicesPage() {
       ...(canCollect ? [{ label: "Collect payment…", onSelect: () => setPayId(inv.id) }] : []),
       { label: "Print / PDF", icon: <Printer className="size-3.5" />, onSelect: () => void navigate({ to: "/print/$invoiceId", params: { invoiceId: inv.id } }) },
       ...(inv.customerId ? [{ label: "Open customer", onSelect: () => openTxn("customer", inv.customerId) }] : []),
-      ...(inv.status !== "void" && inv.status !== "paid"
+      ...(inv.status !== "void"
         ? [
             "separator" as const,
             {
@@ -421,7 +421,7 @@ function InvoicesPage() {
                           },
                         ]
                       : []),
-                    ...(inv.status !== "void" && inv.status !== "paid"
+                    ...(inv.status !== "void"
                       ? [
                           {
                             label: "Void",

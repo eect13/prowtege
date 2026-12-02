@@ -2,6 +2,23 @@
 
 All notable changes to **Prowtege** are documented in this file.
 
+## [5.8.3] - 2026-12-02
+
+### Added & Upgraded
+- **Per-Component Statutory Payroll Switches Across All 5 Regions (`types.ts`, `normalize.ts`, `ph-payroll.ts`, `us-payroll.ts`, `uk-paye.ts`, `au-bas.ts`, `sg-cpf.ts`, `statutory-payroll.ts`, `actions.ts`, `employees.tsx`):** Added individual employee & per-paycheck switches (with 2-column Gestalt layout and `All on` / `All off`) for **PH** (`SSS`, `PhilHealth`, `Pag-IBIG`, `BIR / TRAIN`), **US** (`FIT`, `Social Security`, `Medicare`), **UK** (`PAYE`, `NI EE`, `NI ER`), **AU** (`PAYG`, `Medicare levy`, `Super Guarantee`), and **SG** (`CPF EE`, `CPF ER`), wired into live `PayPreview`, `payEmployee` / `payEmployees` balanced GL posting (lazily provisioning `2214` and `5310`), and W-2/PAYE/PAYG/CPF/1601-C reports.
+- **2026–27 AU & 2026 SG Tax Formula Updates (`au-bas.ts`, `sg-cpf.ts`, `regional-reports.tsx`):** Updated Australia 2026–27 ATO PAYG second bracket (`16%` → `15%`), Medicare levy single low-income exemption (`A$28,011` / `A$35,013` shade-in), and Superannuation Guarantee maximum contribution base (`A$270,830/yr`), plus 2026 Singapore CPF graduated ordinary-wage employee brackets (`<=S$50`, `S$50–S$500`, `S$500–S$750`, `>S$750`) under the `S$8,000` ceiling.
+- **Mobile Scrollability, Landscape Layout & Consistent Date/Month Pickers (`index.html`, `AndroidManifest.xml`, `place-fixed.ts`, `dialog.tsx`, `sheet.tsx`, `global-period-bar.tsx`, `date-input.tsx`, `forecast.tsx`, `styles.css`):** Refactored `.dialog-sheet` into a sticky-header/sticky-footer flex layout with bounded `.dialog-scroll-body`, added `adjustResize` + `interactive-widget=resizes-content` + `--vvh`/`--vvt` visual viewport tracking, fixed Radix `RemoveScroll` on portaled combobox lists, added mobile landscape CSS bounds (`max-height: 540px`), separated touch text input focus from `<DateCal>` modal icon activation, and replaced the last native `<input type="month">` in **Forecast → Budget item** with a themed `<MonthInput>`.
+
+### Fixed & Audited
+- **Accounting & Payroll Accuracy (`actions.ts`, `ledger.ts`, `register.ts`, `ph-bir.ts`, `payroll-posts.ts`, `account-combo.tsx`, `banks.tsx`, `index.tsx`, `bills.tsx`, `invoices.tsx`, `party-new.tsx`, `record-sheet.tsx`, `post-dialog.tsx`, `settings.tsx`):**
+  - Fixed `AccountCombo` `createType` on **Banks → Record** deposits (`"income"` instead of `"expense"`) and allowed non-bank category accounts (`asset`, `liability`, `equity`, `expense`) on Vendor Bills.
+  - Fixed reconciled memo-only edits in `updateJournalEntry` so unchanged accounts/banks keep `recon: "reconciled"` and `reconHistory` intact; refreshed Transfer `"Transfer A → B"` descriptions when banks change.
+  - Tied mid-year bank `openingBalance` in `cashBook` to the opening journal `date <= dateTo` and exposed optional **Opening date** in **Add bank**.
+  - Added Tax-exclusive/inclusive toggle on vendor `PartyBillDialog`, editable Category/Reference/VAT breakdown on `BillBody`, optional `Tax %` on recurring bills, `"Add tax"` wording in `PostDialog`, and Void access on paid invoices/bills.
+  - Allowed voiding stale/uncleared prior-period checks, receipts, invoices, and bills into an open reversal period while blocking document dates moved after recorded payments and blocking `reopenBooks` on archived/packed years; excluded employee shadow vendors from Out Payee lists and future PDCs from `todayIso()` cash/pending totals on Desk & Banks.
+  - Excluded `"13th"`/`"bonus"` memos from 13th-month `postedGrossInYear`, respected historical `revDate <= to` check on voided paychecks, and kept FX table `rowKey` unique.
+- **Verification:** Verified `node scripts/sync-version.mjs --check` (`5.8.3`), `tsc --noEmit`, `29` Vitest files (`154` tests including `v583-audit.test.ts`), `5 / 5` Cargo tests, Vite production build, and all 6 live Playwright suites (`verify-v583-audit.mjs` across desktop `1280×800`, portrait `360×800` / `390×844`, and landscape `800×360` / `844×390`, plus v5.8.2–v5.8 regression suites) with zero errors.
+
 ## [5.8.2] - 2026-12-02
 
 ### Fixed & Audited

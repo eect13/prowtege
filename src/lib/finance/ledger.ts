@@ -92,13 +92,15 @@ export function safekeepingCash(data: FinanceData, asOf?: string): number {
 export function pendingChecksTotal(
   data: FinanceData,
   bankId?: string,
-  opts?: { activeOnly?: boolean; excludeSafekeeping?: boolean },
+  opts?: { activeOnly?: boolean; excludeSafekeeping?: boolean; asOf?: string },
 ): number {
   const byId = opts?.activeOnly || opts?.excludeSafekeeping ? getFinanceIndex(data).banksById : null;
   let sum = 0;
   for (const c of data.checks) {
     if (c.status !== "pending") continue;
     if (bankId && c.bankId !== bankId) continue;
+    const effDate = c.postDate || c.issueDate;
+    if (opts?.asOf && effDate && effDate > opts.asOf) continue;
     if (byId) {
       const bank = byId.get(c.bankId);
       if (opts?.activeOnly && (!bank || bank.archived)) continue;
@@ -109,10 +111,12 @@ export function pendingChecksTotal(
   return sum;
 }
 
-export function pendingByBankId(data: FinanceData): Record<string, number> {
+export function pendingByBankId(data: FinanceData, asOf?: string): Record<string, number> {
   const out: Record<string, number> = {};
   for (const c of data.checks) {
     if (c.status !== "pending") continue;
+    const effDate = c.postDate || c.issueDate;
+    if (asOf && effDate && effDate > asOf) continue;
     out[c.bankId] = (out[c.bankId] ?? 0) + c.amount;
   }
   return out;
