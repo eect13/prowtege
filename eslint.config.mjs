@@ -28,7 +28,7 @@ export default tseslint.config(
   {
     files: ["**/*.{ts,tsx,js,jsx,mjs,cjs}"],
     languageOptions: {
-      ecmaVersion: 2022,
+      ecmaVersion: 2023,
       globals: { ...globals.browser, ...globals.node },
     },
     plugins: {

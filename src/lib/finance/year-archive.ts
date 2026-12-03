@@ -9,6 +9,7 @@ export interface YearArchive {
   version: 1;
   through: string;
   condensedJournalId?: string;
+  condensedJournalIds?: string[];
   savedAt: string;
   companyName: string;
   invoices: Invoice[];
@@ -66,11 +67,18 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
 
   const journalDateById = new Map(data.journals.map((j) => [j.id, j.date]));
   const receiptsByInvoice = new Map<string, Receipt[]>();
+  const addReceiptInvoice = (iid: string, r: Receipt) => {
+    if (!iid) return;
+    const list = receiptsByInvoice.get(iid);
+    if (list) list.push(r);
+    else receiptsByInvoice.set(iid, [r]);
+  };
   for (const r of data.receipts) {
-    if (!r.invoiceId) continue;
-    const list = receiptsByInvoice.get(r.invoiceId) ?? [];
-    list.push(r);
-    receiptsByInvoice.set(r.invoiceId, list);
+    if (r.applications && r.applications.length > 0) {
+      for (const app of r.applications) addReceiptInvoice(app.invoiceId, r);
+    } else if (r.invoiceId) {
+      addReceiptInvoice(r.invoiceId, r);
+    }
   }
   const jWithin = (id?: string) => !id || (journalDateById.get(id) ?? "") <= throughDate;
 
@@ -107,7 +115,7 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
     return !revDate || revDate <= throughDate;
   };
 
-  const dropInvoices = new Set(
+  const eligibleInvoiceIds = new Set(
     data.invoices
       .filter((i) => {
         if ((i.status !== "paid" && i.status !== "void") || i.date > throughDate) return false;
@@ -130,6 +138,14 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
       })
       .map((i) => i.id),
   );
+  // Any invoice sharing a grouped payment receipt with a still-kept invoice stays live so the receipt stays intact.
+  const dropInvoices = new Set(eligibleInvoiceIds);
+  for (const id of eligibleInvoiceIds) {
+    const linked = receiptsByInvoice.get(id) ?? [];
+    if (linked.some((r) => (r.applications ?? []).some((app) => !eligibleInvoiceIds.has(app.invoiceId)))) {
+      dropInvoices.delete(id);
+    }
+  }
   const dropReceipts = new Set(
     data.receipts
       .filter((r) => {
@@ -137,7 +153,12 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
         if (keptStatementLines.has(`${r.kind === "payment" ? "payment" : "receipt"}:${r.id}`)) return false;
         // Keep unreconciled posted receipts live on reconciled banks so deposits in transit still clear.
         if (r.status !== "void" && mustKeepForRecon(r.bankId, r.recon)) return false;
-        if (r.invoiceId) return dropInvoices.has(r.invoiceId);
+        const linkedInvIds = r.applications && r.applications.length > 0
+          ? r.applications.map((a) => a.invoiceId)
+          : r.invoiceId
+            ? [r.invoiceId]
+            : [];
+        if (linkedInvIds.length > 0) return linkedInvIds.every((iid) => dropInvoices.has(iid));
         if (r.date > throughDate || !jWithin(r.journalId) || !jWithin(r.reversalJournalId)) return false;
         if (r.kind === "cash-sale") return true;
         if (r.kind === "safekeep" && (r.status === "posted" || r.status === "void")) return true;
@@ -242,21 +263,52 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
 
   const beforeBytes = utf8Size(data);
   let journals = data.journals.filter((j) => !dropJournalIds.has(j.id));
-  const nets = netsOf(droppedJournals);
-  let condensedJournalId: string | undefined;
-  if (nets.size > 0) {
-    const lines = [...nets.entries()].map(([accountId, net]) =>
+
+  // Partition condensed nets by active closeHistory boundaries so Register snapshotting
+  // (`freezeByBank`), historical Balance Sheets (`asOf < throughDate`), and date-filtered P&L stay accurate.
+  const boundaries = Array.from(
+    new Set([
+      ...(data.closeHistory ?? [])
+        .filter((s) => !s.reopenedAt && s.through && s.through < throughDate)
+        .map((s) => s.through),
+      throughDate,
+    ]),
+  ).sort();
+  const buckets = new Map<string, JournalEntry[]>();
+  for (const j of droppedJournals) {
+    const bucketDate = boundaries.find((b) => j.date <= b) ?? throughDate;
+    const list = buckets.get(bucketDate);
+    if (list) list.push(j);
+    else buckets.set(bucketDate, [j]);
+  }
+  const condensedJournals: JournalEntry[] = [];
+  for (const boundary of boundaries) {
+    const slice = buckets.get(boundary);
+    if (!slice || slice.length === 0) continue;
+    const sliceNets = netsOf(slice);
+    if (sliceNets.size === 0) continue;
+    let minDate = slice[0]!.date || boundary;
+    for (const j of slice) {
+      if (j.date && j.date < minDate) minDate = j.date;
+    }
+    const lines = [...sliceNets.entries()].map(([accountId, net]) =>
       net > 0 ? { accountId, debit: net, credit: 0 } : { accountId, debit: 0, credit: -net },
     );
-    const condensed = makeJournal({
-      date: throughDate,
-      description: `Condensed books through ${throughDate}`,
-      sourceType: "condensed",
-      sourceId: throughDate,
-      lines,
-    });
-    condensedJournalId = condensed.id;
-    journals = [condensed, ...journals];
+    condensedJournals.push(
+      makeJournal({
+        date: boundary,
+        description: `Condensed books ${minDate}..${boundary}`,
+        sourceType: "condensed",
+        sourceId: boundary,
+        lines,
+      }),
+    );
+  }
+  const condensedJournalIds = condensedJournals.map((j) => j.id);
+  const condensedJournalId =
+    condensedJournals.find((j) => j.sourceId === throughDate)?.id ?? condensedJournals.at(-1)?.id;
+  if (condensedJournals.length > 0) {
+    journals = [...condensedJournals, ...journals];
   }
 
   const archive: YearArchive = {
@@ -264,6 +316,7 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
     version: 1,
     through: throughDate,
     ...(condensedJournalId ? { condensedJournalId } : {}),
+    ...(condensedJournalIds.length > 0 ? { condensedJournalIds } : {}),
     savedAt: new Date().toISOString(),
     companyName: data.settings.companyName ?? "",
     invoices: data.invoices.filter((i) => dropInvoices.has(i.id)),
@@ -338,6 +391,9 @@ export function parseYearArchive(raw: string): YearArchive {
     ...(typeof o.condensedJournalId === "string" && o.condensedJournalId
       ? { condensedJournalId: o.condensedJournalId }
       : {}),
+    ...(Array.isArray(o.condensedJournalIds) && o.condensedJournalIds.length > 0
+      ? { condensedJournalIds: o.condensedJournalIds.filter((id): id is string => typeof id === "string" && Boolean(id)) }
+      : {}),
     savedAt: typeof o.savedAt === "string" ? o.savedAt : "",
     companyName: typeof o.companyName === "string" ? o.companyName : "",
     invoices: list(o.invoices),
@@ -360,26 +416,40 @@ export function restoreClosedYear(data: FinanceData, archive: YearArchive): Fina
     throw new Error("This year is already in the open file.");
   }
   const archivedNets = netsOf(archive.journals);
-  const condensed =
-    (archive.condensedJournalId
-      ? data.journals.find((j) => j.sourceType === "condensed" && j.id === archive.condensedJournalId)
-      : undefined) ??
-    data.journals.find(
-      (j) =>
-        j.sourceType === "condensed" &&
-        j.sourceId === archive.through &&
-        sameNets(archivedNets, journalNets(j)),
-    ) ??
-    data.journals.find((j) => j.sourceType === "condensed" && j.sourceId === archive.through);
+  const idList =
+    archive.condensedJournalIds && archive.condensedJournalIds.length > 0
+      ? archive.condensedJournalIds
+      : archive.condensedJournalId
+        ? [archive.condensedJournalId]
+        : [];
+  let matchedCondensed: JournalEntry[] = [];
+  if (idList.length > 0) {
+    const idSet = new Set(idList);
+    matchedCondensed = data.journals.filter((j) => j.sourceType === "condensed" && idSet.has(j.id));
+  }
+  if (matchedCondensed.length === 0) {
+    const fallback =
+      data.journals.find(
+        (j) =>
+          j.sourceType === "condensed" &&
+          j.sourceId === archive.through &&
+          sameNets(archivedNets, journalNets(j)),
+      ) ?? data.journals.find((j) => j.sourceType === "condensed" && j.sourceId === archive.through);
+    if (fallback) matchedCondensed = [fallback];
+  }
+  const matchedNets = netsOf(matchedCondensed);
   if (archivedNets.size === 0) {
-    if (condensed) throw new Error("This year file does not match the summary in the open file.");
-  } else if (!condensed || !sameNets(archivedNets, journalNets(condensed))) {
+    if (matchedCondensed.length > 0 && matchedNets.size > 0) {
+      throw new Error("This year file does not match the summary in the open file.");
+    }
+  } else if (matchedCondensed.length === 0 || !sameNets(archivedNets, matchedNets)) {
     throw new Error(
-      condensed
+      matchedCondensed.length > 0
         ? "This year file does not match the summary in the open file."
         : "No packed summary for that date is in this file.",
     );
   }
+  const removeCondensedIds = new Set(matchedCondensed.map((j) => j.id));
   const haveInvoice = new Set(data.invoices.map((i) => i.id));
   const haveBill = new Set(data.bills.map((b) => b.id));
   const haveReceipt = new Set(data.receipts.map((r) => r.id));
@@ -392,7 +462,7 @@ export function restoreClosedYear(data: FinanceData, archive: YearArchive): Fina
     receipts: [...data.receipts, ...archive.receipts.filter((r) => !haveReceipt.has(r.id))],
     checks: [...data.checks, ...archive.checks.filter((c) => !haveCheck.has(c.id))],
     journals: [
-      ...data.journals.filter((j) => j.id !== condensed?.id),
+      ...data.journals.filter((j) => !removeCondensedIds.has(j.id)),
       ...archive.journals,
     ],
     reconHistory: [...(data.reconHistory ?? []), ...archive.reconHistory.filter((r) => !haveRecon.has(r.id))],

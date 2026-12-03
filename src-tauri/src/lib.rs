@@ -34,7 +34,6 @@ pub fn run() {
             db::db_save_company_delta,
             db::db_save_workspace_meta,
             db::db_search_fts,
-            db::db_page_journals,
             db::db_checkpoint,
         ])
         .setup(|app| {

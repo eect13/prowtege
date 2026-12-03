@@ -1,5 +1,5 @@
 import { makeJournal, trialBalance } from "./ledger";
-import { computePhPayroll, periodPayAmount, PH_PAYROLL_CODES } from "./ph-payroll";
+import { computePhPayroll, periodPayAmount } from "./ph-payroll";
 import type {
   Account,
   AuditEvent,
@@ -923,6 +923,8 @@ export function createSeed(): FinanceData {
         const payDate25 = iso(y, m, 25);
         if (emp.hireDate > payDate25) continue;
         if (emp.payType === "hourly") {
+          const payDate10 = iso(y, m, 10);
+          if (emp.hireDate <= payDate10) postEmployeeCheck(emp, payDate10, emp.rate * 80, "biweekly");
           postEmployeeCheck(emp, payDate25, emp.rate * 80, "biweekly");
         } else if (emp.payPeriod === "semimonthly") {
           const half = periodPayAmount(emp.rate, "semimonthly", "salary");
@@ -1030,17 +1032,53 @@ export function createSeed(): FinanceData {
           });
         }
 
+        const plAccounts = new Map(
+          accounts.filter((a) => a.type === "income" || a.type === "expense").map((a) => [a.id, a]),
+        );
+        const plNetById = new Map<string, number>();
+        for (const j of journals) {
+          if (j.date > monthEnd) continue;
+          for (const l of j.lines) {
+            const acct = plAccounts.get(l.accountId);
+            if (!acct) continue;
+            // Credit-normal positive for income, negative for expense (credit - debit = net contribution to Retained Earnings)
+            const delta = l.credit - l.debit;
+            if (delta !== 0) plNetById.set(acct.id, (plNetById.get(acct.id) ?? 0) + delta);
+          }
+        }
+        const closeLines: Array<{ accountId: string; debit: number; credit: number; memo?: string }> = [];
+        let fyNetIncome = 0;
+        for (const [acctId, netCr] of plNetById) {
+          if (netCr === 0) continue;
+          fyNetIncome += netCr;
+          if (netCr > 0) {
+            closeLines.push({ accountId: acctId, debit: netCr, credit: 0, memo: `Close FY ${y} P&L` });
+          } else {
+            closeLines.push({ accountId: acctId, debit: 0, credit: -netCr, memo: `Close FY ${y} P&L` });
+          }
+        }
+        if (fyNetIncome > 0) {
+          closeLines.push({ accountId: IDS.retained, debit: 0, credit: fyNetIncome, memo: `FY ${y} net income to Retained Earnings` });
+        } else if (fyNetIncome < 0) {
+          closeLines.push({ accountId: IDS.retained, debit: -fyNetIncome, credit: 0, memo: `FY ${y} net loss to Retained Earnings` });
+        }
+        if (closeLines.length === 0) {
+          closeLines.push(
+            ...closeBanks.map((cb) => ({
+              accountId: IDS.equity,
+              debit: 0,
+              credit: 0,
+              memo: `${cb.nickname} ${(cb.balance / 100).toFixed(2)}`,
+            })),
+          );
+        }
+
         const jCloseId = `jrn-close-${y}`;
         pushJournal(jCloseId, {
           date: monthEnd,
-          description: `Close through ${monthEnd}`,
+          description: `Fiscal year-end close through ${monthEnd}`,
           sourceType: "close",
-          lines: closeBanks.map((cb) => ({
-            accountId: IDS.equity,
-            debit: 0,
-            credit: 0,
-            memo: `${cb.nickname} ${(cb.balance / 100).toFixed(2)}`,
-          })),
+          lines: closeLines,
         });
 
         // Compute exact TB totals as of year-end
@@ -1070,6 +1108,7 @@ export function createSeed(): FinanceData {
           closedAt: Date.UTC(y, 11, 31, 19, 0, 0),
           journalId: jCloseId,
           packetPrinted: true,
+          fiscalYearClosed: true,
           banks: closeBanks,
           ar: 0,
           ap: 0,
@@ -1126,8 +1165,6 @@ export function createSeed(): FinanceData {
       active: true,
     },
   ];
-
-  void PH_PAYROLL_CODES;
 
   return {
     settings: {

@@ -1160,7 +1160,7 @@ function PostDialog({
                     ? "Pay an open vendor bill"
                     : "Direct bank expense or card purchase"}
               </span>
-              <div className="inline-flex rounded-full border border-border/60 bg-background p-0.5 shadow-xs" role="group" aria-label="Out transaction mode">
+              <div className="inline-flex rounded-full border border-border/60 bg-background p-1 shadow-xs" role="group" aria-label="Out transaction mode">
                 {(
                   [
                     { id: "check", label: "Check" },
@@ -1185,7 +1185,7 @@ function PostDialog({
                         }
                       }}
                       className={cn(
-                        "min-h-8 rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                        "min-h-8 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
                         active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                       )}
                     >
@@ -1232,6 +1232,7 @@ function PostDialog({
               <CustomerPayment
                 receiptId={edit?.kind === "payment" ? edit.sourceId : undefined}
                 onClose={onClose}
+                embedded
               />
             </div>
           ) : edit?.kind === "bill-payment" ? (

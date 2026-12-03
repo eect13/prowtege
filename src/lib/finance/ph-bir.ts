@@ -289,7 +289,7 @@ export function withholding1601cRows(
   const checks = [...(data.checks ?? [])]
     .filter((c) => c.employeeId)
     .filter((c) => {
-      const date = c.issueDate;
+      const date = c.postDate || c.issueDate;
       if (!date || date < from || date > to) return false;
       if (c.status === "voided" || c.status === "bounced") {
         const revDate =
@@ -300,12 +300,12 @@ export function withholding1601cRows(
       }
       return true;
     })
-    .sort((a, b) => a.issueDate.localeCompare(b.issueDate) || a.id.localeCompare(b.id));
+    .sort((a, b) => (a.postDate || a.issueDate).localeCompare(b.postDate || b.issueDate) || a.id.localeCompare(b.id));
 
   for (const check of checks) {
     const emp = check.employeeId ? empById.get(check.employeeId) : undefined;
     const parts = paycheckStatutoryParts(data, check, { codes, journalsById });
-    const date = check.issueDate;
+    const date = check.postDate || check.issueDate;
     const period = date.slice(0, 7);
     rows.push({
       Period: period,

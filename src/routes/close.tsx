@@ -13,6 +13,7 @@ import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue } from "@/components/list-filters";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { SmartDataTable } from "@/components/smart-data-table";
+import { ShopTick } from "@/components/shop-tick";
 import { useColVisible, viewColumnExtra } from "@/components/column-chips";
 import { useListView } from "@/components/view-toggle";
 import { Money } from "@/components/money";
@@ -260,20 +261,25 @@ function ClosePage() {
       ) : null}
 
       <div className="mt-6 space-y-3">
-        <label className="flex items-start gap-2.5 text-sm cursor-pointer select-none">
-          <input
-            type="checkbox"
-            className="mt-0.5 size-4 rounded border-border accent-primary"
-            checked={closeFiscalYear}
-            onChange={(e) => setCloseFiscalYear(e.target.checked)}
-          />
-          <span>
+        <div className="flex min-h-11 items-start gap-2.5 text-sm select-none">
+          <div className="-m-2 shrink-0">
+            <ShopTick
+              checked={closeFiscalYear}
+              onChange={setCloseFiscalYear}
+              label="Close fiscal year to Retained Earnings (3100)"
+            />
+          </div>
+          <button
+            type="button"
+            className="min-w-0 flex-1 text-left cursor-pointer"
+            onClick={() => setCloseFiscalYear((prev) => !prev)}
+          >
             <span className="font-medium text-foreground">Close fiscal year to Retained Earnings (3100)</span>
             <span className="block text-xs text-muted-foreground">
               Zeros all Income &amp; Expense accounts into 3100 Retained Earnings at {formatDate(through)} (leave unchecked for monthly closes; auto-checked at fiscal year-end).
             </span>
-          </span>
-        </label>
+          </button>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={() => setClosing(true)} disabled={!check.ok || !packetPrinted}>
             Close books

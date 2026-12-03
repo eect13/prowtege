@@ -106,11 +106,11 @@ export function PartyCombo({
 
   return (
     <div ref={wrapRef} className="relative w-full min-w-0">
-      <div className="relative w-full min-w-0">
+      <div className="relative w-full min-w-0 rounded-xl bg-card">
         {ghost ? (
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-y-0 left-0 right-0 flex items-center overflow-hidden border border-transparent px-3 text-base whitespace-pre md:text-sm"
+            className="pointer-events-none absolute inset-y-0 left-0 right-0 flex items-center overflow-hidden border border-transparent px-3 text-sm whitespace-pre"
           >
             <span className="invisible">{query}</span>
             <span className="truncate text-muted-foreground/60">{ghost}</span>

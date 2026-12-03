@@ -4,7 +4,7 @@
  * Verify `dist/index.html` points to the hashed SPA bundle (never `/src/main.tsx`),
  * and synthesize a clean fallback if missing.
  */
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 const root = dirname(import.meta.dirname);
@@ -46,6 +46,12 @@ if (!js) {
   process.exit(1);
 }
 
+const bootSrc = join(root, "public", "boot.js");
+const bootDest = join(staticDir, "boot.js");
+if (!existsSync(bootDest) && existsSync(bootSrc)) {
+  copyFileSync(bootSrc, bootDest);
+}
+
 const html = `<!doctype html>
 <html lang="en" class="antialiased">
   <head>
@@ -58,41 +64,7 @@ const html = `<!doctype html>
     <link rel="icon" type="image/svg+xml" href="./favicon-dark.svg" media="(prefers-color-scheme: dark)" />
     <link rel="icon" type="image/png" sizes="32x32" href="./icon-32.png" />
     ${css ? `<link rel="stylesheet" href="./assets/${css}" />` : ""}
-    <script>
-      (function () {
-        try {
-          var k = "prowtege-theme";
-          var t = localStorage.getItem(k);
-          if (t !== "light" && t !== "dark") {
-            var legacy = localStorage.getItem("finance-manager-theme");
-            t = legacy === "light" || legacy === "dark" ? legacy : window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
-          }
-          var d = t === "dark";
-          var r = document.documentElement;
-          r.classList.toggle("dark", d);
-          r.style.colorScheme = d ? "dark" : "light";
-        } catch (e) {}
-      })();
-    </script>
-    <script>
-      (function () {
-        try {
-          document.documentElement.setAttribute("data-list-density", "comfortable");
-        } catch (e) {}
-      })();
-    </script>
-    <script>
-      (function () {
-        try {
-          var v = localStorage.getItem("prowtege-ui-zoom") ?? localStorage.getItem("finance-manager-ui-zoom");
-          var n = v == null || v === "" ? 1 : Number(v);
-          if (!isFinite(n)) n = 1;
-          n = Math.min(1.5, Math.max(0.75, Math.round(n / 0.05) * 0.05));
-          n = Number(n.toFixed(2));
-          document.documentElement.style.setProperty("--app-ui-zoom", String(n));
-        } catch (e) {}
-      })();
-    </script>
+    <script src="./boot.js"></script>
   </head>
   <body class="bg-background text-foreground">
     <div id="prowtege-root">Opening the books…</div>

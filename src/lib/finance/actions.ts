@@ -1,5 +1,5 @@
 import { newId } from "./ids";
-import { formatMoney, todayIso } from "./format";
+import { dueDateFromTerms, formatMoney, stepMonthAnchored, todayIso } from "./format";
 import { runtimeDevicePhrase } from "../runtime";
 import {
   bankBookBalance,
@@ -77,9 +77,9 @@ import {
   journalLegRecon,
   type AuditEvent,
   type CloseSnapshot,
+  type ReceiptApplication,
   type ReconStatement,
 } from "./types";
-import { addMonths, format, parseISO } from "date-fns";
 
 function assertOpenPeriod(data: FinanceData, date: string): boolean {
   const closed = (data.settings?.closedThrough ?? "").trim();
@@ -1013,27 +1013,159 @@ export function recordInvoicePayment(data: FinanceData, input: RecordInvoicePaym
     }
   }, data, [input.date], "invoice-payment", `Payment ${invoice.number}`);
 }
+function receiptApplications(receipt: Pick<Receipt, "invoiceId" | "paymentId" | "amount" | "applications">): ReceiptApplication[] {
+  if (receipt.applications && receipt.applications.length > 0) return receipt.applications;
+  if (receipt.invoiceId && receipt.paymentId) {
+    return [{ invoiceId: receipt.invoiceId, paymentId: receipt.paymentId, amount: receipt.amount }];
+  }
+  return [];
+}
+
 export function applyCustomerPayments(data: FinanceData, input: ApplyCustomerPaymentsInput): FinanceData {
   assertOpenPeriod(data, input.date);
-  let next = data;
-  for (const app of input.applications) {
-    if (app.amount <= 0) continue;
-    next = recordInvoicePayment(next, {
-      invoiceId: app.invoiceId,
+  const aggregated = new Map<string, number>();
+  for (const rawApp of input.applications) {
+    const amt = Math.round(rawApp.amount);
+    if (!Number.isSafeInteger(amt) || amt <= 0) continue;
+    aggregated.set(rawApp.invoiceId, (aggregated.get(rawApp.invoiceId) ?? 0) + amt);
+  }
+  const apps = [...aggregated.entries()].map(([invoiceId, amount]) => ({ invoiceId, amount }));
+  if (apps.length === 0) return data;
+  if (apps.length === 1) {
+    return recordInvoicePayment(data, {
+      invoiceId: apps[0]!.invoiceId,
       date: input.date,
-      amount: app.amount,
+      amount: apps[0]!.amount,
       bankId: input.bankId,
       memo: input.memo,
       method: input.method,
-      checkNumber: input.checkNumber
+      checkNumber: input.checkNumber,
     });
   }
-  return next;
+
+  const bank = assertActiveBank(data, input.bankId);
+  const method = input.method ?? "cash";
+  const checkNumber = input.checkNumber?.trim() ?? "";
+  if (methodNeedsReference(method) && !checkNumber) {
+    throw new Error(`Enter the ${methodLabel(method).toLowerCase()} reference.`);
+  }
+  const ar = data.accounts.find((a) => a.code === "1200");
+  if (!ar) throw new Error("AR account missing");
+
+  const invById = new Map(data.invoices.map((i) => [i.id, i]));
+  const builtApps: ReceiptApplication[] = [];
+  const appByInvoice = new Map<string, ReceiptApplication>();
+  const invNumbers: string[] = [];
+  let primaryCustomerId = "";
+  let totalAmount = 0;
+
+  for (const app of apps) {
+    const inv = invById.get(app.invoiceId);
+    if (!inv) throw new Error("Invoice not found");
+    if (inv.status === "draft") throw new Error("Post or send this draft invoice before recording payment.");
+    if (inv.status === "void" || inv.status === "paid") throw new Error("Invoice cannot accept payment");
+    const due = invoiceBalance(data, inv.id);
+    if (due <= 0) throw new Error("Nothing left to collect");
+    if (app.amount > due) {
+      throw new Error(`Payment exceeds remaining invoice balance of ${formatMoney(due, data.settings.currency)}.`);
+    }
+    if (!primaryCustomerId) primaryCustomerId = inv.customerId;
+    const entry: ReceiptApplication = { invoiceId: inv.id, paymentId: newId(), amount: app.amount };
+    builtApps.push(entry);
+    appByInvoice.set(inv.id, entry);
+    invNumbers.push(inv.number);
+    totalAmount += app.amount;
+  }
+
+  const customer = primaryCustomerId ? data.customers.find((c) => c.id === primaryCustomerId) : undefined;
+  const customerName = customer?.name ?? invNumbers[0] ?? "";
+  const receiptId = newId();
+  const checkBit =
+    method === "check"
+      ? `Check ${checkNumber} `
+      : method === "card"
+        ? `Card ${checkNumber} `
+        : method === "echeck"
+          ? `e-Check ${checkNumber} `
+          : "";
+  const invSummary = invNumbers.join(", ");
+  const journal = makeJournal({
+    date: input.date,
+    description: `${checkBit}Payment ${invSummary} — ${customerName}`.trim(),
+    sourceType: "payment",
+    sourceId: receiptId,
+    lines: [
+      { accountId: bank.accountId, debit: totalAmount, credit: 0 },
+      { accountId: ar.id, debit: 0, credit: totalAmount },
+    ],
+  });
+
+  const nextInvoices = data.invoices.map((inv) => {
+    const app = appByInvoice.get(inv.id);
+    if (!app) return inv;
+    const payments = [
+      ...inv.payments,
+      { id: app.paymentId, date: input.date, amount: app.amount, bankId: bank.id, journalId: journal.id },
+    ];
+    const paid = payments.reduce((s, p) => s + p.amount, 0);
+    const invTot = invoiceTotal(data, inv.id);
+    const status: Invoice["status"] = paid >= invTot ? "paid" : "partial";
+    return { ...inv, payments, status };
+  });
+
+  const receipt: Receipt = {
+    id: receiptId,
+    number: nextReceiptNumber(data, input.date),
+    date: input.date,
+    kind: "payment",
+    method,
+    checkNumber,
+    customerId: primaryCustomerId,
+    receivedFrom: customerName,
+    bankId: bank.id,
+    lines: [],
+    invoiceId: builtApps[0]!.invoiceId,
+    paymentId: builtApps[0]!.paymentId,
+    applications: builtApps,
+    amount: totalAmount,
+    taxRate: 0,
+    status: "posted",
+    memo: input.memo || `Payment ${invSummary}`,
+    journalId: journal.id,
+    sortOrder: data.receipts.length,
+    recon: "pending",
+    createdAt: journal.createdAt,
+  };
+
+  return finalizePeriodMutation(
+    {
+      ...data,
+      invoices: nextInvoices,
+      receipts: [...data.receipts, receipt],
+      journals: [...data.journals, journal],
+      nextNumbers: {
+        ...data.nextNumbers,
+        receipt: data.nextNumbers.receipt + 1,
+      },
+    },
+    data,
+    [input.date],
+    "invoice-payment",
+    `Payment ${invSummary}`,
+  );
 }
 export function voidInvoice(data: FinanceData, id: string, date = todayIso()): FinanceData {
   const invoice = data.invoices.find((i) => i.id === id);
   if (!invoice) throw new Error("Invoice not found");
   if (invoice.status === "void") return data;
+  const groupedConflict = data.receipts.find(
+    (r) => r.status === "posted" && r.applications && r.applications.length > 1 && r.applications.some((a) => a.invoiceId === id),
+  );
+  if (groupedConflict) {
+    throw new Error(
+      `Payment receipt ${groupedConflict.number} covers multiple invoices. Void or delete receipt ${groupedConflict.number} first.`,
+    );
+  }
   const childReceipts = data.receipts.filter((r) => r.invoiceId === id && r.status === "posted");
   assertOpenPeriod(data, date);
   for (const r of childReceipts) {
@@ -1082,6 +1214,14 @@ export function voidInvoice(data: FinanceData, id: string, date = todayIso()): F
 export function removeInvoice(data: FinanceData, id: string): FinanceData {
   const invoice = data.invoices.find((i) => i.id === id);
   if (!invoice) throw new Error("Invoice not found");
+  const groupedConflict = data.receipts.find(
+    (r) => r.applications && r.applications.length > 1 && r.applications.some((a) => a.invoiceId === id),
+  );
+  if (groupedConflict) {
+    throw new Error(
+      `Payment receipt ${groupedConflict.number} covers multiple invoices. Void or delete receipt ${groupedConflict.number} first.`,
+    );
+  }
   const related = data.receipts.filter((r) => r.invoiceId === id);
   const dates = [invoice.date, ...invoice.payments.map((p) => p.date), ...related.map((r) => r.date)];
   for (const d of dates) assertOpenPeriod(data, d);
@@ -1202,141 +1342,6 @@ export function createCashSale(data: FinanceData, input: CreateCashSaleInput): F
   }, data, [input.date], "cash-sale", `Receipt ${number}`);
 }
 
-export function safekeepCheck(
-  data: FinanceData,
-  input: {
-    date: string;
-    postDate?: string;
-    receivedFrom: string;
-    customerId?: string;
-    checkNumber: string;
-    issuingBank?: string;
-    amount: number;
-    bankId?: string;
-    accountId?: string;
-    notes?: string;
-  },
-): FinanceData {
-  assertOpenPeriod(data, input.date);
-  const receivedFrom = String(input.receivedFrom ?? "").trim();
-  if (!receivedFrom) throw new Error("Enter who the check was received from.");
-  const checkNumber = String(input.checkNumber ?? "").trim();
-  if (!checkNumber) throw new Error("Enter the check number.");
-  const amount = assertPositiveCents(input.amount);
-  const id = newId();
-  const number = nextReceiptNumber(data, input.date);
-  const postDate = input.postDate?.trim() || input.date;
-  const fallbackAcct =
-    data.accounts.find((a) => a.code === "4000") ??
-    data.accounts.find((a) => a.type === "income") ??
-    data.accounts.find((a) => !a.bankId && a.code !== "1200" && a.code !== "2000");
-  const explicitAccountId = input.accountId?.trim();
-  const accountId = explicitAccountId
-    ? assertCategoryAccount(data, explicitAccountId, "Deposit account").id
-    : fallbackAcct?.id ?? "";
-  const bankId =
-    input.bankId && data.banks.some((b) => b.id === input.bankId)
-      ? input.bankId
-      : data.banks.find((b) => b.id === "bank-safe")?.id ?? data.banks.find((b) => !b.archived)?.id ?? "";
-
-  const receipt: Receipt = {
-    id,
-    number,
-    date: input.date,
-    kind: "safekeep",
-    method: "check",
-    checkNumber,
-    ...(input.customerId ? { customerId: input.customerId } : {}),
-    receivedFrom,
-    bankId,
-    lines: [],
-    amount,
-    taxRate: 0,
-    status: "held",
-    postDate,
-    issuingBank: (input.issuingBank ?? "").trim(),
-    ...(accountId ? { accountId } : {}),
-    memo: (input.notes ?? "").trim(),
-    journalId: "",
-    sortOrder: data.receipts.length,
-    recon: "pending",
-    createdAt: Date.now(),
-  };
-  return finalizePeriodMutation(
-    {
-      ...data,
-      receipts: [...data.receipts, receipt],
-      nextNumbers: {
-        ...data.nextNumbers,
-        receipt: data.nextNumbers.receipt + 1,
-      },
-    },
-    data,
-    [input.date],
-    "safekeep-check",
-    `Safekeep ${number} · Chk ${checkNumber}`,
-  );
-}
-
-export function depositSafekeptCheck(
-  data: FinanceData,
-  id: string,
-  input: { bankId: string; date?: string; accountId?: string },
-): FinanceData {
-  const receipt = data.receipts.find((r) => r.id === id);
-  if (!receipt) throw new Error("Receipt not found");
-  if (receipt.status !== "held") throw new Error("Only held safekept checks can be deposited.");
-  const date = input.date?.trim() || todayIso();
-  assertOpenPeriod(data, receipt.date);
-  assertOpenPeriod(data, date);
-  const bank = data.banks.find((b) => b.id === input.bankId && !b.archived);
-  if (!bank) throw new Error("Pick an active bank to deposit into.");
-  const accountId =
-    input.accountId ||
-    receipt.accountId ||
-    data.accounts.find((a) => a.code === "4000")?.id ||
-    data.accounts.find((a) => a.type === "income")?.id ||
-    "";
-  if (!accountId) {
-    throw new Error("Pick an income or liability account to credit.");
-  }
-  assertCategoryAccount(data, accountId, "Deposit account");
-  const journal = makeJournal({
-    date,
-    description: `Deposit Chk ${receipt.checkNumber} (${receipt.number}) — ${receipt.receivedFrom}`.trim(),
-    sourceType: "receipt",
-    sourceId: receipt.id,
-    lines: [
-      { accountId: bank.accountId, debit: receipt.amount, credit: 0, memo: receipt.memo },
-      { accountId, debit: 0, credit: receipt.amount, memo: receipt.memo },
-    ],
-  });
-  return finalizePeriodMutation(
-    {
-      ...data,
-      receipts: data.receipts.map((r) =>
-        r.id === id
-          ? {
-              ...r,
-              bankId: bank.id,
-              accountId,
-              date,
-              depositedDate: date,
-              status: "posted" as const,
-              journalId: journal.id,
-              recon: "pending" as const,
-            }
-          : r,
-      ),
-      journals: [...data.journals, journal],
-    },
-    data,
-    [receipt.date, date],
-    "deposit-check",
-    `Deposit ${receipt.number} → ${bank.nickname}`,
-  );
-}
-
 export function voidReceipt(data: FinanceData, id: string, date = todayIso()): FinanceData {
   const receipt = data.receipts.find((r) => r.id === id);
   if (!receipt) throw new Error("Receipt not found");
@@ -1365,26 +1370,25 @@ export function voidReceipt(data: FinanceData, id: string, date = todayIso()): F
   });
   const original = data.journals.find((j) => j.id === receipt.journalId);
   if (!original) throw new Error("Original journal missing");
-  const reversal = reverseJournal(original, date, `Void ${receipt.number}`);
+  const reverse = reverseJournal(original, date, `Void ${receipt.number}`);
   let invoices = data.invoices;
-  if (receipt.kind === "payment" && receipt.invoiceId && receipt.paymentId) invoices = data.invoices.map((invoice) => {
-    if (invoice.id !== receipt.invoiceId) return invoice;
-    const payments = invoice.payments.filter((p) => p.id !== receipt.paymentId);
-    const paid = payments.reduce((s, p) => s + p.amount, 0);
-    const total = invoiceTotal({
-      ...data,
-      invoices: data.invoices.map((i) => i.id === invoice.id ? {
+  const apps = receipt.kind === "payment" ? receiptApplications(receipt) : [];
+  if (apps.length > 0) {
+    const appPayByInvoice = new Map(apps.map((a) => [a.invoiceId, a.paymentId]));
+    invoices = data.invoices.map((invoice) => {
+      const targetPayId = appPayByInvoice.get(invoice.id);
+      if (!targetPayId) return invoice;
+      const payments = invoice.payments.filter((p) => p.id !== targetPayId);
+      const paid = payments.reduce((s, p) => s + p.amount, 0);
+      const total = invoiceTotal(data, invoice.id);
+      const status = paid <= 0 ? "sent" : paid >= total ? "paid" : "partial";
+      return {
         ...invoice,
-        payments
-      } : i)
-    }, invoice.id);
-    const status = paid <= 0 ? "sent" : paid >= total ? "paid" : "partial";
-    return {
-      ...invoice,
-      payments,
-      status: invoice.status === "void" ? invoice.status : status
-    };
-  });
+        payments,
+        status: invoice.status === "void" ? invoice.status : status,
+      };
+    });
+  }
   return finalizePeriodMutation({
     ...data,
     invoices,
@@ -1392,9 +1396,9 @@ export function voidReceipt(data: FinanceData, id: string, date = todayIso()): F
       ...r,
       status: "void",
       recon: "pending",
-      reversalJournalId: reversal.id
+      reversalJournalId: reverse.id
     } : r),
-    journals: [...data.journals, reversal]
+    journals: [...data.journals, reverse]
   }, data, [date], "void-receipt", `Void ${receipt.number}`);
 }
 export function removeReceipt(data: FinanceData, id: string): FinanceData {
@@ -1409,28 +1413,24 @@ export function removeReceipt(data: FinanceData, id: string): FinanceData {
   });
   const revDates = assertReversalsOpen(data, [receipt.journalId], [receipt.reversalJournalId]);
   let invoices = data.invoices;
-  if (receipt.kind === "payment" && receipt.invoiceId && receipt.paymentId) invoices = invoices.map((invoice) => {
-    if (invoice.id !== receipt.invoiceId) return invoice;
-    const payments = invoice.payments.filter((p) => p.id !== receipt.paymentId);
-    if (invoice.status === "void") return {
-      ...invoice,
-      payments
-    };
-    const paid = payments.reduce((s, p) => s + p.amount, 0);
-    const total = invoiceTotal({
-      ...data,
-      invoices: data.invoices.map((i) => i.id === invoice.id ? {
+  const apps = receipt.kind === "payment" ? receiptApplications(receipt) : [];
+  if (apps.length > 0) {
+    const appPayByInvoice = new Map(apps.map((a) => [a.invoiceId, a.paymentId]));
+    invoices = invoices.map((invoice) => {
+      const targetPayId = appPayByInvoice.get(invoice.id);
+      if (!targetPayId) return invoice;
+      const payments = invoice.payments.filter((p) => p.id !== targetPayId);
+      if (invoice.status === "void") return { ...invoice, payments };
+      const paid = payments.reduce((s, p) => s + p.amount, 0);
+      const total = invoiceTotal(data, invoice.id);
+      const status = paid <= 0 ? "sent" : paid >= total ? "paid" : "partial";
+      return {
         ...invoice,
-        payments
-      } : i)
-    }, invoice.id);
-    const status = paid <= 0 ? "sent" : paid >= total ? "paid" : "partial";
-    return {
-      ...invoice,
-      payments,
-      status
-    };
-  });
+        payments,
+        status,
+      };
+    });
+  }
   const next = appendAudit(
     dropJournalsAndReversals(
       {
@@ -1757,8 +1757,7 @@ export function addExpense(data: FinanceData, input: AddExpenseInput): FinanceDa
   assertOpenPeriod(data, input.date);
   const amount = assertPositiveCents(input.amount);
   const bank = assertActiveBank(data, input.bankId);
-  const expenseAcct = assertCategoryAccount(data, input.accountId, "Expense account");
-  void expenseAcct;
+  assertCategoryAccount(data, input.accountId, "Expense account");
   const taxRate = Math.max(0, Number(input.taxRate) || 0);
   const net = taxRate > 0 ? Math.round((amount * 100) / (100 + taxRate)) : amount;
   const tax = amount - net;
@@ -2196,6 +2195,7 @@ export function updateCheck(
     ((journal?.lines.length ?? 0) > 2 &&
       !(check.taxRate && check.taxRate > 0) &&
       !(inputVat && journal?.lines.some((l) => l.accountId === inputVat.id)));
+
   const preserveLegacyVatLines =
     patch.taxRate === undefined &&
     nextTaxRate === 0 &&
@@ -2428,10 +2428,16 @@ export function updateReceipt(
     checkNumber === receipt.checkNumber &&
     bankId === receipt.bankId &&
     taxRate === prevTaxRate;
-  if (isVoid && patch.restore && receipt.kind === "payment" && receipt.invoiceId) {
-    const parentInv = data.invoices.find((i) => i.id === receipt.invoiceId);
-    if (parentInv?.status === "void") {
-      throw new Error("Restore the voided invoice first before restoring its payment.");
+  const apps = receipt.kind === "payment" ? receiptApplications(receipt) : [];
+  if (apps.length > 1 && amount !== receipt.amount) {
+    throw new Error("This receipt pays multiple invoices. Void or delete it and re-apply to change invoice amounts.");
+  }
+  if (isVoid && patch.restore && apps.length > 0) {
+    for (const app of apps) {
+      const parentInv = data.invoices.find((i) => i.id === app.invoiceId);
+      if (parentInv?.status === "void") {
+        throw new Error("Restore the voided invoice first before restoring its payment.");
+      }
     }
   }
   assertCanMutateCashLine(data, {
@@ -2446,32 +2452,36 @@ export function updateReceipt(
     assertReversalsOpen(data, [receipt.journalId], [receipt.reversalJournalId]);
   }
   let next = data;
-  if (receipt.kind === "payment" && receipt.invoiceId && receipt.paymentId) {
-    const invoice = data.invoices.find((i) => i.id === receipt.invoiceId);
-    if (invoice) {
-      const existsInInv = invoice.payments.some((p) => p.id === receipt.paymentId);
-      let payments = invoice.payments.map((p) =>
-        p.id === receipt.paymentId ? { ...p, date, amount, bankId } : p,
-      );
-      if (!existsInInv && isVoid && patch.restore) {
-        payments = [
-          ...invoice.payments,
-          { id: receipt.paymentId, date, amount, bankId, journalId: receipt.journalId },
-        ];
-      }
-      const paid = payments.reduce((s, p) => s + p.amount, 0);
-      const total = invoiceTotal(data, invoice.id);
-      if (paid > total) throw new Error("Payment exceeds the invoice total.");
-      const status = paid <= 0 ? "sent" : paid >= total ? "paid" : "partial";
-      next = {
-        ...next,
-        invoices: next.invoices.map((i) => i.id === invoice.id ? {
+  if (apps.length > 0) {
+    const appByInvoice = new Map(apps.map((a) => [a.invoiceId, a]));
+    const isGrouped = apps.length > 1;
+    next = {
+      ...next,
+      invoices: next.invoices.map((invoice) => {
+        const app = appByInvoice.get(invoice.id);
+        if (!app) return invoice;
+        const appAmt = isGrouped ? app.amount : amount;
+        const existsInInv = invoice.payments.some((p) => p.id === app.paymentId);
+        let payments = invoice.payments.map((p) =>
+          p.id === app.paymentId ? { ...p, date, amount: appAmt, bankId } : p,
+        );
+        if (!existsInInv && isVoid && patch.restore) {
+          payments = [
+            ...invoice.payments,
+            { id: app.paymentId, date, amount: appAmt, bankId, journalId: receipt.journalId },
+          ];
+        }
+        const paid = payments.reduce((s, p) => s + p.amount, 0);
+        const total = invoiceTotal(data, invoice.id);
+        if (paid > total) throw new Error("Payment exceeds the invoice total.");
+        const status = paid <= 0 ? "sent" : paid >= total ? "paid" : "partial";
+        return {
           ...invoice,
           payments,
-          status: invoice.status === "void" ? invoice.status : status
-        } : i)
-      };
-    }
+          status: invoice.status === "void" ? invoice.status : status,
+        };
+      }),
+    };
   }
   const checkBit = method === "check" ? `Check ${checkNumber} ` : method === "card" ? `Card ${checkNumber} ` : method === "echeck" ? `e-Check ${checkNumber} ` : "";
   const description = `${checkBit}Receipt ${number} — ${receivedFrom}`.trim();
@@ -2890,6 +2900,9 @@ export function updateJournalEntry(data: FinanceData, id: string, patch: UpdateJ
     reconByBank = resetMap;
   }
 
+  const resetRecon = bankChanged || (wasReconciled && !memoOnly);
+  const reconCleaned = resetRecon ? dropLineFromReconHistory(data, journal.sourceType, id) : data;
+
   const preserveLegacyVatLines =
     journal.sourceType === "expense" &&
     patch.taxRate === undefined &&
@@ -2978,9 +2991,8 @@ export function updateJournalEntry(data: FinanceData, id: string, patch: UpdateJ
     }
   }
 
-  const resetRecon = bankChanged || (wasReconciled && !memoOnly);
   if (resetRecon) {
-    next = dropLineFromReconHistory(next, journal.sourceType, id);
+    next = { ...next, reconHistory: reconCleaned.reconHistory };
   }
   if (resetRecon || reconByBank !== journal.reconByBank) {
     next = {
@@ -3438,7 +3450,7 @@ function applyCashRecon(data: FinanceData, input: SetCashReconInput): FinanceDat
       ...data,
       journals: data.journals.map((j) => {
         if (j.id !== input.sourceId) return j;
-        if (input.bankId && j.reconByBank && Object.prototype.hasOwnProperty.call(j.reconByBank, input.bankId)) {
+        if (input.bankId && j.reconByBank && Object.hasOwn(j.reconByBank, input.bankId)) {
           return {
             ...j,
             recon,
@@ -3934,6 +3946,7 @@ export function finishReconWithAdjustments(
       memo: input.memo,
     });
     next = discRes.data;
+    autoJournalIds.push(discRes.journalId);
     discLine = {
       kind: snap.drift > 0 ? "deposit" : "expense",
       sourceId: discRes.journalId,
@@ -4074,7 +4087,7 @@ export function upsertRecurring(data: FinanceData, item: Omit<RecurringItem, "id
     bankId: item.bankId,
     accountId: item.accountId,
     memo: item.memo ?? "",
-    dayOfMonth: Math.min(28, Math.max(1, Math.round(item.dayOfMonth) || 1)),
+    dayOfMonth: Math.min(31, Math.max(1, Math.round(item.dayOfMonth) || 1)),
     nextDate: item.nextDate,
     active: item.active !== false,
     ...(taxRate > 0 ? { taxRate } : {}),
@@ -4093,11 +4106,7 @@ export function removeRecurring(data: FinanceData, id: string): FinanceData {
 }
 
 function bumpMonthly(iso: string, dayOfMonth: number): string {
-  const next = addMonths(parseISO(iso), 1);
-  const y = next.getFullYear();
-  const m = next.getMonth();
-  const d = Math.min(dayOfMonth, 28);
-  return format(new Date(y, m, d), "yyyy-MM-dd");
+  return stepMonthAnchored(iso, dayOfMonth);
 }
 
 export function postRecurring(data: FinanceData, id: string): FinanceData {
@@ -4128,7 +4137,7 @@ export function postRecurring(data: FinanceData, id: string): FinanceData {
     next = createBill(next, {
       vendorId: vendor.id,
       date: item.nextDate,
-      dueDate: item.nextDate,
+      dueDate: dueDateFromTerms(item.nextDate, vendor.terms),
       amount: item.amount,
       accountId: item.accountId,
       memo: item.memo || item.name,

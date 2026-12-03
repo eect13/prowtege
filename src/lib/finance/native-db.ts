@@ -1,6 +1,6 @@
 import { invokeTauri, isTauriRuntime } from "@/lib/runtime";
 import type { CompanyDelta } from "./company-delta";
-import type { FinanceData, JournalEntry } from "./types";
+import type { FinanceData } from "./types";
 
 export interface NativeDbInfo {
   engine: string;
@@ -49,13 +49,6 @@ export interface NativeSearchHit {
   amount: number;
   title: string;
   subtitle: string;
-}
-
-export interface NativeJournalPage {
-  items: JournalEntry[];
-  nextCursorDate: string | null;
-  nextCursorId: string | null;
-  hasMore: boolean;
 }
 
 export async function nativeDbInfo(): Promise<NativeDbInfo | null> {
@@ -131,26 +124,5 @@ export async function nativeSearchFts(
     kind,
     bankId,
     limit,
-  });
-}
-
-export async function nativePageJournals(
-  companyId: string,
-  opts?: {
-    cursorDate?: string;
-    cursorId?: string;
-    dateFrom?: string;
-    dateTo?: string;
-    limit?: number;
-  },
-): Promise<NativeJournalPage | null> {
-  if (!isTauriRuntime()) return null;
-  return invokeTauri<NativeJournalPage>("db_page_journals", {
-    companyId,
-    cursorDate: opts?.cursorDate ?? "",
-    cursorId: opts?.cursorId ?? "",
-    dateFrom: opts?.dateFrom ?? "",
-    dateTo: opts?.dateTo ?? "",
-    limit: opts?.limit ?? 100,
   });
 }

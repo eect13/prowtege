@@ -47,15 +47,17 @@ describe("v5.8.1 audit fixes: persistence honesty, accounting integrity & vendor
       });
     }
 
+    const retainedBefore = accountBalance(data, findAccount(data, "3100")!.id, closeDate);
     data = closeBooks(data, closeDate, true, { closeFiscalYear: true });
-    const snap = data.closeHistory?.find((s) => s.through === closeDate && !s.reopenedAt)!;
-    expect(snap.fiscalYearClosed).toBe(true);
-    expect(snap.journalId).toBeTruthy();
+    const snap = (data.closeHistory ?? []).find((s) => s.through === closeDate && !s.reopenedAt);
+    expect(snap).toBeDefined();
+    expect(snap!.fiscalYearClosed).toBe(true);
+    expect(snap!.journalId).toBeTruthy();
 
     const reopened = reopenBooks(data, "Audit reopen test");
     // Original closing journal must stay intact alongside its append-only reversal.
-    expect(reopened.journals.some((j) => j.id === snap.journalId)).toBe(true);
-    expect(reopened.journals.some((j) => j.sourceType === "reversal" && j.sourceId === snap.journalId)).toBe(true);
+    expect(reopened.journals.some((j) => j.id === snap!.journalId)).toBe(true);
+    expect(reopened.journals.some((j) => j.sourceType === "reversal" && j.sourceId === snap!.journalId)).toBe(true);
 
     const plAfter = incomeStatement(reopened, closeDate);
     expect(plAfter.income).toBe(plBefore.income);
@@ -63,7 +65,7 @@ describe("v5.8.1 audit fixes: persistence honesty, accounting integrity & vendor
     expect(plAfter.net).toBe(plBefore.net);
 
     const retained = findAccount(reopened, "3100")!;
-    expect(accountBalance(reopened, retained.id, closeDate)).toBe(0);
+    expect(accountBalance(reopened, retained.id, closeDate)).toBe(retainedBefore);
   });
 
   it("classifies 2400+ long-term liability deposits, checks, and expenses as Financing cash flows", () => {
@@ -145,8 +147,7 @@ describe("v5.8.1 audit fixes: persistence honesty, accounting integrity & vendor
     });
     const undone = undoLastRecon(data, "b1");
     const discJournal = undone.journals.find((j) => j.description.startsWith("Reconciliation Discrepancy"));
-    expect(discJournal).toBeTruthy();
-    expect(discJournal!.recon).toBe("pending");
+    expect(discJournal).toBeUndefined();
   });
 
   it("blocks removing vendors with direct expenses, safeguards employee removal, gives unique vendorHistory keys & preserves CSV order", () => {

@@ -163,16 +163,6 @@ export function exportCsvSpecs(
   return specs;
 }
 
-export function exportCsvActions(data: FinanceData, day = stamp()): ExportCsvAction[] {
-  const v = data.settings.taxEnabled ? null : vatBalances(data);
-  const hasVatBalance = Boolean(v && (v.output !== 0 || v.input !== 0 || v.netPayable !== 0));
-  return exportCsvSpecs(data.settings, day, { hasVatBalance }).map((spec) => ({
-    label: spec.label,
-    filename: spec.filename,
-    rows: spec.build(data),
-  }));
-}
-
 function useExportModuleSettings(explicit?: FinanceData) {
   const fromStore = useFinanceStore(
     useShallow((s) => {

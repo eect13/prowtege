@@ -657,12 +657,13 @@ export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number;
           </span>
         </p>
         <div className="print-stage-actions">
-          <Button size="sm" variant="outline" onClick={closePrintPreview}>
+          <Button size="sm" variant="outline" className="print-stage-btn" onClick={closePrintPreview}>
             <X />
             Close
           </Button>
           <Button
             size="sm"
+            className="print-stage-btn"
             onClick={() => {
               commitRange();
               commitType();

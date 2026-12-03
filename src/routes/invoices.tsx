@@ -44,7 +44,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { invoiceRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { addDaysIso, formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import { addDaysIso, dueDateFromTerms, formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { invoiceBalance, invoiceSubtotal, invoiceTax, invoiceTotal } from "@/lib/finance/ledger";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
@@ -104,6 +104,7 @@ function InvoicesPage() {
   const [statusFilter, setStatusFilter] = useState<"all" | "open" | "draft" | "paid" | "void">("all");
   const idx = getFinanceIndex(data);
   const period = useListPeriod("month");
+  const [dueEdited, setDueEdited] = useState(false);
   const [form, setForm] = useState({
     customerId: "",
     date: todayIso(),
@@ -526,7 +527,13 @@ function InvoicesPage() {
         }))}
       />
 
-      <Dialog open={createOpen} onOpenChange={setCreateOpen}>
+      <Dialog
+        open={createOpen}
+        onOpenChange={(o) => {
+          setCreateOpen(o);
+          if (o) setDueEdited(false);
+        }}
+      >
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>New invoice</DialogTitle>
@@ -540,7 +547,14 @@ function InvoicesPage() {
                 valueName={data.customers.find((c) => c.id === form.customerId)?.name ?? ""}
                 label="Customer"
                 placeholder="Type a customer"
-                onChoose={(id) => setForm({ ...form, customerId: id })}
+                onChoose={(id) => {
+                  const c = idx.customersById.get(id);
+                  setForm((prev) => ({
+                    ...prev,
+                    customerId: id,
+                    ...(!dueEdited ? { dueDate: dueDateFromTerms(prev.date, c?.terms) } : {}),
+                  }));
+                }}
                 onCreate={(name) => {
                   const id = newId();
                   addCustomer({ ...EMPTY_CUSTOMER, id, name });
@@ -550,10 +564,26 @@ function InvoicesPage() {
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Invoice date">
-                <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
+                <DateInput
+                  value={form.date}
+                  onChange={(date) => {
+                    const c = form.customerId ? idx.customersById.get(form.customerId) : undefined;
+                    setForm((prev) => ({
+                      ...prev,
+                      date,
+                      ...(!dueEdited ? { dueDate: dueDateFromTerms(date, c?.terms) } : {}),
+                    }));
+                  }}
+                />
               </Field>
               <Field label="Due date">
-                <DateInput value={form.dueDate} onChange={(dueDate) => setForm({ ...form, dueDate })} />
+                <DateInput
+                  value={form.dueDate}
+                  onChange={(dueDate) => {
+                    setDueEdited(true);
+                    setForm((prev) => ({ ...prev, dueDate }));
+                  }}
+                />
               </Field>
             </div>
             {data.settings.taxEnabled ? (
@@ -626,7 +656,7 @@ function InvoicesPage() {
       </Dialog>
 
       <Dialog open={Boolean(paying)} onOpenChange={(o) => !o && setPayId(null)}>
-        <DialogContent className="max-w-3xl max-h-[90vh] overflow-y-auto">
+        <DialogContent className="max-w-3xl">
           <DialogTitle className="sr-only">Receive payment</DialogTitle>
           {paying ? <CustomerPayment invoiceId={paying.id} onClose={() => setPayId(null)} /> : null}
         </DialogContent>

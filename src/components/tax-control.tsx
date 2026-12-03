@@ -1,5 +1,6 @@
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { formatMoney } from "@/lib/finance/format";
 import { cn } from "@/lib/utils";
 
@@ -64,20 +65,18 @@ export function TaxControl({
 
   return (
     <div className={cn("grid gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2", className)}>
-      <label className="flex min-h-9 cursor-pointer items-center justify-between gap-2 text-sm">
-        <span className="flex items-center gap-2 font-medium">
-          <input
-            type="checkbox"
+      <label className="flex min-h-11 sm:min-h-9 cursor-pointer items-center justify-between gap-2 text-sm">
+        <span className="flex items-center gap-2.5 font-medium">
+          <Switch
             checked={checked}
             disabled={disabled}
-            onChange={(e) => {
-              const next = e.target.checked;
+            onCheckedChange={(next) => {
               onCheckedChange(next);
               if (next && !(taxRate > 0) && displayDefault > 0) {
                 onTaxRateChange(displayDefault);
               }
             }}
-            className="size-4 accent-primary"
+            aria-label={label}
           />
           <span>
             {label}

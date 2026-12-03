@@ -1,7 +1,7 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, Printer } from "lucide-react";
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type Ref, type PointerEvent as ReactPointerEvent } from "react";
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type Ref, type PointerEvent as ReactPointerEvent } from "react";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
@@ -1207,7 +1207,7 @@ function RegisterTable({
   sortKey: string;
   sortDir: SortDir;
   activeId: string | null;
-  scrollToRow: MutableRefObject<(index: number) => void>;
+  scrollToRow: RefObject<(index: number) => void>;
   onSort: (column: string) => void;
   onColWidth: (id: keyof ColWidths, next: number) => void;
   onFitted: (next: ColWidths) => void;

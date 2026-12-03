@@ -41,6 +41,7 @@ export function writeUiZoom(value: number) {
   const z = clampZoom(value);
   try {
     localStorage.setItem(KEY, String(z));
+    localStorage.removeItem(LEGACY_KEY);
   } catch {
     /* private mode */
   }
@@ -93,6 +94,3 @@ export function useUiZoom() {
     canZoomOut: zoom > UI_ZOOM_MIN + 1e-9,
   };
 }
-
-/** Apply before paint — pairs with THEME_BOOT in root / desktop.html. */
-export const UI_ZOOM_BOOT = `(function(){try{var k=${JSON.stringify(KEY)};var v=localStorage.getItem(k);var n=v==null||v===""?${UI_ZOOM_DEFAULT}:Number(v);if(!isFinite(n))n=${UI_ZOOM_DEFAULT};n=Math.min(${UI_ZOOM_MAX},Math.max(${UI_ZOOM_MIN},Math.round(n/${UI_ZOOM_STEP})*${UI_ZOOM_STEP}));n=Number(n.toFixed(2));document.documentElement.style.setProperty(${JSON.stringify(CSS_VAR)},String(n));}catch(e){}})();`;

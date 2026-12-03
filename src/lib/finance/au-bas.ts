@@ -122,7 +122,7 @@ export function auBasSummary(data: FinanceData, year: number, asOf?: string): Au
   const grossWagesAnnual = employees.reduce((s, r) => s + r.annual, 0);
   const paygEstimate = employees.reduce((s, r) => s + r.totalWithheld, 0);
   const superEstimate = employees.reduce((s, r) => s + r.superGuarantee, 0);
-  const postedWithholdings = accountBalanceByCode(data, "2210", asOf);
+  const postedWithholdings = accountBalanceByCode(data, "2214", asOf) + accountBalanceByCode(data, "2210", asOf);
   return {
     gstOnSales: vat.output,
     gstOnPurchases: vat.input,
@@ -177,14 +177,14 @@ export function auBasCsvRows(data: FinanceData, year: number, asOf?: string): Ar
     {
       Year: year,
       Section: "BAS",
-      Item: "Posted other withholdings (2210)",
+      Item: "Posted payroll withholdings (2214 + 2210)",
       Amount: s.postedWithholdings / 100,
       Note: AU_BOOKS_DISCLAIMER,
     },
     {
       Year: year,
       Section: "BAS",
-      Item: "Posted BAS remittance (net GST + 2210)",
+      Item: "Posted BAS remittance (net GST + 2214 + 2210)",
       Amount: s.remittance / 100,
       Note: AU_BOOKS_DISCLAIMER,
     },

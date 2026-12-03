@@ -112,6 +112,7 @@ function ChecksPage() {
     payee: "",
     vendorId: "",
     issueDate: todayIso(),
+    postDate: todayIso(),
     amount: "",
     memo: "",
     accountId: defaultExpenseId,
@@ -130,6 +131,7 @@ function ChecksPage() {
       payee: "",
       vendorId: "",
       issueDate: today,
+      postDate: today,
       amount: "",
       memo: "",
       accountId: defaultExpenseId,
@@ -138,6 +140,64 @@ function ChecksPage() {
       taxRate: String(data.settings.defaultTaxRate),
     });
     setOpen(true);
+  }
+
+  function commitCheck(bypassDuplicate = false) {
+    setSubmitted(true);
+    try {
+      const payee =
+        (form.vendorId ? data.vendors.find((v) => v.id === form.vendorId)?.name : undefined) ??
+        form.payee.trim();
+      if (!payee) {
+        toast.error("Enter a payee name or pick a vendor.");
+        return;
+      }
+      const parsed = parseStrictAmountCents(form.amount);
+      if (!parsed.ok) {
+        toast.error(parsed.error);
+        return;
+      }
+      const taxRate = data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
+      const effectiveCheckNum =
+        form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
+      if (!bypassDuplicate) {
+        const dup = detectPreSaveDuplicate(data, {
+          bankId: form.bankId,
+          date: form.issueDate,
+          amount: totalCents,
+          direction: "out",
+          party: payee,
+          kind: "check",
+          refKind: "check",
+          refNumber: effectiveCheckNum,
+        });
+        if (dup) {
+          setPendingDup(dup);
+          return;
+        }
+      }
+      const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
+      issueCheck({
+        bankId: form.bankId,
+        checkNumber: effectiveCheckNum,
+        payee,
+        issueDate: form.issueDate,
+        postDate: form.postDate || form.issueDate,
+        amount: totalCents,
+        memo: form.memo,
+        accountId: form.accountId,
+        ...(taxRate > 0 ? { taxRate } : {}),
+        ...(form.vendorId ? { vendorId: form.vendorId } : {}),
+      });
+      setSubmitted(false);
+      setOpen(false);
+      toast.success(
+        `Check #${effectiveCheckNum} — ${formatMoney(totalCents, data.settings.currency)} drawn from ${bankName} to ${payee}.`,
+      );
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not issue check.");
+    }
   }
 
   const filtered = useMemo(() => {
@@ -574,17 +634,26 @@ function ChecksPage() {
                 }}
               />
             </Field>
-            <Field label="Date">
-              <DateInput
-                value={form.issueDate}
-                onChange={(issueDate) =>
-                  setForm({
-                    ...form,
-                    issueDate,
-                  })
-                }
-              />
-            </Field>
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              <Field label="Date">
+                <DateInput
+                  value={form.issueDate}
+                  onChange={(issueDate) =>
+                    setForm((prev) => ({
+                      ...prev,
+                      issueDate,
+                      postDate: prev.postDate === prev.issueDate ? issueDate : prev.postDate,
+                    }))
+                  }
+                />
+              </Field>
+              <Field label="Post date">
+                <DateInput
+                  value={form.postDate}
+                  onChange={(postDate) => setForm((prev) => ({ ...prev, postDate }))}
+                />
+              </Field>
+            </div>
             <Field label="Charge to account">
               <AccountCombo
                 valueId={form.accountId}
@@ -615,68 +684,7 @@ function ChecksPage() {
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button
-              onClick={() => {
-                function commitCheck(bypassDuplicate = false) {
-                  setSubmitted(true);
-                  try {
-                    const payee =
-                      (form.vendorId ? data.vendors.find((v) => v.id === form.vendorId)?.name : undefined) ??
-                      form.payee.trim();
-                    if (!payee) {
-                      toast.error("Enter a payee name or pick a vendor.");
-                      return;
-                    }
-                    const parsed = parseStrictAmountCents(form.amount);
-                    if (!parsed.ok) {
-                      toast.error(parsed.error);
-                      return;
-                    }
-                    const taxRate = data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
-                    const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
-                    const effectiveCheckNum =
-                      form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
-                    if (!bypassDuplicate) {
-                      const dup = detectPreSaveDuplicate(data, {
-                        bankId: form.bankId,
-                        date: form.issueDate,
-                        amount: totalCents,
-                        direction: "out",
-                        party: payee,
-                        kind: "check",
-                        refKind: "check",
-                        refNumber: effectiveCheckNum,
-                      });
-                      if (dup) {
-                        setPendingDup(dup);
-                        return;
-                      }
-                    }
-                    const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
-                    issueCheck({
-                      bankId: form.bankId,
-                      checkNumber: effectiveCheckNum,
-                      payee,
-                      issueDate: form.issueDate,
-                      postDate: form.issueDate,
-                      amount: totalCents,
-                      memo: form.memo,
-                      accountId: form.accountId,
-                      ...(taxRate > 0 ? { taxRate } : {}),
-                      ...(form.vendorId ? { vendorId: form.vendorId } : {}),
-                    });
-                    setSubmitted(false);
-                    setOpen(false);
-                    toast.success(
-                      `Check #${effectiveCheckNum} — ${formatMoney(totalCents, data.settings.currency)} drawn from ${bankName} to ${payee}.`,
-                    );
-                  } catch (err) {
-                    toast.error(err instanceof Error ? err.message : "Could not issue check.");
-                  }
-                }
-                commitCheck(false);
-              }}
-            >
+            <Button onClick={() => commitCheck(false)}>
               Issue check
             </Button>
           </DialogFooter>
@@ -693,36 +701,7 @@ function ChecksPage() {
         }}
         onConfirm={() => {
           setPendingDup(null);
-          try {
-            const payee =
-              (form.vendorId ? data.vendors.find((v) => v.id === form.vendorId)?.name : undefined) ??
-              form.payee.trim();
-            const parsed = parseStrictAmountCents(form.amount);
-            if (!payee || !parsed.ok) return;
-            const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
-            const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
-            const effectiveCheckNum = form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
-            const bankName = idx.banksById.get(form.bankId)?.nickname ?? "bank";
-            issueCheck({
-              bankId: form.bankId,
-              checkNumber: effectiveCheckNum,
-              payee,
-              issueDate: form.issueDate,
-              postDate: form.issueDate,
-              amount: totalCents,
-              memo: form.memo,
-              accountId: form.accountId,
-              ...(taxRate > 0 ? { taxRate } : {}),
-              ...(form.vendorId ? { vendorId: form.vendorId } : {}),
-            });
-            setSubmitted(false);
-            setOpen(false);
-            toast.success(
-              `Check #${effectiveCheckNum} — ${formatMoney(parsed.cents, data.settings.currency)} drawn from ${bankName} to ${payee}.`,
-            );
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : "Could not issue check.");
-          }
+          commitCheck(true);
         }}
       />
 

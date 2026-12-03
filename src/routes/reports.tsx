@@ -27,7 +27,7 @@ import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { AGE_LABEL, AGE_ORDER, agingTotals, apAging, arAging, type AgingRow } from "@/lib/finance/aging";
-import { balanceSheetRows, cashFlowRows, employeeRows, trialBalanceRows } from "@/lib/finance/export";
+import { balanceSheetRows, cashFlowRows, employeeRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatDate, todayIso } from "@/lib/finance/format";
 import { useGlobalPeriod } from "@/lib/period-store";
@@ -901,7 +901,14 @@ function AgingTable({
               {vis.on.amount !== false ? (
                 visibleKeys.length > 1 ? (
                   <>
-                    <td className="px-3 py-2 font-medium" colSpan={visibleKeys.length - 1}>
+                    <td
+                      className={cn(
+                        "px-3 py-2 font-medium",
+                        alignClass(colAligns.alignMode === "smart" ? "left" : (colAligns.aligns.party ?? "center")),
+                      )}
+                      data-align={colAligns.alignMode === "smart" ? "left" : (colAligns.aligns.party ?? "center")}
+                      colSpan={visibleKeys.length - 1}
+                    >
                       Total
                     </td>
                     <td className={cn("px-3 py-2 font-medium whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
@@ -1310,7 +1317,16 @@ function PlTable({
           <tr>
             {vis.on.account !== false && vis.on.amount !== false ? (
               <>
-                <td className="px-4 py-3 font-medium">{netLabel}</td>
+                <td
+                  className={cn(
+                    "px-4 py-3 font-medium",
+                    alignClass(colAligns.alignMode === "smart" ? "left" : (colAligns.aligns.account ?? "center")),
+                  )}
+                  data-col="account"
+                  data-align={colAligns.alignMode === "smart" ? "left" : (colAligns.aligns.account ?? "center")}
+                >
+                  {netLabel}
+                </td>
                 <td className={cn("px-4 py-3 font-medium whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
                   <Money amount={net} currency={currency} signed />
                 </td>
@@ -1438,6 +1454,7 @@ function BalanceSheetView({
   const visibleKeys = (Object.keys(BS_COLS) as Array<keyof typeof BS_COLS>).filter((id) => vis.on[id] !== false);
   const colSpan = Math.max(1, visibleKeys.length);
   const accountAlign = colAligns.aligns.account ?? "left";
+  const accountLabelAlign = colAligns.alignMode === "smart" ? "left" : accountAlign;
   const balanceAlign = colAligns.aligns.balance ?? "right";
 
   return (
@@ -1570,7 +1587,13 @@ function BalanceSheetView({
               {showAssets ? (
                 <>
                   <tr className="bg-muted/35">
-                    <td colSpan={colSpan} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Assets</td>
+                    <td
+                      colSpan={colSpan}
+                      data-align={accountLabelAlign}
+                      className={cn("px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground", alignClass(accountLabelAlign))}
+                    >
+                      Assets
+                    </td>
                   </tr>
                   {assets.map((r) => (
                     <tr
@@ -1596,7 +1619,11 @@ function BalanceSheetView({
                     </tr>
                   ))}
                   <tr className="border-b border-border bg-muted/20 font-medium">
-                    {vis.on.account !== false ? <td className="px-4 py-2">Total Assets</td> : null}
+                    {vis.on.account !== false ? (
+                      <td className={cn("px-4 py-2", alignClass(accountLabelAlign))} data-col="account" data-align={accountLabelAlign}>
+                        Total Assets
+                      </td>
+                    ) : null}
                     {vis.on.balance !== false ? (
                       <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
                         <Money amount={bs.totalAssets} currency={currency} />
@@ -1608,7 +1635,13 @@ function BalanceSheetView({
               {showLiabilities ? (
                 <>
                   <tr className="bg-muted/35">
-                    <td colSpan={colSpan} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Liabilities</td>
+                    <td
+                      colSpan={colSpan}
+                      data-align={accountLabelAlign}
+                      className={cn("px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground", alignClass(accountLabelAlign))}
+                    >
+                      Liabilities
+                    </td>
                   </tr>
                   {liabilities.map((r) => (
                     <tr
@@ -1634,7 +1667,11 @@ function BalanceSheetView({
                     </tr>
                   ))}
                   <tr className="border-b border-border bg-muted/20 font-medium">
-                    {vis.on.account !== false ? <td className="px-4 py-2">Total Liabilities</td> : null}
+                    {vis.on.account !== false ? (
+                      <td className={cn("px-4 py-2", alignClass(accountLabelAlign))} data-col="account" data-align={accountLabelAlign}>
+                        Total Liabilities
+                      </td>
+                    ) : null}
                     {vis.on.balance !== false ? (
                       <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
                         <Money amount={bs.totalLiabilities} currency={currency} />
@@ -1646,7 +1683,13 @@ function BalanceSheetView({
               {showEquity ? (
                 <>
                   <tr className="bg-muted/35">
-                    <td colSpan={colSpan} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">Equity</td>
+                    <td
+                      colSpan={colSpan}
+                      data-align={accountLabelAlign}
+                      className={cn("px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground", alignClass(accountLabelAlign))}
+                    >
+                      Equity
+                    </td>
                   </tr>
                   {equity.map((r) => (
                     <tr
@@ -1684,7 +1727,11 @@ function BalanceSheetView({
                     </tr>
                   ) : null}
                   <tr className="border-b border-border bg-muted/20 font-medium">
-                    {vis.on.account !== false ? <td className="px-4 py-2">Total Equity</td> : null}
+                    {vis.on.account !== false ? (
+                      <td className={cn("px-4 py-2", alignClass(accountLabelAlign))} data-col="account" data-align={accountLabelAlign}>
+                        Total Equity
+                      </td>
+                    ) : null}
                     {vis.on.balance !== false ? (
                       <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
                         <Money amount={bs.totalEquity} currency={currency} signed />
@@ -1694,7 +1741,11 @@ function BalanceSheetView({
                 </>
               ) : null}
               <tr className="font-semibold">
-                {vis.on.account !== false ? <td className="px-4 py-2.5">Total Liabilities &amp; Equity</td> : null}
+                {vis.on.account !== false ? (
+                  <td className={cn("px-4 py-2.5", alignClass(accountLabelAlign))} data-col="account" data-align={accountLabelAlign}>
+                    Total Liabilities &amp; Equity
+                  </td>
+                ) : null}
                 {vis.on.balance !== false ? (
                   <td className={cn("px-4 py-2.5 tabular-nums whitespace-nowrap", alignClass(balanceAlign))} data-col="balance" data-align={balanceAlign}>
                     <Money amount={bs.totalLiabilitiesAndEquity} currency={currency} />
@@ -1790,6 +1841,7 @@ function CashFlowView({
   const colSpan = Math.max(1, visibleKeys.length);
   const dateAlign = colAligns.aligns.date ?? "left";
   const descAlign = colAligns.aligns.description ?? "left";
+  const descLabelAlign = colAligns.alignMode === "smart" ? "left" : descAlign;
   const amountAlign = colAligns.aligns.amount ?? "right";
 
   return (
@@ -1940,7 +1992,13 @@ function CashFlowView({
               {sections.map((sec) => (
                 <Fragment key={sec.title}>
                   <tr className="bg-muted/35">
-                    <td colSpan={colSpan} className="px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{sec.title}</td>
+                    <td
+                      colSpan={colSpan}
+                      data-align={descLabelAlign}
+                      className={cn("px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground", alignClass(descLabelAlign))}
+                    >
+                      {sec.title}
+                    </td>
                   </tr>
                   {sec.rows.length === 0 ? (
                     <tr className="border-b border-border/60 text-muted-foreground">
@@ -1984,7 +2042,11 @@ function CashFlowView({
                   )}
                   <tr className="border-b border-border bg-muted/20 font-medium">
                     {vis.on.date !== false ? <td className="px-4 py-2" /> : null}
-                    {vis.on.description !== false ? <td className="px-4 py-2">Net {sec.title.toLowerCase()}</td> : null}
+                    {vis.on.description !== false ? (
+                      <td className={cn("px-4 py-2", alignClass(descLabelAlign))} data-col="description" data-align={descLabelAlign}>
+                        Net {sec.title.toLowerCase()}
+                      </td>
+                    ) : null}
                     {vis.on.amount !== false ? (
                       <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
                         <Money amount={sec.net} currency={currency} signed />
@@ -1995,7 +2057,11 @@ function CashFlowView({
               ))}
               <tr className="font-semibold">
                 {vis.on.date !== false ? <td className="px-4 py-2.5" /> : null}
-                {vis.on.description !== false ? <td className="px-4 py-2.5">Ending cash</td> : null}
+                {vis.on.description !== false ? (
+                  <td className={cn("px-4 py-2.5", alignClass(descLabelAlign))} data-col="description" data-align={descLabelAlign}>
+                    Ending cash
+                  </td>
+                ) : null}
                 {vis.on.amount !== false ? (
                   <td className={cn("px-4 py-2.5 tabular-nums whitespace-nowrap", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
                     <Money amount={cf.endingCash} currency={currency} />

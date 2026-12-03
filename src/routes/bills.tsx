@@ -48,7 +48,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { billRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { addDaysIso, formatDate, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import { addDaysIso, dueDateFromTerms, formatDate, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { billBalance, invoiceTax } from "@/lib/finance/ledger";
 import { detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/register";
@@ -115,6 +115,7 @@ function BillsPage() {
   const period = useListPeriod("month");
   const [payForm, setPayForm] = useState({ amount: "", date: today, bankId: "" });
   const [pendingPayDup, setPendingPayDup] = useState<DuplicateMatch | null>(null);
+  const [dueEdited, setDueEdited] = useState(false);
   const [form, setForm] = useState({
     vendorId: "",
     date: today,
@@ -570,6 +571,7 @@ function BillsPage() {
         open={createOpen}
         onOpenChange={(open) => {
           if (!open) {
+            setDueEdited(false);
             setForm((prev) => ({
               ...prev,
               vendorId: "",
@@ -595,7 +597,14 @@ function BillsPage() {
                 valueName={data.vendors.find((v) => v.id === form.vendorId)?.name ?? ""}
                 label="Vendor"
                 placeholder="Type a vendor"
-                onChoose={(id) => setForm({ ...form, vendorId: id })}
+                onChoose={(id) => {
+                  const v = idx.vendorsById.get(id);
+                  setForm((prev) => ({
+                    ...prev,
+                    vendorId: id,
+                    ...(!dueEdited ? { dueDate: dueDateFromTerms(prev.date, v?.terms) } : {}),
+                  }));
+                }}
                 onCreate={(name) => {
                   const id = newId();
                   addVendor({ ...EMPTY_VENDOR, id, name });
@@ -605,10 +614,26 @@ function BillsPage() {
             </Field>
             <div className="grid gap-4 sm:grid-cols-2">
               <Field label="Bill date">
-                <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
+                <DateInput
+                  value={form.date}
+                  onChange={(date) => {
+                    const v = form.vendorId ? idx.vendorsById.get(form.vendorId) : undefined;
+                    setForm((prev) => ({
+                      ...prev,
+                      date,
+                      ...(!dueEdited ? { dueDate: dueDateFromTerms(date, v?.terms) } : {}),
+                    }));
+                  }}
+                />
               </Field>
               <Field label="Due date">
-                <DateInput value={form.dueDate} onChange={(dueDate) => setForm({ ...form, dueDate })} />
+                <DateInput
+                  value={form.dueDate}
+                  onChange={(dueDate) => {
+                    setDueEdited(true);
+                    setForm((prev) => ({ ...prev, dueDate }));
+                  }}
+                />
               </Field>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
@@ -712,6 +737,7 @@ function BillsPage() {
                     reference: "",
                     memo: "",
                   }));
+                  setDueEdited(false);
                   setCreateOpen(false);
                   toast.success(`Bill posted — ${formatMoney(grossAmount, data.settings.currency)}.`);
                 } catch (err) {

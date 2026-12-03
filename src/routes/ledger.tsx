@@ -745,7 +745,7 @@ const ACCT_CHIPS = [
 const ACCT_VIS_IDS = ACCT_CHIPS.map((c) => c.id);
 
 function AccountsTable({
-  accounts,
+  accounts: _accounts,
   sort,
   currency,
   balancesById,

@@ -120,11 +120,16 @@ export function CompanySwitcher({ className }: { className?: string } = {}) {
           {trigger}
           <Sheet open={pickerOpen} onOpenChange={setPickerOpen}>
             <SheetContent side="bottom" className="px-4">
-              <div className="mb-3">
-                <p className="text-base font-semibold">Switch company</p>
-                <p className="text-xs text-muted-foreground">Pick which company&apos;s books to open.</p>
+              <div className="mb-3 flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-base font-semibold">Switch company</p>
+                  <p className="text-xs text-muted-foreground">Pick which company&apos;s books to open.</p>
+                </div>
+                <Button type="button" size="sm" variant="ghost" className="-mr-2 shrink-0" onClick={() => setPickerOpen(false)}>
+                  Done
+                </Button>
               </div>
-              <div className="min-h-0 flex-1 overflow-y-auto pb-2">{list}</div>
+              <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pt-1 pb-2">{list}</div>
             </SheetContent>
           </Sheet>
         </>

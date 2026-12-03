@@ -54,7 +54,7 @@ function CustomersPage() {
         <>
           <CsvButton
             filename="customers.csv"
-            rows={customerRows({ ...data, customers: displayedCustomers }, { preserveOrder: true })}
+            rows={() => customerRows(data, { list: displayedCustomers, preserveOrder: true })}
             visible={csvVisible}
           />
           <Button

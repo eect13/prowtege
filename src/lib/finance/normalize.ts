@@ -132,7 +132,7 @@ export function normalizeBooks(raw: unknown): FinanceData {
       if (legBanks.size > 0) {
         const nextMap: Record<string, ReconStatus> = { ...(reconByBank ?? {}) };
         for (const bid of legBanks) {
-          if (!Object.prototype.hasOwnProperty.call(nextMap, bid)) {
+          if (!Object.hasOwn(nextMap, bid)) {
             nextMap[bid] = recon;
           }
         }

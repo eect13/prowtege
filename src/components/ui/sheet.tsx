@@ -47,9 +47,12 @@ export function SheetContent({
       >
         {/* Guaranteed status-bar clearance when env(safe-area) is 0 on Android WebView */}
         <div className="sheet-sat shrink-0" aria-hidden />
+        {side === "bottom" ? (
+          <div className="mx-auto mb-2 h-1 w-9 shrink-0 rounded-full bg-border/70" aria-hidden />
+        ) : null}
         {children}
         {side !== "bottom" ? (
-          <SheetPrimitive.Close className="sheet-close-btn absolute sheet-close right-4 rounded-md p-2 text-muted-foreground hover:bg-accent">
+          <SheetPrimitive.Close className="sheet-close-btn sheet-close absolute top-3 right-3 z-30 inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
             <X className="size-4" />
             <span className="sr-only">Close</span>
           </SheetPrimitive.Close>

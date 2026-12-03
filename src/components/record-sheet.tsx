@@ -737,6 +737,15 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
             }
           />
         </Field>
+        <Field label="Post date">
+          <DateInput
+            disabled={isReconciled}
+            value={form.postDate}
+            onChange={(postDate) => setForm({ ...form, postDate })}
+          />
+        </Field>
+      </div>
+      <div className="grid gap-3">
         <Field label="Bank">
           <BankCombo
             disabled={isReconciled}
@@ -745,8 +754,6 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
             placeholder="Type a bank"
           />
         </Field>
-      </div>
-      <div className="grid gap-3">
         <Field label="Payee (vendor or one-time payee)">
           <PartyCombo
             disabled={isReconciled}

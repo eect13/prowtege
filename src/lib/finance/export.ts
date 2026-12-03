@@ -50,6 +50,10 @@ export function toCsv(rows: Array<Record<string, string | number>>): string {
 
 type AndroidBridgeWindow = Window & {
   __PROWTEGE_ANDROID__?: {
+    beginSave?: (transferId: string) => void;
+    appendSaveChunk?: (transferId: string, chunk: string) => void;
+    finishSave?: (transferId: string, filename: string, mime: string, callbackId: string) => void;
+    cancelSave?: (transferId: string) => void;
     saveDocument?: (filename: string, mime: string, content: string, callbackId: string) => void;
     printWebView?: (jobName: string) => void;
   };
@@ -61,10 +65,18 @@ const pendingAndroidSaves = new Map<
   { resolve: (v: "saved" | "aborted") => void; reject: (err: Error) => void }
 >();
 let androidSaveSeq = 0;
+const ANDROID_BRIDGE_CHUNK_SIZE = 200_000;
 
 export function hasAndroidBridge(): boolean {
   if (typeof window === "undefined") return false;
-  return typeof (window as AndroidBridgeWindow).__PROWTEGE_ANDROID__?.saveDocument === "function";
+  const bridge = (window as AndroidBridgeWindow).__PROWTEGE_ANDROID__;
+  return Boolean(
+    bridge &&
+      (typeof bridge.saveDocument === "function" ||
+        (typeof bridge.beginSave === "function" &&
+          typeof bridge.appendSaveChunk === "function" &&
+          typeof bridge.finishSave === "function")),
+  );
 }
 
 export function saveViaAndroidBridge(
@@ -74,8 +86,13 @@ export function saveViaAndroidBridge(
 ): Promise<"saved" | "aborted"> {
   if (typeof window === "undefined") return Promise.reject(new Error("Android bridge unavailable."));
   const w = window as AndroidBridgeWindow;
-  const saveFn = w.__PROWTEGE_ANDROID__?.saveDocument;
-  if (typeof saveFn !== "function") {
+  const bridge = w.__PROWTEGE_ANDROID__;
+  const saveFn = bridge?.saveDocument;
+  const hasChunked =
+    typeof bridge?.beginSave === "function" &&
+    typeof bridge?.appendSaveChunk === "function" &&
+    typeof bridge?.finishSave === "function";
+  if (typeof saveFn !== "function" && !hasChunked) {
     return Promise.reject(new Error("Android save bridge unavailable."));
   }
   if (!w.__prowtegeAndroidSaveResult) {
@@ -93,7 +110,25 @@ export function saveViaAndroidBridge(
   return new Promise<"saved" | "aborted">((resolve, reject) => {
     pendingAndroidSaves.set(id, { resolve, reject });
     try {
-      saveFn(filename, cleanMime, content, id);
+      if (hasChunked && (content.length > ANDROID_BRIDGE_CHUNK_SIZE || typeof saveFn !== "function")) {
+        const transferId = `tx-${id}`;
+        try {
+          bridge!.beginSave!(transferId);
+          for (let offset = 0; offset < content.length; offset += ANDROID_BRIDGE_CHUNK_SIZE) {
+            bridge!.appendSaveChunk!(transferId, content.slice(offset, offset + ANDROID_BRIDGE_CHUNK_SIZE));
+          }
+          bridge!.finishSave!(transferId, filename, cleanMime, id);
+        } catch (chunkErr) {
+          try {
+            bridge!.cancelSave?.(transferId);
+          } catch {
+            /* ignore cleanup error */
+          }
+          throw chunkErr;
+        }
+      } else {
+        saveFn!(filename, cleanMime, content, id);
+      }
     } catch (err) {
       pendingAndroidSaves.delete(id);
       reject(err instanceof Error ? err : new Error("Could not launch Android file picker."));
@@ -128,10 +163,11 @@ export async function downloadTextWithOutcome(
   const a = document.createElement("a");
   a.href = url;
   a.download = filename;
+  a.rel = "noopener";
   document.body.appendChild(a);
   a.click();
   a.remove();
-  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  window.setTimeout(() => URL.revokeObjectURL(url), isMobileOrAndroid() ? 60_000 : 10_000);
   return "downloaded";
 }
 
@@ -187,17 +223,15 @@ export async function exportCsvWithOutcome(
     const res = await saveViaAndroidBridge(filename, csv, "text/csv");
     return res === "saved" ? "saved" : false;
   }
-  if (isMobileOrAndroid()) {
-    try {
+  try {
+    return await downloadTextWithOutcome(filename, csv, "text/csv;charset=utf-8");
+  } catch (downloadErr) {
+    if (isMobileOrAndroid()) {
       const res = await tryWebShareFile(filename, csv, "text/csv");
       if (res === "shared") return "shared";
-      return await downloadTextWithOutcome(filename, csv, "text/csv;charset=utf-8");
-    } catch (err) {
-      if (err instanceof DOMException && err.name === "AbortError") return false;
-      return await downloadTextWithOutcome(filename, csv, "text/csv;charset=utf-8");
     }
+    throw downloadErr;
   }
-  return downloadTextWithOutcome(filename, csv, "text/csv;charset=utf-8");
 }
 
 export async function exportCsv(filename: string, rows: Array<Record<string, string | number>>): Promise<boolean> {
@@ -298,11 +332,12 @@ export function invoiceRows(data: FinanceData): Array<Record<string, string | nu
 
 export function customerRows(
   data: FinanceData,
-  opts?: { preserveOrder?: boolean },
+  opts?: { preserveOrder?: boolean; list?: FinanceData["customers"] },
 ): Array<Record<string, string | number>> {
+  const source = opts?.list ?? data.customers;
   const list = opts?.preserveOrder
-    ? data.customers
-    : [...data.customers].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+    ? source
+    : [...source].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
   return list.map((c) => ({
       Name: c.name,
       Contact: c.contact,
@@ -318,9 +353,9 @@ export function customerRows(
 
 export function vendorRows(
   data: FinanceData,
-  opts?: { preserveOrder?: boolean },
+  opts?: { preserveOrder?: boolean; list?: FinanceData["vendors"] },
 ): Array<Record<string, string | number>> {
-  const list = data.vendors.filter((v) => !isEmployeeShadowVendor(v));
+  const list = (opts?.list ?? data.vendors).filter((v) => !isEmployeeShadowVendor(v));
   const ordered = opts?.preserveOrder
     ? list
     : list.sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
@@ -918,12 +953,17 @@ export async function saveCompanyFile(filename: string, content: string): Promis
   } catch (err) {
     if (err instanceof DOMException && err.name === "AbortError") throw err;
   }
-  if (isMobileOrAndroid()) {
-    const shared = await tryWebShareFile(filename, content, "application/json");
-    if (shared === "shared") return "saved";
+  try {
+    const ok = await downloadText(filename, content, "application/json");
+    if (!ok) throw new DOMException("The user aborted a request.", "AbortError");
+    return "downloaded";
+  } catch (downloadErr) {
+    if (downloadErr instanceof DOMException && downloadErr.name === "AbortError") throw downloadErr;
+    if (isMobileOrAndroid()) {
+      const shared = await tryWebShareFile(filename, content, "application/json");
+      if (shared === "shared") return "saved";
+    }
+    throw downloadErr;
   }
-  const ok = await downloadText(filename, content, "application/json");
-  if (!ok) throw new DOMException("The user aborted a request.", "AbortError");
-  return "downloaded";
 }
 

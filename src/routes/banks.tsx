@@ -183,10 +183,6 @@ function BanksPage() {
     if (!table) return;
     cols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
   }
-  const firstSkEligibleId = useMemo(
-    () => sorted.find((b) => !b.archived && !b.isSafekeeping && !skByParent.has(b.id))?.id ?? "",
-    [sorted, skByParent],
-  );
   const defaultActiveBankId = useMemo(
     () => banks.find((b) => !b.archived && !b.isSafekeeping)?.id ?? banks.find((b) => !b.archived)?.id ?? "",
     [banks],

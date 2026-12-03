@@ -6,12 +6,21 @@ import type {
   FinanceData,
   Invoice,
   JournalEntry,
+  ReconStatement,
   Vendor,
 } from "./types";
 
 export interface AccountTotals {
   debit: number;
   credit: number;
+}
+
+export interface VoidPaymentRef {
+  paymentId?: string;
+  journalId?: string;
+  reversalJournalId?: string;
+  date: string;
+  amount: number;
 }
 
 export class FinanceIndex {
@@ -32,6 +41,10 @@ export class FinanceIndex {
   private _openARTotal: number | null = null;
   private _openAPByVendor: Map<string, number> | null = null;
   private _openAPTotal: number | null = null;
+  private _customerSalesById: Map<string, number> | null = null;
+  private _vendorSpendById: Map<string, number> | null = null;
+  private _voidPaymentsByInvoice: Map<string, VoidPaymentRef[]> | null = null;
+  private _reconKeysByBank: Map<string, Map<string, ReconStatement>> | null = null;
 
   constructor(data: FinanceData) {
     this.data = data;
@@ -80,6 +93,66 @@ export class FinanceIndex {
     return map;
   }
 
+  voidPaymentReceiptsByInvoice(): Map<string, VoidPaymentRef[]> {
+    if (this._voidPaymentsByInvoice) return this._voidPaymentsByInvoice;
+    const map = new Map<string, VoidPaymentRef[]>();
+    const push = (invoiceId: string, ref: VoidPaymentRef) => {
+      if (!invoiceId) return;
+      const list = map.get(invoiceId);
+      if (list) list.push(ref);
+      else map.set(invoiceId, [ref]);
+    };
+    for (const r of this.data.receipts ?? []) {
+      if (r.kind !== "payment" || r.status !== "void") continue;
+      if (r.applications && r.applications.length > 0) {
+        for (const app of r.applications) {
+          push(app.invoiceId, {
+            paymentId: app.paymentId,
+            journalId: r.journalId,
+            reversalJournalId: r.reversalJournalId,
+            date: r.date,
+            amount: app.amount,
+          });
+        }
+      } else if (r.invoiceId) {
+        push(r.invoiceId, {
+          paymentId: r.paymentId,
+          journalId: r.journalId,
+          reversalJournalId: r.reversalJournalId,
+          date: r.date,
+          amount: r.amount,
+        });
+      }
+    }
+    this._voidPaymentsByInvoice = map;
+    return map;
+  }
+
+  reconStatementForKey(kind: string, sourceId: string, bankId?: string): ReconStatement | null {
+    if (!this._reconKeysByBank) {
+      const byBank = new Map<string, Map<string, ReconStatement>>();
+      for (const rec of this.data.reconHistory ?? []) {
+        let keys = byBank.get(rec.bankId);
+        if (!keys) {
+          keys = new Map<string, ReconStatement>();
+          byBank.set(rec.bankId, keys);
+        }
+        for (const l of rec.lines) {
+          const token = `${l.kind}:${l.sourceId}`;
+          if (!keys.has(token)) keys.set(token, rec);
+        }
+      }
+      this._reconKeysByBank = byBank;
+    }
+    const token = `${kind}:${sourceId}`;
+    if (bankId) return this._reconKeysByBank.get(bankId)?.get(token) ?? null;
+    for (const keys of this._reconKeysByBank.values()) {
+      const hit = keys.get(token);
+      if (hit) return hit;
+    }
+    return null;
+  }
+
   openReceivablesByCustomer(): Map<string, number> {
     if (this._openARByCustomer) return this._openARByCustomer;
     const totals = this.invoiceTotalsById();
@@ -126,6 +199,43 @@ export class FinanceIndex {
     if (this._openAPTotal === null) this.openPayablesByVendor();
     return this._openAPTotal ?? 0;
   }
+
+  customerTotalSalesById(): Map<string, number> {
+    if (this._customerSalesById) return this._customerSalesById;
+    const totals = this.invoiceTotalsById();
+    const map = new Map<string, number>();
+    for (const inv of this.data.invoices ?? []) {
+      if (inv.status === "void" || inv.status === "draft" || !inv.customerId) continue;
+      map.set(inv.customerId, (map.get(inv.customerId) ?? 0) + (totals.get(inv.id) ?? 0));
+    }
+    for (const rec of this.data.receipts ?? []) {
+      if (rec.status === "void" || rec.kind !== "cash-sale" || !rec.customerId) continue;
+      map.set(rec.customerId, (map.get(rec.customerId) ?? 0) + rec.amount);
+    }
+    this._customerSalesById = map;
+    return map;
+  }
+
+  vendorTotalSpendById(): Map<string, number> {
+    if (this._vendorSpendById) return this._vendorSpendById;
+    const map = new Map<string, number>();
+    for (const bill of this.data.bills ?? []) {
+      if (bill.status === "void" || !bill.vendorId) continue;
+      map.set(bill.vendorId, (map.get(bill.vendorId) ?? 0) + bill.amount);
+    }
+    for (const chk of this.data.checks ?? []) {
+      if (!chk.vendorId || chk.status === "voided" || chk.status === "bounced") continue;
+      map.set(chk.vendorId, (map.get(chk.vendorId) ?? 0) + chk.amount);
+    }
+    for (const journal of this.data.journals ?? []) {
+      if (journal.sourceType !== "expense" || !journal.vendorId) continue;
+      let amt = 0;
+      for (const l of journal.lines) amt += l.debit;
+      map.set(journal.vendorId, (map.get(journal.vendorId) ?? 0) + amt);
+    }
+    this._vendorSpendById = map;
+    return map;
+  }
 }
 
 const INDEX_CACHE = new WeakMap<FinanceData, FinanceIndex>();
@@ -153,7 +263,13 @@ function scanAccountTotals(journals: JournalEntry[], asOf?: string, from?: strin
       continue;
     }
     if (asOf && entry.date > asOf) continue;
-    if (from && entry.date < from) continue;
+    if (from) {
+      if (entry.date < from) continue;
+      if (entry.sourceType === "condensed") {
+        const span = /^Condensed books (\d{4}-\d{2}-\d{2})\.\./.exec(entry.description);
+        if (span && span[1] < from) continue;
+      }
+    }
     for (const line of entry.lines) {
       let cell = map.get(line.accountId);
       if (!cell) {

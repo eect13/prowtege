@@ -116,8 +116,9 @@ export function PopoverContent({
                 </button>
               ) : null}
               <PopoverPrimitive.Close
+                data-popover-close=""
                 aria-label="Close panel"
-                className="inline-flex size-6 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
+                className="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
               >
                 <X className="size-3.5" />
               </PopoverPrimitive.Close>

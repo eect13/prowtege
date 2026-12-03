@@ -1287,7 +1287,7 @@ function PartyDetail({
         </div>
       </header>
       <Tabs
-        className="min-w-0 max-w-full px-5 pb-5"
+        className="min-w-0 max-w-full px-5 pt-4 pb-5"
         {...(tab != null && onTab ? { value: tab, onValueChange: onTab } : { defaultValue: "transactions" })}
       >
         <TabsList className="no-print">

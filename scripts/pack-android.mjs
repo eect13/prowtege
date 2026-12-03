@@ -324,7 +324,7 @@ function findBuildTools(sdk) {
 
 function windowsSymlinksOk() {
   if (!WIN) return true;
-  const dir = join(tmpdir(), `fm-symlink-test-${process.pid}`);
+  const dir = join(tmpdir(), `prowtege-symlink-test-${process.pid}`);
   const target = join(dir, "t.txt");
   const link = join(dir, "l.txt");
   try {
@@ -901,19 +901,53 @@ function syncAndroidVersionFromPackage() {
   console.log(`  Android versionName=${ver} versionCode=${versionCode} → app/tauri.properties`);
 }
 
+function ensureAndroidManifestQueries() {
+  const manifestPath = join(GEN, "app", "src", "main", "AndroidManifest.xml");
+  if (!existsSync(manifestPath)) return;
+  const current = readFileSync(manifestPath, "utf8");
+  if (current.includes("android.intent.action.CREATE_DOCUMENT") && current.includes("<queries>")) {
+    return;
+  }
+  const queriesBlock = [
+    "",
+    "    <!-- Android 11+ (targetSdk 36) package visibility for SAF Save-As document providers & Share sheets -->",
+    "    <queries>",
+    "        <intent>",
+    '            <action android:name="android.intent.action.CREATE_DOCUMENT" />',
+    '            <category android:name="android.intent.category.OPENABLE" />',
+    '            <data android:mimeType="*/*" />',
+    "        </intent>",
+    "        <intent>",
+    '            <action android:name="android.intent.action.SEND" />',
+    '            <data android:mimeType="*/*" />',
+    "        </intent>",
+    "    </queries>",
+  ].join("\n");
+  const next = current.replace(
+    /(<uses-permission android:name="android\.permission\.INTERNET"\s*\/>)/,
+    `$1\n${queriesBlock}`,
+  );
+  if (next !== current) {
+    writeFileSync(manifestPath, next);
+    console.log("  Ensured Android 11+ <queries> for SAF picker → AndroidManifest.xml");
+  }
+}
+
 function ensureAndroidProguardRules() {
   const proPath = join(GEN, "app", "proguard-rules.pro");
   if (!existsSync(dirname(proPath))) return;
   const current = existsSync(proPath) ? readFileSync(proPath, "utf8") : "";
   if (
     current.includes("@android.webkit.JavascriptInterface") &&
-    current.includes("MainActivity$ProwtegeAndroidBridge")
+    current.includes("MainActivity$ProwtegeAndroidBridge") &&
+    current.includes("RuntimeVisibleAnnotations,JavascriptInterface")
   ) {
     return;
   }
   const rulesBlock = [
     "",
     "# Keep JS bridge methods exposed to WebView in release APK (isMinifyEnabled = true).",
+    "-keepattributes *Annotation*,RuntimeVisibleAnnotations,JavascriptInterface",
     "-keepclassmembers class * {",
     "    @android.webkit.JavascriptInterface <methods>;",
     "}",
@@ -929,10 +963,10 @@ function ensureAndroidProguardRules() {
 
 /**
  * Unified MainActivity.kt patching: edge-to-edge + IME inset padding, WebView pinch zoom,
- * and native Android SAF ("Save As") + Downloads fallback + PrintManager JS bridge.
+ * DownloadListener, and chunked native Android SAF ("Save As") + Downloads fallback + PrintManager JS bridge.
  */
 function patchAndroidMainActivity() {
-  const marker = "prowtege-android-activity-v7";
+  const marker = "prowtege-android-activity-v8";
   const appSrc = join(GEN, "app", "src", "main");
   if (!existsSync(appSrc)) {
     console.log("  Skipping MainActivity patch (gen/android missing).");
@@ -967,24 +1001,30 @@ import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
+import android.provider.OpenableColumns
+import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.URLUtil
 import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
   private var activeWebView: WebView? = null
+  private val chunkBuffers = ConcurrentHashMap<String, StringBuilder>()
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
@@ -1001,6 +1041,7 @@ class MainActivity : TauriActivity() {
   }
 
   private fun dispatchSaveResult(webView: WebView, callbackId: String, status: String, errorMsg: String) {
+    if (callbackId.isBlank()) return
     val js = "window.__prowtegeAndroidSaveResult && window.__prowtegeAndroidSaveResult(" +
       JSONObject.quote(callbackId) + ", " +
       JSONObject.quote(status) + ", " +
@@ -1017,20 +1058,33 @@ class MainActivity : TauriActivity() {
     var candidate = File(dir, filename)
     var n = 1
     while (candidate.exists()) {
-      candidate = File(dir, "\$stem (\$n)\$ext")
+      candidate = File(dir, "$stem ($n)$ext")
       n += 1
     }
     return candidate
   }
 
-  private fun saveToDownloadsFallback(filename: String, mime: String, content: String): String {
-    val safeName = filename.ifBlank { "prowtege-export" }.replace(Regex("[/\\\\:*?\\\"<>|]"), "_")
-    val bytes = content.toByteArray(Charsets.UTF_8)
+  private fun queryDisplayName(uri: Uri, fallbackName: String): String {
+    try {
+      contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+        if (cursor.moveToFirst()) {
+          val name = cursor.getString(0)
+          if (!name.isNullOrBlank()) return name
+        }
+      }
+    } catch (_: Throwable) {
+    }
+    return fallbackName
+  }
+
+  private fun saveToDownloadsFallback(filename: String, mime: String, bytes: ByteArray): String {
+    val safeName = filename.ifBlank { "prowtege-export" }.replace(Regex("[/\\\\:*?\\"<>|]"), "_")
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val values = ContentValues().apply {
         put(MediaStore.Downloads.DISPLAY_NAME, safeName)
         put(MediaStore.Downloads.MIME_TYPE, mime)
         put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+        put(MediaStore.MediaColumns.IS_PENDING, 1)
       }
       val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
         ?: throw IllegalStateException("Could not create Download entry")
@@ -1039,7 +1093,11 @@ class MainActivity : TauriActivity() {
           out.write(bytes)
           out.flush()
         } ?: throw IllegalStateException("Could not open Download output stream")
-        return safeName
+        val publish = ContentValues().apply {
+          put(MediaStore.MediaColumns.IS_PENDING, 0)
+        }
+        contentResolver.update(uri, publish, null, null)
+        return "Downloads/\${queryDisplayName(uri, safeName)}"
       } catch (err: Throwable) {
         try {
           contentResolver.delete(uri, null, null)
@@ -1058,62 +1116,83 @@ class MainActivity : TauriActivity() {
     if (!baseDir.exists()) baseDir.mkdirs()
     val target = uniqueDownloadFile(baseDir, safeName)
     target.writeBytes(bytes)
-    return target.absolutePath
+    return "Downloads/\${target.name}"
+  }
+
+  private fun performSaveBytes(webView: WebView, filename: String, mime: String, bytes: ByteArray, callbackId: String) {
+    val cleanMime = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
+    val cleanName = filename.ifBlank { "prowtege-export" }
+    val fallbackSave = {
+      Thread {
+        try {
+          val location = saveToDownloadsFallback(cleanName, cleanMime, bytes)
+          dispatchSaveResult(webView, callbackId, "saved:$location", "")
+        } catch (fallbackErr: Throwable) {
+          dispatchSaveResult(webView, callbackId, "error", fallbackErr.message ?: "Failed saving file")
+        }
+      }.start()
+    }
+    runOnUiThread {
+      try {
+        val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+          addCategory(Intent.CATEGORY_OPENABLE)
+          type = cleanMime
+          putExtra(Intent.EXTRA_TITLE, cleanName)
+        }
+        launchActivityForResult(intent) { res ->
+          val uri = if (res?.resultCode == Activity.RESULT_OK) res.data?.data else null
+          if (uri == null) {
+            dispatchSaveResult(webView, callbackId, "aborted", "")
+            return@launchActivityForResult
+          }
+          Thread {
+            try {
+              contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                out.write(bytes)
+                out.flush()
+              } ?: throw IllegalStateException("Could not open target document stream")
+              dispatchSaveResult(webView, callbackId, "saved", "")
+            } catch (_: Throwable) {
+              try {
+                val location = saveToDownloadsFallback(cleanName, cleanMime, bytes)
+                dispatchSaveResult(webView, callbackId, "saved:$location", "")
+              } catch (fallbackErr: Throwable) {
+                dispatchSaveResult(webView, callbackId, "error", fallbackErr.message ?: "Failed saving file")
+              }
+            }
+          }.start()
+        }
+      } catch (_: Throwable) {
+        fallbackSave()
+      }
+    }
   }
 
   inner class ProwtegeAndroidBridge(private val webView: WebView) {
     @JavascriptInterface
+    fun beginSave(transferId: String) {
+      if (transferId.isNotBlank()) chunkBuffers[transferId] = StringBuilder()
+    }
+
+    @JavascriptInterface
+    fun appendSaveChunk(transferId: String, chunk: String) {
+      if (transferId.isNotBlank()) chunkBuffers[transferId]?.append(chunk)
+    }
+
+    @JavascriptInterface
+    fun cancelSave(transferId: String) {
+      if (transferId.isNotBlank()) chunkBuffers.remove(transferId)
+    }
+
+    @JavascriptInterface
+    fun finishSave(transferId: String, filename: String, mime: String, callbackId: String) {
+      val content = chunkBuffers.remove(transferId)?.toString() ?: ""
+      performSaveBytes(webView, filename, mime, content.toByteArray(Charsets.UTF_8), callbackId)
+    }
+
+    @JavascriptInterface
     fun saveDocument(filename: String, mime: String, content: String, callbackId: String) {
-      val cleanMime = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
-      val cleanName = filename.ifBlank { "prowtege-export" }
-      val fallbackSave = {
-        Thread {
-          try {
-            saveToDownloadsFallback(cleanName, cleanMime, content)
-            dispatchSaveResult(webView, callbackId, "saved", "")
-          } catch (fallbackErr: Throwable) {
-            dispatchSaveResult(webView, callbackId, "error", fallbackErr.message ?: "Failed saving file")
-          }
-        }.start()
-      }
-      runOnUiThread {
-        try {
-          val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = cleanMime
-            putExtra(Intent.EXTRA_TITLE, cleanName)
-          }
-          if (intent.resolveActivity(packageManager) == null) {
-            fallbackSave()
-            return@runOnUiThread
-          }
-          launchActivityForResult(intent) { res ->
-            val uri = if (res?.resultCode == Activity.RESULT_OK) res.data?.data else null
-            if (uri == null) {
-              dispatchSaveResult(webView, callbackId, "aborted", "")
-              return@launchActivityForResult
-            }
-            Thread {
-              try {
-                contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                  out.write(content.toByteArray(Charsets.UTF_8))
-                  out.flush()
-                } ?: throw IllegalStateException("Could not open target document stream")
-                dispatchSaveResult(webView, callbackId, "saved", "")
-              } catch (_: Throwable) {
-                try {
-                  saveToDownloadsFallback(cleanName, cleanMime, content)
-                  dispatchSaveResult(webView, callbackId, "saved", "")
-                } catch (fallbackErr: Throwable) {
-                  dispatchSaveResult(webView, callbackId, "error", fallbackErr.message ?: "Failed saving file")
-                }
-              }
-            }.start()
-          }
-        } catch (_: Throwable) {
-          fallbackSave()
-        }
-      }
+      performSaveBytes(webView, filename, mime, content.toByteArray(Charsets.UTF_8), callbackId)
     }
 
     @JavascriptInterface
@@ -1149,6 +1228,21 @@ class MainActivity : TauriActivity() {
     wv.settings.setSupportZoom(true)
     wv.settings.builtInZoomControls = true
     wv.settings.displayZoomControls = false
+    wv.setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+      if (!url.startsWith("data:")) return@setDownloadListener
+      try {
+        val comma = url.indexOf(',')
+        if (comma < 0) return@setDownloadListener
+        val header = url.substring(5, comma)
+        val payload = url.substring(comma + 1)
+        val headerMime = header.substringBefore(';').trim().ifBlank { mimeType.ifBlank { "application/octet-stream" } }
+        val isBase64 = header.split(';').any { it.trim().equals("base64", ignoreCase = true) }
+        val bytes = if (isBase64) Base64.decode(payload, Base64.DEFAULT) else Uri.decode(payload).toByteArray(Charsets.UTF_8)
+        val inferredName = URLUtil.guessFileName(url, contentDisposition, headerMime).ifBlank { "prowtege-export" }
+        performSaveBytes(wv, inferredName, headerMime, bytes, "")
+      } catch (_: Throwable) {
+      }
+    }
   }
 
   private fun enableProwtegeWebViewZoom() {
@@ -1219,6 +1313,7 @@ function fallbackAssemble(env, sdk) {
   syncAssets();
   syncAndroidLauncherIcons();
   syncAndroidVersionFromPackage();
+  ensureAndroidManifestQueries();
   ensureAndroidProguardRules();
   patchAndroidMainActivity();
   gradleAssembleArm64(env);
@@ -1290,6 +1385,7 @@ ensureAndroidProject(env);
 
 pinGradleJavaHome(jdk);
 syncAndroidLauncherIcons();
+ensureAndroidManifestQueries();
 ensureAndroidProguardRules();
 patchAndroidMainActivity();
 
@@ -1320,6 +1416,7 @@ if (preferCargo) {
 
 syncAndroidLauncherIcons();
 syncAndroidVersionFromPackage();
+ensureAndroidManifestQueries();
 ensureAndroidProguardRules();
 patchAndroidMainActivity();
 

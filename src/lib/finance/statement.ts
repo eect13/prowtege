@@ -48,10 +48,17 @@ export function customerStatement(data: FinanceData, customerId: string, asOf: s
     });
   }
   lines.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.number.localeCompare(b.number));
-  const payments = data.receipts
-    .filter((r) => r.customerId === customerId && r.status === "posted" && r.kind === "payment" && r.date <= asOf)
-    .sort((a, b) => b.date.localeCompare(a.date) || (b.createdAt ?? 0) - (a.createdAt ?? 0));
-  const last = payments[0];
+  let last: (typeof data.receipts)[number] | null = null;
+  for (const r of data.receipts) {
+    if (r.customerId !== customerId || r.status !== "posted" || r.kind !== "payment" || r.date > asOf) continue;
+    if (
+      !last ||
+      r.date > last.date ||
+      (r.date === last.date && (r.createdAt ?? 0) > (last.createdAt ?? 0))
+    ) {
+      last = r;
+    }
+  }
   return {
     customerId,
     name: customer.name,

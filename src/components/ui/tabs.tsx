@@ -101,7 +101,7 @@ export function ScrollableTabStrip({
       <div
         ref={scrollerRef}
         className={cn(
-          "flex min-w-0 max-w-full flex-1 items-center overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          "flex min-w-0 max-w-full flex-1 items-center overflow-x-auto px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
           listClassName,
         )}
         onWheel={(e) => {
@@ -128,46 +128,39 @@ export function ScrollableTabStrip({
   );
 }
 
-const TabsList = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.List>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
->(({ className, ...props }, ref) => (
-  <ScrollableTabStrip
-    className={cn(
-      "mx-auto w-fit max-w-full rounded-full bg-secondary/75 p-1 sm:mx-0",
-      className,
-    )}
-  >
-    <TabsPrimitive.List
-      ref={ref}
-      className="inline-flex w-max items-center justify-center gap-1 rounded-full text-muted-foreground"
+function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
+  return (
+    <ScrollableTabStrip
+      className={cn(
+        "mx-auto w-fit max-w-full rounded-full bg-secondary/75 sm:mx-0",
+        className,
+      )}
+      listClassName="p-1"
+    >
+      <TabsPrimitive.List
+        className="inline-flex w-max items-center justify-center gap-1 rounded-full text-muted-foreground"
+        {...props}
+      />
+    </ScrollableTabStrip>
+  );
+}
+
+function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Trigger>) {
+  return (
+    <TabsPrimitive.Trigger
+      className={cn(
+        "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-xs sm:min-h-8",
+        className,
+      )}
       {...props}
     />
-  </ScrollableTabStrip>
-));
-TabsList.displayName = TabsPrimitive.List.displayName;
+  );
+}
 
-const TabsTrigger = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Trigger>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.Trigger
-    ref={ref}
-    className={cn(
-      "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-xs sm:min-h-8",
-      className,
-    )}
-    {...props}
-  />
-));
-TabsTrigger.displayName = TabsPrimitive.Trigger.displayName;
-
-const TabsContent = React.forwardRef<
-  React.ElementRef<typeof TabsPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Content>
->(({ className, ...props }, ref) => (
-  <TabsPrimitive.Content ref={ref} className={cn("mt-3 focus-visible:outline-none", className)} {...props} />
-));
-TabsContent.displayName = TabsPrimitive.Content.displayName;
+function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {
+  return (
+    <TabsPrimitive.Content className={cn("mt-3 focus-visible:outline-none", className)} {...props} />
+  );
+}
 
 export { Tabs, TabsContent, TabsList, TabsTrigger };

@@ -142,7 +142,7 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
 
   return (
     <>
-      <div className="flex items-center gap-2 border-b border-border py-3 pr-12 pl-4">
+      <div className="flex items-center gap-2 border-b border-border py-3 pr-14 pl-4">
         <Search className="size-4 shrink-0 text-muted-foreground" />
         <Input
           ref={inputRef}
@@ -207,7 +207,7 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
                   <button
                     type="button"
                     className={cn(
-                      "flex w-full min-h-11 items-center gap-3 px-4 py-2 text-left hover:bg-accent",
+                      "flex w-full min-h-11 items-center gap-3 px-4 py-2 text-left hover:bg-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                       i === selectedIdx && "bg-accent",
                     )}
                     onMouseEnter={() => setSelectedIdx(i)}

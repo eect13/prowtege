@@ -73,7 +73,7 @@ function PickerPortal({
       >
         <div
           ref={(el) => {
-            (popRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+            (popRef as React.RefObject<HTMLDivElement | null>).current = el;
             allowPortaledScroll(el);
           }}
           data-date-cal=""
@@ -88,7 +88,7 @@ function PickerPortal({
             <button
               type="button"
               aria-label={`Close ${title}`}
-              className="inline-flex size-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+              className="date-cal-close inline-flex size-11 sm:size-9 items-center justify-center rounded-full text-muted-foreground hover:bg-accent hover:text-foreground"
               onClick={onClose}
             >
               <X className="size-4" />
@@ -103,7 +103,7 @@ function PickerPortal({
   return createPortal(
     <div
       ref={(el) => {
-        (popRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+        (popRef as React.RefObject<HTMLDivElement | null>).current = el;
         allowPortaledScroll(el);
       }}
       className="date-cal-pop"

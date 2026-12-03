@@ -127,6 +127,7 @@ function claim(
 function coverByMonth(data: FinanceData, fromMonth: string): Map<string, CoverSlot[]> {
   const cache = new Map<string, CoverSlot[]>();
   const take = (month: string) => (month >= fromMonth ? slotsFor(data, month, cache) : null);
+  const bankAccountIds = new Set(data.accounts.filter((a) => a.bankId).map((a) => a.id));
 
   for (const chk of data.checks) {
     if (chk.status === "voided" || chk.status === "bounced") continue;
@@ -162,8 +163,7 @@ function coverByMonth(data: FinanceData, fromMonth: string): Map<string, CoverSl
     if (!slots) continue;
     const kind = j.sourceType === "deposit" ? "inflow" : "outflow";
     for (const line of j.lines) {
-      const bankAccount = data.accounts.find((a) => a.id === line.accountId && a.bankId);
-      if (bankAccount) continue;
+      if (bankAccountIds.has(line.accountId)) continue;
       const amt = kind === "inflow" ? line.credit : line.debit;
       if (amt <= 0) continue;
       claim(slots, kind, amt, "", `${j.description} ${line.memo}`, line.accountId, kind === "inflow");

@@ -58,7 +58,7 @@ function VendorsPage() {
         <>
           <CsvButton
             filename="vendors.csv"
-            rows={vendorRows({ ...data, vendors: displayedVendors }, { preserveOrder: true })}
+            rows={() => vendorRows(data, { list: displayedVendors, preserveOrder: true })}
             visible={csvVisible}
           />
           <Button variant="outline" onClick={requestPrint}>

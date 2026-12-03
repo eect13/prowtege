@@ -162,5 +162,5 @@ export function useColAligns<K extends string>(
 
   const reset = useCallback(() => setAligns(buildDefaults()), [buildDefaults]);
 
-  return { aligns, setAlign, reset };
+  return { aligns, alignMode, setAlign, reset };
 }

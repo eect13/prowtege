@@ -69,6 +69,7 @@ export function applyTheme(mode: ThemeMode) {
 export function writeTheme(mode: ThemeMode) {
   try {
     localStorage.setItem(KEY, mode);
+    localStorage.removeItem(LEGACY_KEY);
   } catch {
     /* private mode */
   }
@@ -104,5 +105,3 @@ export function useTheme() {
   const theme = useSyncExternalStore(subscribeTheme, getTheme, () => "light" as const);
   return { theme, resolved: theme, setTheme };
 }
-
-export const THEME_BOOT = `(function(){try{var k=${JSON.stringify(KEY)};var t=localStorage.getItem(k);if(t!=="light"&&t!=="dark"){t=window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light";try{localStorage.setItem(k,t)}catch(e){}}var d=t==="dark";var r=document.documentElement;r.classList.toggle("dark",d);r.style.colorScheme=d?"dark":"light";try{var ua=navigator.userAgent||"";var tauri=!!(window.__TAURI_INTERNALS__||window.__TAURI__||ua.indexOf("Tauri")>=0);var android=/Android/i.test(ua);if(tauri&&android)r.classList.add("tauri-android");}catch(e2){}var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute("content",d?"#141311":"#243542");document.querySelectorAll('link[rel="icon"][type="image/svg+xml"]').forEach(function(n){n.setAttribute("href",d?"/favicon-dark.svg":"/favicon.svg")});}catch(e){}})();`;

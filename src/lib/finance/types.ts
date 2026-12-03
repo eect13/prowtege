@@ -397,6 +397,12 @@ export interface CheckRecord {
   createdAt?: number;
 }
 
+export interface ReceiptApplication {
+  invoiceId: string;
+  paymentId: string;
+  amount: number;
+}
+
 export interface Receipt {
   id: string;
   number: string;
@@ -410,6 +416,8 @@ export interface Receipt {
   lines: InvoiceLine[];
   invoiceId?: string;
   paymentId?: string;
+  /** Present when a single payment receipt settles multiple invoices in one deposit. */
+  applications?: ReceiptApplication[];
   amount: number;
   taxRate: number;
   status: ReceiptStatus;
@@ -459,7 +467,7 @@ export interface JournalEntry {
 /** Per-bank recon for a journal (transfers); falls back to journal.recon. */
 export function journalLegRecon(journal: Pick<JournalEntry, "recon" | "reconByBank">, bankId: string): ReconStatus {
   const map = journal.reconByBank;
-  if (map && Object.prototype.hasOwnProperty.call(map, bankId)) return parseRecon(map[bankId]);
+  if (map && Object.hasOwn(map, bankId)) return parseRecon(map[bankId]);
   return parseRecon(journal.recon);
 }
 

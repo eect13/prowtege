@@ -171,16 +171,19 @@ export function invoiceBalance(data: FinanceData, invoiceId: string, asOf?: stri
     paid += p.amount;
   }
   if (asOf) {
-    for (const r of data.receipts ?? []) {
-      if (r.kind !== "payment" || r.status !== "void" || r.invoiceId !== invoiceId || r.date > asOf) continue;
-      if ((r.paymentId && seenPaymentIds.has(r.paymentId)) || (r.journalId && seenJournalIds.has(r.journalId))) {
-        continue;
+    const voidRefs = idx.voidPaymentReceiptsByInvoice().get(invoiceId);
+    if (voidRefs) {
+      for (const r of voidRefs) {
+        if (r.date > asOf) continue;
+        if ((r.paymentId && seenPaymentIds.has(r.paymentId)) || (r.journalId && seenJournalIds.has(r.journalId))) {
+          continue;
+        }
+        const payRevDate =
+          (r.journalId ? revDates!.get(r.journalId) : undefined) ??
+          (r.reversalJournalId ? idx.journalsById.get(r.reversalJournalId)?.date : undefined);
+        if (payRevDate && payRevDate <= asOf) continue;
+        paid += r.amount;
       }
-      const payRevDate =
-        (r.journalId ? revDates!.get(r.journalId) : undefined) ??
-        (r.reversalJournalId ? idx.journalsById.get(r.reversalJournalId)?.date : undefined);
-      if (payRevDate && payRevDate <= asOf) continue;
-      paid += r.amount;
     }
   }
   return Math.max(0, total - paid);
@@ -229,16 +232,15 @@ export function billBalance(
     if (!revDate || revDate <= asOf) return 0;
   }
   if (asOf && bill.date && bill.date > asOf) return 0;
-  const paid = bill.payments
-    .filter((p) => {
-      if (asOf && p.date && p.date > asOf) return false;
-      if (asOf && reversalDates && p.journalId) {
-        const payRevDate = reversalDates.get(p.journalId);
-        if (payRevDate && payRevDate <= asOf) return false;
-      }
-      return true;
-    })
-    .reduce((sum, p) => sum + p.amount, 0);
+  let paid = 0;
+  for (const p of bill.payments) {
+    if (asOf && p.date && p.date > asOf) continue;
+    if (asOf && reversalDates && p.journalId) {
+      const payRevDate = reversalDates.get(p.journalId);
+      if (payRevDate && payRevDate <= asOf) continue;
+    }
+    paid += p.amount;
+  }
   return Math.max(0, bill.amount - paid);
 }
 
@@ -429,7 +431,7 @@ export function accountRegisterLines(
   }
 
   inWindow.sort((a, b) => {
-    if (a.journal.date !== b.journal.date) return a.journal.date.localeCompare(b.journal.date);
+    if (a.journal.date !== b.journal.date) return a.journal.date < b.journal.date ? -1 : 1;
     const ca = a.journal.createdAt ?? 0;
     const cb = b.journal.createdAt ?? 0;
     if (ca !== cb) return ca - cb;
@@ -662,7 +664,8 @@ export function cashFlowStatement(data: FinanceData, from?: string, to?: string)
     else financing.push(row);
   }
 
-  const byDate = (a: CashFlowRow, b: CashFlowRow) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
+  const byDate = (a: CashFlowRow, b: CashFlowRow) =>
+    a.date < b.date ? -1 : a.date > b.date ? 1 : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
   operating.sort(byDate);
   investing.sort(byDate);
   financing.sort(byDate);

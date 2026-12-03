@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from "react";
-import { isTauriDesktop, saveCompanyFile } from "./export";
+import { hasAndroidBridge, isTauriDesktop, saveCompanyFile } from "./export";
 
 const NAME_KEY = "prowtege-backup-folder";
 const PATH_KEY = "prowtege-backup-folder-path";
@@ -49,10 +49,8 @@ function readName(): string | null {
 function writeName(name: string | null) {
   try {
     if (name) localStorage.setItem(NAME_KEY, name);
-    else {
-      localStorage.removeItem(NAME_KEY);
-      localStorage.removeItem(LEGACY_NAME_KEY);
-    }
+    else localStorage.removeItem(NAME_KEY);
+    localStorage.removeItem(LEGACY_NAME_KEY);
   } catch {
     /* private mode */
   }
@@ -255,6 +253,10 @@ export async function saveCompanyFilePreferFolder(
     }
   }
 
+  if (hasAndroidBridge() || !canPickBackupFolder()) {
+    return saveCompanyFile(filename, content);
+  }
+
   const handle = await loadHandle();
   const folderSet = Boolean(tauriFolder || readName() || handle);
   if (handle && (await ensureWritePermission(handle))) {
@@ -298,6 +300,10 @@ export async function hydrateBackupFolder(): Promise<void> {
     if (p && !readName()) writeName(folderBasename(p));
     return;
   }
+  if (hasAndroidBridge() || !canPickBackupFolder()) {
+    return;
+  }
+
   const handle = await loadHandle();
   if (handle?.name && readName() !== handle.name) writeName(handle.name);
 }

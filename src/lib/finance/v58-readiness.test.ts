@@ -59,6 +59,8 @@ describe("v5.8 production readiness invariants", () => {
       });
     }
 
+    const retainedAcct = findAccount(data, "3100")!;
+    const retainedBefore = accountBalance(data, retainedAcct.id, closeDate);
     data = closeBooks(data, closeDate, true, { closeFiscalYear: true });
     const latestSnap = data.closeHistory?.find((s) => s.through === closeDate && !s.reopenedAt);
     expect(latestSnap?.fiscalYearClosed).toBe(true);
@@ -72,7 +74,6 @@ describe("v5.8 production readiness invariants", () => {
     expect(plClosedRaw.income).toBe(0);
     expect(plClosedRaw.expense).toBe(0);
 
-    const retainedAcct = findAccount(data, "3100")!;
     expect(accountBalance(data, retainedAcct.id, closeDate)).toBe(plBefore.net);
 
     const bsClosed = balanceSheet(data, closeDate);
@@ -81,7 +82,7 @@ describe("v5.8 production readiness invariants", () => {
     data = reopenBooks(data, "Verify fiscal reopen");
     const plReopened = incomeStatement(data, closeDate);
     expect(plReopened.net).toBe(plBefore.net);
-    expect(accountBalance(data, retainedAcct.id, closeDate)).toBe(0);
+    expect(accountBalance(data, retainedAcct.id, closeDate)).toBe(retainedBefore);
   });
 
   it("cpaHealthCheck passes on seed data and catches GL & AR discrepancies", () => {

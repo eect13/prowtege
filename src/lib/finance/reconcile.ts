@@ -1,5 +1,6 @@
 import { cashBook, compareCashLines, type CashLine } from "./register";
 import { todayIso } from "./format";
+import { getFinanceIndex } from "./index-cache";
 import type { FinanceData, ReconNamedLine, ReconStatement } from "./types";
 
 const MS_PER_DAY = 86_400_000;
@@ -34,12 +35,7 @@ export function lineOnFinishedRecon(
   sourceId: string,
   bankId?: string,
 ): ReconStatement | null {
-  for (const rec of data.reconHistory ?? []) {
-    // Transfer legs share kind+sourceId; only the statement bank locks that leg.
-    if (bankId && rec.bankId !== bankId) continue;
-    if (rec.lines.some((l) => l.kind === kind && l.sourceId === sourceId)) return rec;
-  }
-  return null;
+  return getFinanceIndex(data).reconStatementForKey(kind, sourceId, bankId);
 }
 
 export interface ReconcileSnapshot {
@@ -68,9 +64,16 @@ export function reconcileSnapshot(
   if (!bankId) {
     return { beginning: 0, reconBeg: 0, drift: 0, book: 0, uncleared: [], last: null, latest: null };
   }
-  const last = lastReconBefore(data, bankId, statementDate);
-  const latest = lastReconForBank(data, bankId);
-  const bank = data.banks.find((b) => b.id === bankId);
+  const recs = recsForBank(data, bankId);
+  const latest = recs.at(-1) ?? null;
+  let last: ReconStatement | null = null;
+  for (let i = recs.length - 1; i >= 0; i -= 1) {
+    if (recs[i]!.statementDate < statementDate) {
+      last = recs[i]!;
+      break;
+    }
+  }
+  const bank = getFinanceIndex(data).banksById.get(bankId);
   const { opening, lines } = cashBook(data, bankId, { dateTo: statementDate });
   const order = data.registerOrder ?? {};
 

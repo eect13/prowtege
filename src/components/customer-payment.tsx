@@ -63,6 +63,7 @@ export function CustomerPayment({
   invoiceId,
   customerId: seedCustomerId,
   initialMethod = "cash",
+  embedded = false,
   onClose,
   onBack,
 }: {
@@ -70,6 +71,7 @@ export function CustomerPayment({
   invoiceId?: string;
   customerId?: string;
   initialMethod?: ReceiptMethod;
+  embedded?: boolean;
   onClose: () => void;
   onBack?: () => void;
 }) {
@@ -229,6 +231,12 @@ export function CustomerPayment({
   const isReconciled = receipt?.recon === "reconciled";
   const isWalkInCashSale = receipt?.kind === "cash-sale";
   const isSafekeep = receipt?.kind === "safekeep";
+  const receiptApps = receipt?.applications?.length
+    ? receipt.applications
+    : receipt?.invoiceId
+      ? [{ invoiceId: receipt.invoiceId, amount: receipt.amount }]
+      : [];
+  const isGroupedPayment = Boolean(receipt?.kind === "payment" && receiptApps.length > 1);
   const docLabel = receipt
     ? isSafekeep
       ? "Safekeep Check"
@@ -453,20 +461,38 @@ export function CustomerPayment({
 
   return (
     <div onKeyDown={onFormKey}>
-      <div className="sticky top-0 z-20 -mx-6 mb-4 flex flex-col gap-1 border-b border-border/50 bg-card px-6 pt-5 pb-3 pr-12 sm:flex-row sm:items-start sm:justify-between">
-        <div>
-          <p className="font-display text-2xl font-medium tracking-tight">{docLabel}</p>
-          <p className="text-sm text-muted-foreground">
-            {receipt
-              ? receipt.number
-              : "Customer, amount, date, ref. Tick invoices or type Payment. Enter posts and stays for the next one."}
-          </p>
+      {embedded ? (
+        <div className="mb-4 flex items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/40 px-3.5 py-2">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">{docLabel}</p>
+            <p className="text-xs text-muted-foreground">
+              {receipt ? receipt.number : "Tick invoices or enter Payment. Enter posts and clears for next."}
+            </p>
+          </div>
+          <div className="shrink-0 text-right">
+            <p className="eyebrow">Customer balance</p>
+            <Money amount={balance} currency={data.settings.currency} className="text-base font-medium" />
+          </div>
         </div>
-        <div className="text-left sm:text-right">
-          <p className="eyebrow">Customer balance</p>
-          <Money amount={balance} currency={data.settings.currency} className="text-lg font-medium" />
+      ) : (
+        <div
+          data-dialog-drag
+          className="dialog-header dialog-drag-handle sticky top-0 z-30 -mx-6 mb-4 flex flex-col items-center gap-1 border-b border-border/50 bg-card px-6 pt-5 pb-3 text-center sm:flex-row sm:items-start sm:justify-between sm:pr-16 sm:text-left"
+        >
+          <div>
+            <p className="font-display text-2xl font-medium tracking-tight">{docLabel}</p>
+            <p className="text-sm text-muted-foreground">
+              {receipt
+                ? receipt.number
+                : "Customer, amount, date, ref. Tick invoices or type Payment. Enter posts and stays for the next one."}
+            </p>
+          </div>
+          <div className="text-center sm:text-right">
+            <p className="eyebrow">Customer balance</p>
+            <Money amount={balance} currency={data.settings.currency} className="text-lg font-medium" />
+          </div>
         </div>
-      </div>
+      )}
 
       {receipt ? (
         receipt.status === "void" ? (
@@ -542,12 +568,17 @@ export function CustomerPayment({
         <Field label="Payment amount">
           <Input
             ref={amountRef}
-            disabled={isReconciled}
+            disabled={isReconciled || isGroupedPayment}
             value={form.amount}
             inputMode="decimal"
             autoComplete="off"
             onChange={(e) => changeAmount(e.target.value)}
           />
+          {isGroupedPayment ? (
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              Grouped deposit across {receiptApps.length} invoices — void or delete to re-apply.
+            </p>
+          ) : null}
         </Field>
         <Field label={methodRefLabel(form.method)}>
           <Input
@@ -638,11 +669,28 @@ export function CustomerPayment({
       ) : null}
 
       {receipt ? (
-        receipt.invoiceId ? (
+        receiptApps.length > 1 ? (
+          <div className="mt-4 rounded-xl border border-border/70 bg-muted/30 px-3.5 py-2.5 text-sm">
+            <p className="text-xs font-medium text-muted-foreground">
+              Applied across {receiptApps.length} invoices
+            </p>
+            <ul className="mt-1.5 grid gap-1 text-xs">
+              {receiptApps.map((app) => {
+                const invNum = data.invoices.find((i) => i.id === app.invoiceId)?.number ?? app.invoiceId;
+                return (
+                  <li key={app.invoiceId} className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-foreground">{invNum}</span>
+                    <Money amount={app.amount} currency={data.settings.currency} className="tabular-nums" />
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ) : receiptApps.length === 1 ? (
           <p className="mt-4 text-sm text-muted-foreground">
             Applied to invoice{" "}
             <strong className="font-medium text-foreground">
-              {data.invoices.find((i) => i.id === receipt.invoiceId)?.number ?? receipt.invoiceId}
+              {data.invoices.find((i) => i.id === receiptApps[0].invoiceId)?.number ?? receiptApps[0].invoiceId}
             </strong>
             .
           </p>

@@ -445,6 +445,7 @@ export function AppShell({
       const next = !on;
       try {
         localStorage.setItem(SIDEBAR_KEY, next ? "rail" : "full");
+        localStorage.removeItem(LEGACY_SIDEBAR_KEY);
       } catch {
         /* private mode */
       }
@@ -481,7 +482,7 @@ export function AppShell({
           <div className="app-header-inner flex items-center gap-1.5 px-2.5 py-1.5 sm:gap-3 sm:px-3 sm:py-2 md:px-8 md:py-3">
             <Sheet open={open} onOpenChange={setOpen}>
               <SheetTrigger asChild>
-                <Button variant="outline" size="icon" className="size-10 shrink-0 md:hidden" aria-label="Open menu">
+                <Button variant="outline" size="icon" className="size-11 shrink-0 md:hidden" aria-label="Open menu">
                   <Menu />
                 </Button>
               </SheetTrigger>
@@ -502,7 +503,7 @@ export function AppShell({
                     <Button
                       variant="outline"
                       size="icon"
-                      className="size-10 rounded-r-none sm:size-11"
+                      className="size-11 rounded-r-none"
                       disabled={!canUndo}
                       aria-label={undoPeek ? `Undo: ${undoPeek} (${undoChord})` : `Undo ${undoChord}`}
                       onClick={() => {
@@ -519,7 +520,7 @@ export function AppShell({
                     <Button
                       variant="outline"
                       size="icon"
-                      className="size-10 -ml-px rounded-l-none sm:size-11"
+                      className="size-11 -ml-px rounded-l-none"
                       disabled={!canRedo}
                       aria-label={redoPeek ? `Redo: ${redoPeek} (${redoChord})` : `Redo ${redoChord}`}
                       onClick={() => {
@@ -556,7 +557,7 @@ export function AppShell({
                 <Button
                   variant="outline"
                   size="icon"
-                  className="size-10 shrink-0 touch-manipulation md:hidden"
+                  className="size-11 shrink-0 touch-manipulation md:hidden"
                   aria-label="More"
                   onClick={() => {
                     setMoreView("main");

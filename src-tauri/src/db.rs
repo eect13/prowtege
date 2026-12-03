@@ -82,15 +82,6 @@ pub struct SearchHit {
     pub subtitle: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct JournalPage {
-    pub items: Vec<Value>,
-    pub next_cursor_date: Option<String>,
-    pub next_cursor_id: Option<String>,
-    pub has_more: bool,
-}
-
 fn now_epoch_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -98,9 +89,17 @@ fn now_epoch_ms() -> u64 {
         .unwrap_or(0)
 }
 
+fn count_rows(conn: &Connection, sql: &str) -> u64 {
+    conn.query_row(sql, [], |r| r.get::<_, i64>(0))
+        .unwrap_or(0)
+        .max(0) as u64
+}
+
 fn db_file_size(path: &Path) -> u64 {
     let main_size = fs::metadata(path).map(|m| m.len()).unwrap_or(0);
-    let wal_path = PathBuf::from(format!("{}-wal", path.display()));
+    let mut wal_os = path.as_os_str().to_os_string();
+    wal_os.push("-wal");
+    let wal_path = PathBuf::from(wal_os);
     let wal_size = fs::metadata(&wal_path).map(|m| m.len()).unwrap_or(0);
     main_size.saturating_add(wal_size)
 }
@@ -172,20 +171,8 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
         CREATE INDEX IF NOT EXISTS idx_journals_source
             ON journals(company_id, source_type, source_id);
 
-        CREATE TABLE IF NOT EXISTS journal_lines (
-            company_id TEXT NOT NULL,
-            journal_id TEXT NOT NULL,
-            line_id TEXT NOT NULL,
-            account_id TEXT NOT NULL,
-            debit INTEGER NOT NULL,
-            credit INTEGER NOT NULL,
-            memo TEXT NOT NULL,
-            PRIMARY KEY (company_id, journal_id, line_id),
-            FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_jlines_account
-            ON journal_lines(company_id, account_id);
+        DROP INDEX IF EXISTS idx_jlines_account;
+        DROP TABLE IF EXISTS journal_lines;
 
         CREATE VIRTUAL TABLE IF NOT EXISTS search_fts USING fts5(
             company_id UNINDEXED,
@@ -684,26 +671,24 @@ pub fn save_company_tx(
         .as_object()
         .ok_or_else(|| "Company payload must be a JSON object".to_string())?;
 
-    let settings = obj.get("settings").cloned().unwrap_or_else(|| json!({}));
+    let empty_obj = json!({});
+    let empty_journals = Vec::new();
+    let settings = obj.get("settings").unwrap_or(&empty_obj);
     let name = settings
         .get("companyName")
         .and_then(|v| v.as_str())
         .unwrap_or("Company")
         .to_string();
-    let next_numbers = obj.get("nextNumbers").cloned().unwrap_or_else(|| json!({}));
-    let register_order = obj
-        .get("registerOrder")
-        .cloned()
-        .unwrap_or_else(|| json!({}));
+    let next_numbers = obj.get("nextNumbers").unwrap_or(&empty_obj);
+    let register_order = obj.get("registerOrder").unwrap_or(&empty_obj);
 
     let journals = obj
         .get("journals")
         .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
+        .unwrap_or(&empty_journals);
 
     // Verify double-entry balance invariant before mutating SQLite tables.
-    for j in &journals {
+    for j in journals {
         verify_journal_balance(j)?;
     }
 
@@ -841,15 +826,6 @@ pub fn save_company_tx(
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             )
             .map_err(|e| e.to_string())?;
-        let mut stmt_del_jl = tx
-            .prepare_cached("DELETE FROM journal_lines WHERE company_id = ?1 AND journal_id = ?2")
-            .map_err(|e| e.to_string())?;
-        let mut stmt_jl = tx
-            .prepare_cached(
-                "INSERT INTO journal_lines (company_id, journal_id, line_id, account_id, debit, credit, memo)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            )
-            .map_err(|e| e.to_string())?;
 
         for (j_idx, j) in journals.iter().enumerate() {
             let mut j_id = str_field(j, "id");
@@ -883,43 +859,15 @@ pub fn save_company_tx(
                     j_json
                 ])
                 .map_err(|e| format!("Failed writing journal: {e}"))?;
-
-            stmt_del_jl
-                .execute(params![company_id, j_id])
-                .map_err(|e| format!("Failed clearing journal lines: {e}"))?;
-
-            if let Some(lines) = j.get("lines").and_then(|v| v.as_array()) {
-                for (l_idx, line) in lines.iter().enumerate() {
-                    let mut line_id = str_field(line, "id");
-                    if line_id.is_empty() {
-                        line_id = format!("ln-{l_idx}");
-                    }
-                    let account_id = str_field(line, "accountId");
-                    let debit = i64_field(line, "debit");
-                    let credit = i64_field(line, "credit");
-                    let memo = str_field(line, "memo");
-                    stmt_jl
-                        .execute(params![
-                            company_id, j_id, line_id, account_id, debit, credit, memo
-                        ])
-                        .map_err(|e| format!("Failed writing journal line: {e}"))?;
-                }
-            }
         }
     }
 
     if !existing_journals.is_empty() {
         dirty_fts = true;
-        let mut stmt_del_jl = tx
-            .prepare_cached("DELETE FROM journal_lines WHERE company_id = ?1 AND journal_id = ?2")
-            .map_err(|e| e.to_string())?;
         let mut stmt_del_j = tx
             .prepare_cached("DELETE FROM journals WHERE company_id = ?1 AND id = ?2")
             .map_err(|e| e.to_string())?;
         for j_id in existing_journals.into_keys() {
-            stmt_del_jl
-                .execute(params![company_id, j_id])
-                .map_err(|e| format!("Failed deleting stale journal lines: {e}"))?;
             stmt_del_j
                 .execute(params![company_id, j_id])
                 .map_err(|e| format!("Failed deleting stale journal: {e}"))?;
@@ -927,246 +875,14 @@ pub fn save_company_tx(
     }
 
     if dirty_fts {
-        tx.execute(
-            "DELETE FROM search_fts WHERE company_id = ?1",
-            params![company_id],
-        )
-        .map_err(|e| e.to_string())?;
-
-        // Build lookup maps for denormalized FTS5 records (instant Cmd/Ctrl+K search).
-        let mut bank_by_account: HashMap<String, String> = HashMap::new();
-        let mut bank_names: HashMap<String, String> = HashMap::new();
-        if let Some(banks) = obj.get("banks").and_then(|v| v.as_array()) {
-            for b in banks {
-                let bid = str_field(b, "id");
-                let aid = str_field(b, "accountId");
-                let nick = str_field(b, "nickname");
-                if !aid.is_empty() && !bid.is_empty() {
-                    bank_by_account.insert(aid, bid.clone());
-                }
-                if !bid.is_empty() {
-                    bank_names.insert(bid, nick);
-                }
-            }
-        }
-        let mut cust_names: HashMap<String, String> = HashMap::new();
-        if let Some(custs) = obj.get("customers").and_then(|v| v.as_array()) {
-            for c in custs {
-                cust_names.insert(str_field(c, "id"), str_field(c, "name"));
-            }
-        }
-        let mut vend_names: HashMap<String, String> = HashMap::new();
-        if let Some(vends) = obj.get("vendors").and_then(|v| v.as_array()) {
-            for v in vends {
-                vend_names.insert(str_field(v, "id"), str_field(v, "name"));
-            }
-        }
-
-        let mut stmt_fts = tx
-            .prepare_cached(
-                "INSERT INTO search_fts (company_id, kind, source_id, date, bank_id, amount, title, subtitle, body)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            )
-            .map_err(|e| e.to_string())?;
-
-        if let Some(checks) = obj.get("checks").and_then(|v| v.as_array()) {
-            for c in checks {
-                let cid = str_field(c, "id");
-                let num = str_field(c, "checkNumber");
-                let payee = str_field(c, "payee");
-                let date = str_field(c, "issueDate");
-                let bid = str_field(c, "bankId");
-                let amt = i64_field(c, "amount");
-                let memo = str_field(c, "memo");
-                let bname = bank_names.get(&bid).cloned().unwrap_or_default();
-                let title = if payee.is_empty() {
-                    format!("Check #{num}")
-                } else {
-                    payee.clone()
-                };
-                let subtitle = format!("Check #{num} · {bname} · {date}");
-                let body = format!("{num} {payee} {memo} {bname} {date} {}", amt as f64 / 100.0);
-                stmt_fts
-                    .execute(params![
-                        company_id, "check", cid, date, bid, amt, title, subtitle, body
-                    ])
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-
-        if let Some(receipts) = obj.get("receipts").and_then(|v| v.as_array()) {
-            for r in receipts {
-                let rid = str_field(r, "id");
-                let num = str_field(r, "number");
-                let cnum = str_field(r, "checkNumber");
-                let rkind = str_field(r, "kind");
-                let line_kind = if rkind == "payment" {
-                    "payment"
-                } else {
-                    "receipt"
-                };
-                let party = str_field(r, "receivedFrom");
-                let date = str_field(r, "date");
-                let bid = str_field(r, "bankId");
-                let amt = i64_field(r, "amount");
-                let memo = str_field(r, "memo");
-                let bname = bank_names.get(&bid).cloned().unwrap_or_default();
-                let title = if party.is_empty() {
-                    num.clone()
-                } else {
-                    party.clone()
-                };
-                let subtitle = format!("{num} · {bname} · {date}");
-                let body = format!(
-                    "{num} {cnum} {party} {memo} {bname} {date} {}",
-                    amt as f64 / 100.0
-                );
-                stmt_fts
-                    .execute(params![
-                        company_id, line_kind, rid, date, bid, amt, title, subtitle, body
-                    ])
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-
-        if let Some(invoices) = obj.get("invoices").and_then(|v| v.as_array()) {
-            for inv in invoices {
-                let iid = str_field(inv, "id");
-                let num = str_field(inv, "number");
-                let cname = cust_names
-                    .get(&str_field(inv, "customerId"))
-                    .cloned()
-                    .unwrap_or_default();
-                let date = str_field(inv, "date");
-                let notes = str_field(inv, "notes");
-                let body = format!("{num} {cname} {notes} {date} invoice");
-                stmt_fts
-                    .execute(params![
-                        company_id,
-                        "invoice",
-                        iid,
-                        date,
-                        "",
-                        0_i64,
-                        format!("{num} · {cname}"),
-                        format!("Invoice · {date}"),
-                        body
-                    ])
-                    .map_err(|e| e.to_string())?;
-            }
-        }
-
-        if let Some(bills) = obj.get("bills").and_then(|v| v.as_array()) {
-            for bill in bills {
-                let bid_doc = str_field(bill, "id");
-                let num = str_field(bill, "number");
-                let vname = vend_names
-                    .get(&str_field(bill, "vendorId"))
-                    .cloned()
-                    .unwrap_or_default();
-                let date = str_field(bill, "date");
-                let amt = i64_field(bill, "amount");
-                let memo = str_field(bill, "memo");
-                let body = format!("{num} {vname} {memo} {date} bill {}", amt as f64 / 100.0);
-                stmt_fts
-                    .execute(params![
-                        company_id,
-                        "bill",
-                        bid_doc,
-                        date,
-                        "",
-                        amt,
-                        format!("{num} · {vname}"),
-                        format!("Bill · {date}"),
-                        body
-                    ])
-                    .map_err(|e| e.to_string())?;
-
-                if let Some(pays) = bill.get("payments").and_then(|v| v.as_array()) {
-                    for p in pays {
-                        let pid = str_field(p, "id");
-                        let pdate = str_field(p, "date");
-                        let pbank = str_field(p, "bankId");
-                        let pamt = i64_field(p, "amount");
-                        let bname = bank_names.get(&pbank).cloned().unwrap_or_default();
-                        stmt_fts
-                            .execute(params![
-                                company_id,
-                                "bill-payment",
-                                pid,
-                                pdate,
-                                pbank,
-                                pamt,
-                                vname,
-                                format!("Bill {num} payment · {bname} · {pdate}"),
-                                format!(
-                                    "Bill {num} {vname} {bname} {pdate} {}",
-                                    pamt as f64 / 100.0
-                                )
-                            ])
-                            .map_err(|e| e.to_string())?;
-                    }
-                }
-            }
-        }
-
-        for j in &journals {
-            let stype = str_field(j, "sourceType");
-            if stype != "deposit" && stype != "expense" && stype != "transfer" {
-                continue;
-            }
-            let jid = str_field(j, "id");
-            let date = str_field(j, "date");
-            let desc = str_field(j, "description");
-            let mut bank_id = String::new();
-            let mut amt: i64 = 0;
-            let mut bank_net: i64 = 0;
-            if let Some(lines) = j.get("lines").and_then(|v| v.as_array()) {
-                for l in lines {
-                    let d = i64_field(l, "debit");
-                    let c = i64_field(l, "credit");
-                    amt += d;
-                    let aid = str_field(l, "accountId");
-                    if let Some(found) = bank_by_account.get(&aid) {
-                        if bank_id.is_empty() && ((stype == "transfer" && c > 0) || stype != "transfer") {
-                            bank_id = found.clone();
-                        }
-                        if stype != "transfer" {
-                            bank_net += d - c;
-                        }
-                    }
-                }
-            }
-            if stype != "transfer" && bank_net != 0 {
-                amt = bank_net.abs();
-            }
-            let bname = bank_names.get(&bank_id).cloned().unwrap_or_default();
-            let body = format!("{desc} {stype} {bname} {date} {}", amt as f64 / 100.0);
-            stmt_fts
-                .execute(params![
-                    company_id,
-                    stype,
-                    jid,
-                    date,
-                    bank_id,
-                    amt,
-                    desc,
-                    format!("{stype} · {bname} · {date}"),
-                    body
-                ])
-                .map_err(|e| e.to_string())?;
-        }
+        rebuild_company_fts_from_db(&tx, company_id)?;
     }
 
     tx.commit()
         .map_err(|e| format!("Failed committing SQLite transaction: {e}"))?;
 
-    let journal_count: u64 = conn
-        .query_row("SELECT COUNT(*) FROM journals", [], |r| r.get(0))
-        .unwrap_or(0);
-    let fts_count: u64 = conn
-        .query_row("SELECT COUNT(*) FROM search_fts", [], |r| r.get(0))
-        .unwrap_or(0);
+    let journal_count = count_rows(conn, "SELECT COUNT(*) FROM journals");
+    let fts_count = count_rows(conn, "SELECT COUNT(*) FROM search_fts_docsize");
 
     Ok(SaveMetrics {
         saved_at: now as u64,
@@ -1191,12 +907,12 @@ pub fn save_company_delta_tx(
         .as_object()
         .ok_or_else(|| "Company delta payload must be a JSON object".to_string())?;
 
+    let empty_upserts = Vec::new();
     let journal_upserts = obj
         .get("journalUpserts")
         .and_then(|v| v.as_array())
-        .cloned()
-        .unwrap_or_default();
-    for j in &journal_upserts {
+        .unwrap_or(&empty_upserts);
+    for j in journal_upserts {
         verify_journal_balance(j)?;
     }
 
@@ -1256,11 +972,11 @@ pub fn save_company_delta_tx(
     }
 
     let mut need_full_fts_rebuild = false;
-    let mut fts_check_upserts: Vec<Value> = Vec::new();
-    let mut fts_receipt_upserts: Vec<Value> = Vec::new();
-    let mut fts_invoice_upserts: Vec<Value> = Vec::new();
-    let mut fts_bill_upserts: Vec<Value> = Vec::new();
-    let mut fts_journal_upserts: Vec<Value> = Vec::new();
+    let mut fts_check_upserts: Vec<&Value> = Vec::new();
+    let mut fts_receipt_upserts: Vec<&Value> = Vec::new();
+    let mut fts_invoice_upserts: Vec<&Value> = Vec::new();
+    let mut fts_bill_upserts: Vec<&Value> = Vec::new();
+    let mut fts_journal_upserts: Vec<&Value> = Vec::new();
 
     // Entity deletes first (preserving old bill payloads to clean up bill-payment FTS rows).
     if let Some(del_map) = obj.get("entityDeletes").and_then(|v| v.as_object()) {
@@ -1368,10 +1084,10 @@ pub fn save_company_delta_tx(
 
                 if !need_full_fts_rebuild {
                     match kind.as_str() {
-                        "checks" => fts_check_upserts.push(item.clone()),
-                        "receipts" => fts_receipt_upserts.push(item.clone()),
-                        "invoices" => fts_invoice_upserts.push(item.clone()),
-                        "bills" => fts_bill_upserts.push(item.clone()),
+                        "checks" => fts_check_upserts.push(item),
+                        "receipts" => fts_receipt_upserts.push(item),
+                        "invoices" => fts_invoice_upserts.push(item),
+                        "bills" => fts_bill_upserts.push(item),
                         _ => {}
                     }
                 }
@@ -1393,17 +1109,9 @@ pub fn save_company_delta_tx(
                     &["deposit", "expense", "transfer"],
                 )?;
             }
-            let mut stmt_del_jl = tx
-                .prepare_cached(
-                    "DELETE FROM journal_lines WHERE company_id = ?1 AND journal_id = ?2",
-                )
-                .map_err(|e| e.to_string())?;
             let mut stmt_del_j = tx
                 .prepare_cached("DELETE FROM journals WHERE company_id = ?1 AND id = ?2")
                 .map_err(|e| e.to_string())?;
-            stmt_del_jl
-                .execute(params![company_id, j_id])
-                .map_err(|e| format!("Failed deleting journal lines {j_id}: {e}"))?;
             stmt_del_j
                 .execute(params![company_id, j_id])
                 .map_err(|e| format!("Failed deleting journal {j_id}: {e}"))?;
@@ -1412,7 +1120,7 @@ pub fn save_company_delta_tx(
 
     // Journal upserts.
     if !journal_upserts.is_empty() {
-        for j in &journal_upserts {
+        for j in journal_upserts {
             let j_id = str_field(j, "id");
             if j_id.is_empty() {
                 return Err("Journal upsert entry is missing id".to_string());
@@ -1445,43 +1153,6 @@ pub fn save_company_delta_tx(
                     .map_err(|e| format!("Failed upserting journal {j_id}: {e}"))?;
             }
 
-            {
-                let mut stmt_del_jl = tx
-                    .prepare_cached(
-                        "DELETE FROM journal_lines WHERE company_id = ?1 AND journal_id = ?2",
-                    )
-                    .map_err(|e| e.to_string())?;
-                stmt_del_jl
-                    .execute(params![company_id, j_id])
-                    .map_err(|e| format!("Failed clearing journal lines {j_id}: {e}"))?;
-            }
-
-            if let Some(lines) = j.get("lines").and_then(|v| v.as_array()) {
-                let mut stmt_jl = tx
-                    .prepare_cached(
-                        "INSERT INTO journal_lines (company_id, journal_id, line_id, account_id, debit, credit, memo)
-                         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-                    )
-                    .map_err(|e| e.to_string())?;
-                for (l_idx, line) in lines.iter().enumerate() {
-                    let mut line_id = str_field(line, "id");
-                    if line_id.is_empty() {
-                        line_id = format!("ln-{l_idx}");
-                    }
-                    stmt_jl
-                        .execute(params![
-                            company_id,
-                            j_id,
-                            line_id,
-                            str_field(line, "accountId"),
-                            i64_field(line, "debit"),
-                            i64_field(line, "credit"),
-                            str_field(line, "memo"),
-                        ])
-                        .map_err(|e| format!("Failed writing journal line: {e}"))?;
-                }
-            }
-
             if !need_full_fts_rebuild {
                 delete_fts_source_any_kind(
                     &tx,
@@ -1490,7 +1161,7 @@ pub fn save_company_delta_tx(
                     &["deposit", "expense", "transfer"],
                 )?;
                 if matches!(source_type.as_str(), "deposit" | "expense" | "transfer") {
-                    fts_journal_upserts.push(j.clone());
+                    fts_journal_upserts.push(j);
                 }
             }
         }
@@ -1512,19 +1183,19 @@ pub fn save_company_delta_tx(
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
             )
             .map_err(|e| e.to_string())?;
-        for c in &fts_check_upserts {
+        for c in fts_check_upserts {
             insert_fts_check(&mut stmt_fts, company_id, c, &lookups)?;
         }
-        for r in &fts_receipt_upserts {
+        for r in fts_receipt_upserts {
             insert_fts_receipt(&mut stmt_fts, company_id, r, &lookups)?;
         }
-        for inv in &fts_invoice_upserts {
+        for inv in fts_invoice_upserts {
             insert_fts_invoice(&mut stmt_fts, company_id, inv, &lookups)?;
         }
-        for b in &fts_bill_upserts {
+        for b in fts_bill_upserts {
             insert_fts_bill(&mut stmt_fts, company_id, b, &lookups)?;
         }
-        for j in &fts_journal_upserts {
+        for j in fts_journal_upserts {
             insert_fts_journal(&mut stmt_fts, company_id, j, &lookups)?;
         }
     }
@@ -1532,12 +1203,8 @@ pub fn save_company_delta_tx(
     tx.commit()
         .map_err(|e| format!("Failed committing SQLite delta transaction: {e}"))?;
 
-    let journal_count: u64 = conn
-        .query_row("SELECT COUNT(*) FROM journals", [], |r| r.get(0))
-        .unwrap_or(0);
-    let fts_count: u64 = conn
-        .query_row("SELECT COUNT(*) FROM search_fts", [], |r| r.get(0))
-        .unwrap_or(0);
+    let journal_count = count_rows(conn, "SELECT COUNT(*) FROM journals");
+    let fts_count = count_rows(conn, "SELECT COUNT(*) FROM search_fts_docsize");
 
     Ok(SaveMetrics {
         saved_at: now as u64,
@@ -1626,7 +1293,7 @@ pub fn load_workspace_tx(conn: &Connection) -> Result<Option<WorkspaceSnapshot>,
     let mut comp_rows: Vec<(String, String, String, String)> = Vec::new();
     {
         let mut stmt = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT id, settings_json, next_numbers_json, register_order_json
                  FROM companies ORDER BY sort_order ASC, id ASC",
             )
@@ -1677,7 +1344,7 @@ pub fn load_workspace_tx(conn: &Connection) -> Result<Option<WorkspaceSnapshot>,
         map.insert("journals".to_string(), Value::Array(Vec::new()));
 
         let mut stmt_ent = conn
-            .prepare(
+            .prepare_cached(
                 "SELECT kind, payload_json FROM entities WHERE company_id = ?1 ORDER BY kind ASC, sort_idx ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -1696,7 +1363,7 @@ pub fn load_workspace_tx(conn: &Connection) -> Result<Option<WorkspaceSnapshot>,
         }
 
         let mut stmt_j = conn
-            .prepare("SELECT payload_json FROM journals WHERE company_id = ?1 ORDER BY rowid ASC")
+            .prepare_cached("SELECT payload_json FROM journals WHERE company_id = ?1 ORDER BY rowid ASC")
             .map_err(|e| e.to_string())?;
         let j_rows = stmt_j
             .query_map(params![cid], |row| row.get::<_, String>(0))
@@ -1799,89 +1466,13 @@ pub fn search_fts_tx(
     Ok(out)
 }
 
-pub fn page_journals_tx(
-    conn: &Connection,
-    company_id: &str,
-    cursor_date: &str,
-    cursor_id: &str,
-    date_from: &str,
-    date_to: &str,
-    limit: u32,
-) -> Result<JournalPage, String> {
-    let page_size = limit.clamp(1, 500) as usize;
-    let fetch_limit = (page_size + 1) as i64;
-    let mut stmt = conn
-        .prepare(
-            "SELECT date, id, payload_json
-             FROM journals
-             WHERE company_id = ?1
-               AND (?2 = '' OR date >= ?2)
-               AND (?3 = '' OR date <= ?3)
-               AND (?4 = '' OR date < ?4 OR (date = ?4 AND id < ?5))
-             ORDER BY date DESC, id DESC
-             LIMIT ?6",
-        )
-        .map_err(|e| e.to_string())?;
-
-    let rows = stmt
-        .query_map(
-            params![
-                company_id,
-                date_from,
-                date_to,
-                cursor_date,
-                cursor_id,
-                fetch_limit
-            ],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
-        )
-        .map_err(|e| e.to_string())?;
-
-    let mut items = Vec::new();
-    let mut last_date: Option<String> = None;
-    let mut last_id: Option<String> = None;
-    let mut has_more = false;
-
-    for (idx, row_res) in rows.enumerate() {
-        let (date, id, payload) = row_res.map_err(|e| e.to_string())?;
-        if idx >= page_size {
-            has_more = true;
-            break;
-        }
-        if let Ok(val) = serde_json::from_str::<Value>(&payload) {
-            last_date = Some(date);
-            last_id = Some(id);
-            items.push(val);
-        }
-    }
-
-    Ok(JournalPage {
-        items,
-        next_cursor_date: if has_more { last_date } else { None },
-        next_cursor_id: if has_more { last_id } else { None },
-        has_more,
-    })
-}
-
 pub fn query_info(conn: &Connection, path: &Path) -> DbInfo {
     let wal_mode: String = conn
         .query_row("PRAGMA journal_mode", [], |r| r.get(0))
         .unwrap_or_else(|_| "unknown".to_string());
-    let company_count: u64 = conn
-        .query_row("SELECT COUNT(*) FROM companies", [], |r| r.get(0))
-        .unwrap_or(0);
-    let journal_count: u64 = conn
-        .query_row("SELECT COUNT(*) FROM journals", [], |r| r.get(0))
-        .unwrap_or(0);
-    let fts_count: u64 = conn
-        .query_row("SELECT COUNT(*) FROM search_fts", [], |r| r.get(0))
-        .unwrap_or(0);
+    let company_count = count_rows(conn, "SELECT COUNT(*) FROM companies");
+    let journal_count = count_rows(conn, "SELECT COUNT(*) FROM journals");
+    let fts_count = count_rows(conn, "SELECT COUNT(*) FROM search_fts_docsize");
     let schema_version: u32 = conn
         .query_row(
             "SELECT value FROM meta WHERE key = 'schema_version'",
@@ -2012,33 +1603,6 @@ pub async fn db_search_fts(
     .map_err(|e| format!("DB task join error: {e}"))?
 }
 
-#[tauri::command]
-pub async fn db_page_journals(
-    state: tauri::State<'_, DbState>,
-    company_id: String,
-    cursor_date: String,
-    cursor_id: String,
-    date_from: String,
-    date_to: String,
-    limit: u32,
-) -> Result<JournalPage, String> {
-    let conn = state.conn.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let guard = conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
-        page_journals_tx(
-            &guard,
-            &company_id,
-            &cursor_date,
-            &cursor_id,
-            &date_from,
-            &date_to,
-            limit,
-        )
-    })
-    .await
-    .map_err(|e| format!("DB task join error: {e}"))?
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2129,8 +1693,14 @@ mod tests {
     }
 
     #[test]
-    fn roundtrip_fts5_and_keyset_pagination() {
+    fn roundtrip_fts5_and_workspace_load() {
         let mut conn = mem_db();
+        let jlines_exists = count_rows(
+            &conn,
+            "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='journal_lines'",
+        );
+        assert_eq!(jlines_exists, 0);
+
         let company = sample_company();
         let metrics = save_company_tx(&mut conn, "c1", 0, &company, None).expect("save company");
         assert_eq!(metrics.journal_count, 3);
@@ -2142,6 +1712,7 @@ mod tests {
         assert_eq!(snap.company_order, vec!["c1"]);
         let loaded_c1 = snap.companies.get("c1").expect("c1 present");
         assert_eq!(loaded_c1["checks"].as_array().expect("checks").len(), 1);
+        assert_eq!(loaded_c1["journals"].as_array().expect("journals").len(), 3);
 
         let hits = search_fts_tx(&conn, "c1", "CHK-889", "all", "all", 20).expect("fts search");
         assert_eq!(hits.len(), 1);
@@ -2151,26 +1722,6 @@ mod tests {
         let safe_hits = search_fts_tx(&conn, "c1", "\"meralco\" (november)*", "all", "all", 20)
             .expect("sanitized");
         assert_eq!(safe_hits.len(), 1);
-
-        let p1 = page_journals_tx(&conn, "c1", "", "", "", "", 2).expect("page 1");
-        assert_eq!(p1.items.len(), 2);
-        assert!(p1.has_more);
-        assert_eq!(p1.items[0]["id"], "j-3");
-        assert_eq!(p1.items[1]["id"], "j-2");
-
-        let p2 = page_journals_tx(
-            &conn,
-            "c1",
-            p1.next_cursor_date.as_deref().unwrap_or(""),
-            p1.next_cursor_id.as_deref().unwrap_or(""),
-            "",
-            "",
-            2,
-        )
-        .expect("page 2");
-        assert_eq!(p2.items.len(), 1);
-        assert!(!p2.has_more);
-        assert_eq!(p2.items[0]["id"], "j-1");
     }
 
     #[test]
@@ -2227,11 +1778,6 @@ mod tests {
         let hits_new = search_fts_tx(&conn, "c1", "PLDT", "all", "all", 20).expect("new query");
         assert_eq!(hits_new.len(), 1);
         assert_eq!(hits_new[0].source_id, "chk-1");
-
-        let p = page_journals_tx(&conn, "c1", "", "", "", "", 10).expect("page after diff");
-        assert_eq!(p.items.len(), 2);
-        assert_eq!(p.items[0]["id"], "j-3");
-        assert_eq!(p.items[1]["id"], "j-2");
     }
 
     #[test]

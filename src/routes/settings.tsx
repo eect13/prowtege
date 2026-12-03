@@ -1400,7 +1400,7 @@ function RecurringCard() {
       setRecAmount("");
       setRecBankId(activeBanks[0]?.id ?? data.banks.find((b) => !b.archived)?.id ?? "");
       setRecAccountId(expenseAccounts[0]?.id ?? "");
-      setRecDay(String(Math.min(28, Number(today.slice(8, 10)) || 1)));
+      setRecDay(String(Math.min(31, Number(today.slice(8, 10)) || 1)));
       setRecNextDate(today);
       setRecMemo("");
       setRecTaxRate("0");
@@ -1448,7 +1448,7 @@ function RecurringCard() {
       toast.error("Choose the next scheduled date.");
       return;
     }
-    const dayNum = Math.min(28, Math.max(1, Math.round(Number(recDay)) || 1));
+    const dayNum = Math.min(31, Math.max(1, Math.round(Number(recDay)) || 1));
     try {
       upsertRecurring({
         ...(editingRec && editingRec !== "new" ? { id: editingRec.id } : {}),
@@ -1991,14 +1991,17 @@ function RecurringCard() {
             <Field label="Next scheduled date">
               <DateInput value={recNextDate} onChange={setRecNextDate} />
             </Field>
-            <Field label="Day of month (1–28)">
+            <Field label="Day of month (1–31)">
               <Input
                 type="number"
                 min={1}
-                max={28}
+                max={31}
                 value={recDay}
                 onChange={(e) => setRecDay(e.target.value)}
               />
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Days 29–31 use the last day of shorter months (Feb 28, or Feb 29 in leap years).
+              </p>
             </Field>
             <div className="sm:col-span-2">
               <Field label="Memo">

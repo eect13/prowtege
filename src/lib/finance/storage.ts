@@ -564,9 +564,9 @@ export function createDebouncedPersistStorage<T>(
 
         if (canSplit && isTauriRuntime()) {
           await persistIncrementalTauri(value.state as WorkspacePersistedShape);
-          if (forceBackup || now - lastBackupSnapshotAt >= 15_000) {
+          if (forceBackup) {
             lastBackupSnapshotAt = now;
-            triggerLocalBackupWrite(value, forceBackup);
+            triggerLocalBackupWrite(value, true);
           }
           return;
         }

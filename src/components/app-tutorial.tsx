@@ -254,6 +254,7 @@ export function AppTutorial() {
           type="button"
           size="icon"
           variant="ghost"
+          data-coach-btn
           className="size-7 shrink-0"
           aria-label="Expand Coach Dock"
           onClick={() => setCoachState((prev) => ({ ...prev, collapsed: false }))}
@@ -264,6 +265,7 @@ export function AppTutorial() {
           type="button"
           size="icon"
           variant="ghost"
+          data-coach-btn
           className="size-7 shrink-0"
           aria-label="Close Coach Dock"
           onClick={closeDock}

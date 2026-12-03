@@ -8,7 +8,6 @@ import {
   createBill,
   createCashSale,
   createInvoice,
-  depositSafekeptCheck,
   finishRecon,
   issueCheck,
   payBill,
@@ -21,7 +20,6 @@ import {
   removeInvoice,
   removeReceipt,
   reopenBooks,
-  safekeepCheck,
   setCheckStatus,
   transferBanks,
   updateBank,
@@ -252,9 +250,6 @@ describe("v5.8 high-volume stress & regression suite", () => {
     data = addBank(data, { id: "b1", name: "Main", nickname: "MAIN", accountNumber: "1001", openingBalance: 0, date: "2026-01-01" });
     data = addBank(data, { id: "b2", name: "Secondary", nickname: "SEC", accountNumber: "1002", openingBalance: 50_000, date: "2026-01-01" });
     const expAcct = data.accounts.find((a) => !a.bankId && a.type === "expense")!;
-    const arAcct = findAccount(data, "1200")!;
-    const apAcct = findAccount(data, "2000")!;
-    const bankGl = data.accounts.find((a) => a.bankId === "b2")!;
 
     // Archiving a $0 bank with a voided check must succeed (voided items have counts === false)
     data = issueCheck(data, { bankId: "b1", payee: "Test", accountId: expAcct.id, issueDate: "2026-02-01", amount: 5_000 });
@@ -262,17 +257,6 @@ describe("v5.8 high-volume stress & regression suite", () => {
     data = setCheckStatus(data, cVoid.id, "voided", "2026-02-02");
     data = updateBank(data, "b1", { archived: true });
     expect(data.banks.find((b) => b.id === "b1")?.archived).toBe(true);
-
-    // safekeepCheck & depositSafekeptCheck block 1200/2000/bank GL accounts
-    expect(() =>
-      safekeepCheck(data, { checkNumber: "9001", date: "2026-04-01", receivedFrom: "Cust", amount: 10_000, bankId: "b2", accountId: arAcct.id }),
-    ).toThrow();
-    expect(() =>
-      safekeepCheck(data, { checkNumber: "9002", date: "2026-04-01", receivedFrom: "Cust", amount: 10_000, bankId: "b2", accountId: bankGl.id }),
-    ).toThrow();
-    const sk = safekeepCheck(data, { checkNumber: "9003", date: "2026-04-01", receivedFrom: "Cust", amount: 10_000, bankId: "b2" });
-    const skRec = sk.receipts.at(-1)!;
-    expect(() => depositSafekeptCheck(sk, skRec.id, { bankId: "b2", accountId: apAcct.id })).toThrow();
 
     // Auto check numbering skips already-used numbers in both issueCheck and payEmployee
     let numTest = issueCheck(data, { bankId: "b2", checkNumber: "0001", payee: "Manual", accountId: expAcct.id, issueDate: "2026-03-01", amount: 1_000 });

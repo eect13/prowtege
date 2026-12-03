@@ -15,7 +15,6 @@ import {
   createBill,
   createCashSale,
   createInvoice,
-  depositSafekeptCheck,
   issueCheck,
   payBill,
   payEmployee,
@@ -35,7 +34,6 @@ import {
   reorderCustomers,
   reorderReceipts,
   reorderVendors,
-  safekeepCheck,
   arrangeCashLine,
   rescheduleCashLine,
   setCheckStatus,
@@ -297,8 +295,6 @@ export interface FinanceState {
   voidInvoice: (id: string) => void;
   removeInvoice: (id: string) => void;
   createCashSale: (input: Parameters<typeof createCashSale>[1]) => void;
-  safekeepCheck: (input: Parameters<typeof safekeepCheck>[1]) => void;
-  depositSafekeptCheck: (id: string, input: Parameters<typeof depositSafekeptCheck>[2]) => void;
   voidReceipt: (id: string) => void;
   removeReceipt: (id: string) => void;
   reorderReceipts: (ids: string[]) => void;
@@ -456,7 +452,11 @@ export const useFinanceStore = create<FinanceState>()(
         },
         importBackup: (raw) => {
           const file = parseBackupFile(raw);
+          const s = get();
           if (file.type === "workspace") {
+            for (const [cid, company] of Object.entries(s.companies)) {
+              if (company) void writeLocalBackup(cid, company, true);
+            }
             set({
               companies: file.companies,
               companyOrder: file.companyOrder,
@@ -467,7 +467,8 @@ export const useFinanceStore = create<FinanceState>()(
             });
             return "workspace";
           }
-          const s = get();
+          const current = s.companies[s.activeCompanyId];
+          if (current) void writeLocalBackup(s.activeCompanyId, current, true);
           set({
             companies: { ...s.companies, [s.activeCompanyId]: file.data },
             hydrated: true,
@@ -802,16 +803,6 @@ export const useFinanceStore = create<FinanceState>()(
           apply((d) => createCashSale(d, input), (_b, after) => {
             const created = after.receipts.at(-1);
             return created ? `post cash sale ${created.number}` : "post cash sale";
-          }),
-        safekeepCheck: (input) =>
-          apply((d) => safekeepCheck(d, input), (_b, after) => {
-            const created = after.receipts.at(-1);
-            return created ? `safekeep check ${created.number}` : "safekeep check";
-          }),
-        depositSafekeptCheck: (id, input) =>
-          apply((d) => depositSafekeptCheck(d, id, input), (before) => {
-            const r = before.receipts.find((x) => x.id === id);
-            return r ? `deposit check ${r.number}` : "deposit check";
           }),
         voidReceipt: (id) =>
           apply((d) => voidReceipt(d, id), (before) => {

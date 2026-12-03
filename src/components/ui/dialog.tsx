@@ -31,7 +31,7 @@ export function DialogContent({ ref, className, overlayClassName, children, onPo
     (node: HTMLDivElement | null) => {
       sheetRef.current = node;
       if (typeof ref === "function") ref(node);
-      else if (ref) (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
+      else if (ref) (ref as React.RefObject<HTMLDivElement | null>).current = node;
     },
     [ref],
   );
@@ -119,7 +119,7 @@ export function DialogContent({ ref, className, overlayClassName, children, onPo
             {children}
           </div>
         )}
-        <DialogPrimitive.Close className="dialog-close-btn absolute top-3.5 right-3.5 z-40 rounded-md p-2 text-muted-foreground hover:bg-accent hover:text-foreground">
+        <DialogPrimitive.Close className="dialog-close-btn absolute top-4 right-4 z-40 inline-flex size-9 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground">
           <X className="size-4" />
           <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
@@ -145,7 +145,7 @@ export function DialogHeader({ className, ...props }: React.ComponentProps<"div"
 }
 
 export function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  return <DialogPrimitive.Title className={cn("font-display text-xl font-medium tracking-tight text-center break-words [overflow-wrap:anywhere] px-8", className)} {...props} />;
+  return <DialogPrimitive.Title className={cn("font-display text-xl font-medium tracking-tight text-center break-words [overflow-wrap:anywhere] px-10 sm:px-0 sm:pr-12", className)} {...props} />;
 }
 
 export function DialogDescription({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Description>) {

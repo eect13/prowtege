@@ -213,11 +213,66 @@ export function currentMonth(): string {
   return todayIso().slice(0, 7);
 }
 
+export function isLeapYear(year: number): boolean {
+  return year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+}
+
+const MONTH_DAYS = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
+
+export function daysInMonth(year: number, month1Based: number): number {
+  if (month1Based === 2 && isLeapYear(year)) return 29;
+  return MONTH_DAYS[Math.min(11, Math.max(0, month1Based - 1))];
+}
+
 export function addDaysIso(iso: string, days: number): string {
   const [y, m, d] = iso.split("-").map(Number);
   if (!y || !m || !d) return iso;
-  const date = new Date(y, m - 1, d + days);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+  const date = new Date(Date.UTC(y, m - 1, d + days));
+  if (y < 100) date.setUTCFullYear(y);
+  return date.toISOString().slice(0, 10);
+}
+
+/**
+ * Perpetual month stepper: advances +1 calendar month from `iso` (`YYYY-MM-DD`) and clamps
+ * the intended `anchorDayOfMonth` (1–31) against the true days of the target month (e.g. Feb 28
+ * in common years, Feb 29 in leap years), snapping back to 29/30/31 on subsequent 30/31-day months.
+ */
+export function stepMonthAnchored(iso: string, anchorDayOfMonth: number): string {
+  const mIso = /^(\d{4})-(\d{2})-(\d{2})$/.exec((iso || "").trim());
+  const y0 = mIso ? Number(mIso[1]) : Number(todayIso().slice(0, 4));
+  const m0 = mIso ? Number(mIso[2]) : Number(todayIso().slice(5, 7));
+  const fallbackDay = mIso ? Number(mIso[3]) : 1;
+  const anchor = Math.min(31, Math.max(1, Math.round(anchorDayOfMonth || fallbackDay) || 1));
+  const nextYear = m0 === 12 ? y0 + 1 : y0;
+  const nextMonth = m0 === 12 ? 1 : m0 + 1;
+  const nextDay = Math.min(anchor, daysInMonth(nextYear, nextMonth));
+  return `${String(nextYear).padStart(4, "0")}-${String(nextMonth).padStart(2, "0")}-${String(nextDay).padStart(2, "0")}`;
+}
+
+/** Derive an invoice/bill due date from an ISO issue date and a party terms string (e.g. "Net 30", "2/10 Net 30", "EOM", "Net EOM", "COD"). */
+export function dueDateFromTerms(issueDateIso: string, terms?: string): string {
+  const mIso = /^(\d{4})-(\d{2})-(\d{2})$/.exec((issueDateIso || "").trim());
+  if (!mIso) return issueDateIso;
+  const raw = (terms ?? "").trim();
+  if (!raw || /^(cod|due on receipt|cash|immediate|upon receipt)$/i.test(raw)) return issueDateIso;
+  if (/^net\s*eom$/i.test(raw)) {
+    const y0 = Number(mIso[1]);
+    const m0 = Number(mIso[2]);
+    const ny = m0 === 12 ? y0 + 1 : y0;
+    const nm = m0 === 12 ? 1 : m0 + 1;
+    return `${String(ny).padStart(4, "0")}-${String(nm).padStart(2, "0")}-${String(daysInMonth(ny, nm)).padStart(2, "0")}`;
+  }
+  if (/^(eom|end of month)$/i.test(raw)) {
+    const y0 = Number(mIso[1]);
+    const m0 = Number(mIso[2]);
+    return `${String(y0).padStart(4, "0")}-${String(m0).padStart(2, "0")}-${String(daysInMonth(y0, m0)).padStart(2, "0")}`;
+  }
+  const netMatch = /net\s*(\d{1,3})/i.exec(raw) ?? /^\s*(\d{1,3})\s*(?:days?|d)?\s*$/i.exec(raw);
+  if (netMatch) {
+    const days = Math.max(0, Math.min(3650, Number(netMatch[1]) || 0));
+    return addDaysIso(issueDateIso, days);
+  }
+  return issueDateIso;
 }
 
 export function parseAmountToCents(raw: string | null | undefined): number {

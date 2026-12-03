@@ -1,4 +1,5 @@
 import { titleCase, todayIso } from "./format";
+import { getFinanceIndex } from "./index-cache";
 import { billBalance, invoiceBalance, invoiceTotal } from "./ledger";
 import type { FinanceData, OpenKind, ReceiptKind, ReceiptMethod } from "./types";
 
@@ -30,9 +31,11 @@ export interface PartyTxn {
 
 type Ranked = PartyTxn & { signed: number; rank: number };
 
+const cmpDate = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+
 function withRunningBalance(rows: Ranked[]): PartyTxn[] {
   const chrono = [...rows].sort(
-    (a, b) => a.date.localeCompare(b.date) || a.rank - b.rank || a.number.localeCompare(b.number) || a.id.localeCompare(b.id),
+    (a, b) => cmpDate(a.date, b.date) || a.rank - b.rank || a.number.localeCompare(b.number) || a.id.localeCompare(b.id),
   );
   let running = 0;
   const stamped = chrono.map((row) => {
@@ -40,7 +43,7 @@ function withRunningBalance(rows: Ranked[]): PartyTxn[] {
     return { ...row, balance: running };
   });
   return [...stamped]
-    .sort((a, b) => b.date.localeCompare(a.date) || b.rank - a.rank || b.number.localeCompare(a.number) || b.id.localeCompare(a.id))
+    .sort((a, b) => cmpDate(b.date, a.date) || b.rank - a.rank || b.number.localeCompare(a.number) || b.id.localeCompare(a.id))
     .map(({ signed: _signed, rank: _rank, ...rest }) => rest);
 }
 
@@ -195,34 +198,12 @@ export function vendorHistory(data: FinanceData, vendorId: string): PartyTxn[] {
 
 /** Lifetime customer activity: non-void, non-draft invoices plus posted direct cash sales. */
 export function customerTotalSales(data: FinanceData, customerId: string): number {
-  let total = 0;
-  for (const inv of data.invoices ?? []) {
-    if (inv.customerId !== customerId || inv.status === "void" || inv.status === "draft") continue;
-    total += invoiceTotal(data, inv.id);
-  }
-  for (const rec of data.receipts ?? []) {
-    if (rec.customerId !== customerId || rec.status === "void" || rec.kind !== "cash-sale") continue;
-    total += rec.amount;
-  }
-  return total;
+  return getFinanceIndex(data).customerTotalSalesById().get(customerId) ?? 0;
 }
 
 /** Lifetime vendor activity: non-void bills plus direct checks and direct vendor expenses. */
 export function vendorTotalSpend(data: FinanceData, vendorId: string): number {
-  let total = 0;
-  for (const bill of data.bills ?? []) {
-    if (bill.vendorId !== vendorId || bill.status === "void") continue;
-    total += bill.amount;
-  }
-  for (const chk of data.checks ?? []) {
-    if (chk.vendorId !== vendorId || chk.status === "voided" || chk.status === "bounced") continue;
-    total += chk.amount;
-  }
-  for (const journal of data.journals ?? []) {
-    if (journal.sourceType !== "expense" || journal.vendorId !== vendorId) continue;
-    total += journal.lines.reduce((sum, l) => sum + l.debit, 0);
-  }
-  return total;
+  return getFinanceIndex(data).vendorTotalSpendById().get(vendorId) ?? 0;
 }
 
 export function filterCustomerHistory(rows: PartyTxn[], filter: CustomerTxnFilter): PartyTxn[] {

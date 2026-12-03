@@ -85,7 +85,7 @@ export function GlobalPeriodBar({ variant = "header" }: { variant?: "header" | "
             data-coach="period-bar"
             data-period-mobile-trigger
             aria-label="Change global date period"
-            className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-2xs active:scale-[0.99]"
+            className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-border/80 bg-background px-2.5 py-1 text-xs font-medium text-foreground shadow-2xs active:scale-[0.99]"
           >
             <CalendarDays className="size-3.5 shrink-0 text-primary" />
             <span className="truncate">{label}</span>

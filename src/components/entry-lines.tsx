@@ -74,7 +74,7 @@ export function EntryLines({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="size-9 sm:size-8"
+                  className="size-11 sm:size-8"
                   aria-label={`Move line ${index + 1} up`}
                   disabled={index === 0}
                   onClick={() => onChange(reorderList(lines, index, index - 1))}
@@ -85,7 +85,7 @@ export function EntryLines({
                   type="button"
                   size="icon"
                   variant="ghost"
-                  className="size-9 sm:size-8"
+                  className="size-11 sm:size-8"
                   aria-label={`Move line ${index + 1} down`}
                   disabled={index === lines.length - 1}
                   onClick={() => onChange(reorderList(lines, index, index + 1))}

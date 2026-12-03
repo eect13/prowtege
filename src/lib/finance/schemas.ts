@@ -133,6 +133,8 @@ export const YearArchiveSchema = z.looseObject({
   kind: z.enum(YEAR_ARCHIVE_KINDS),
   version: z.number().optional(),
   through: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Packed year file has no valid through date."),
+  condensedJournalId: z.string().optional(),
+  condensedJournalIds: z.array(z.string()).optional(),
   savedAt: z.string().optional(),
   companyName: z.string().optional(),
   invoices: ObjectArraySchema.optional(),

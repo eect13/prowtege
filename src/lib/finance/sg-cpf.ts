@@ -79,29 +79,36 @@ export function sgCpfRows(data: FinanceData, year: number, asOf?: string): SgCpf
   const to = asOf && asOf.startsWith(String(year)) ? asOf : `${year}-12-31`;
   const pays = postedEmployeePays(data, from, to);
   const empById = new Map((data.employees ?? []).map((e) => [e.id, e]));
-  const fromPosts = new Map<string, SgCpfRow>();
+  const byEmpMonth = new Map<string, { employeeId: string; name: string; gross: number }>();
   for (const pay of pays) {
-    const emp = empById.get(pay.employeeId);
-    const period = emp?.payPeriod ?? "monthly";
+    const monthKey = (pay.date || "").slice(0, 7) || String(year);
+    const key = `${pay.employeeId}\0${monthKey}`;
+    const bucket = byEmpMonth.get(key) ?? { employeeId: pay.employeeId, name: pay.name, gross: 0 };
+    bucket.gross += pay.gross;
+    byEmpMonth.set(key, bucket);
+  }
+  const fromPosts = new Map<string, SgCpfRow>();
+  for (const bucket of byEmpMonth.values()) {
+    const emp = empById.get(bucket.employeeId);
     const items = emp ? resolveStatutoryToggles(emp) : undefined;
-    const parts = computeSgCpfForPeriod(pay.gross, period, items);
-    const cur = fromPosts.get(pay.employeeId) ?? {
-      employeeId: pay.employeeId,
-      name: pay.name,
+    const parts = computeSgCpf(bucket.gross, items);
+    const cur = fromPosts.get(bucket.employeeId) ?? {
+      employeeId: bucket.employeeId,
+      name: bucket.name,
       ytdGross: 0,
       ordinaryWage: 0,
       ee: 0,
       er: 0,
       total: 0,
       source: "posted",
-      note: "From posted salary",
+      note: "From posted salary (S$8,000/mo OW cap)",
     };
-    cur.ytdGross += pay.gross;
+    cur.ytdGross += bucket.gross;
     cur.ordinaryWage += parts.ordinaryWage;
     cur.ee += parts.ee;
     cur.er += parts.er;
     cur.total += parts.total;
-    fromPosts.set(pay.employeeId, cur);
+    fromPosts.set(bucket.employeeId, cur);
   }
   const rows: SgCpfRow[] = [];
   for (const w of wageBasesForBooks(data, year, asOf)) {
