@@ -676,7 +676,11 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
   const isVoided = check.status === "voided" || check.status === "bounced";
   const isReconciled = check.recon === "reconciled";
   const isPayrollCheck = Boolean(check.employeeId);
-  const nextTaxRate = !isPayrollCheck && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : (isPayrollCheck ? (check.taxRate ?? 0) : 0);
+  const checkHasLegacyTax = (check.taxRate ?? 0) > 0;
+  const nextTaxRate =
+    !isPayrollCheck && (data.settings.taxEnabled || checkHasLegacyTax) && form.taxOn
+      ? Math.max(0, Number(form.taxRate) || 0)
+      : (isPayrollCheck ? (check.taxRate ?? 0) : 0);
   const parsedAmount = parseStrictAmountCents(form.amount);
   const nextAmount = parsedAmount.ok
     ? (!isPayrollCheck && nextTaxRate > 0
@@ -719,7 +723,7 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
           This check is voided/bounced. Save keeps its reversal balanced, or click Restore &amp; Save to mark Pending again.
         </div>
       ) : null}
-      <div className="txn-context">
+      <div className="txn-context grid grid-cols-2 gap-2 sm:gap-3">
         <Field label="Date">
           <DateInput
             disabled={isReconciled}
@@ -792,7 +796,7 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
             disabled={isReconciled}
           />
         ) : null}
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-2 gap-2 sm:gap-3">
           <Field label="Check number">
             <Input
               disabled={isReconciled}
@@ -822,7 +826,10 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
               toast.error(parsed.error);
               return;
             }
-            const effectiveRate = !isPayrollCheck && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+            const effectiveRate =
+              !isPayrollCheck && (data.settings.taxEnabled || checkHasLegacyTax) && form.taxOn
+                ? Math.max(0, Number(form.taxRate) || 0)
+                : 0;
             const totalCents =
               !isPayrollCheck && effectiveRate > 0
                 ? computeTaxSplitCents(parsed.cents, effectiveRate, form.taxMode).totalCents
@@ -1332,7 +1339,7 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
   const isMultiLine = entry.lines.length > 2 && !isTaxedExpense;
   const parsedJournalAmt = isMultiLine ? null : parseStrictAmountCents(form.amount);
   const nextExpTaxRate =
-    entry.sourceType === "expense" && !isMultiLine && form.taxOn
+    entry.sourceType === "expense" && !isMultiLine && (data.settings.taxEnabled || isTaxedExpense) && form.taxOn
       ? Math.max(0, Number(form.taxRate) || 0)
       : 0;
   const nextAmount = isMultiLine
@@ -1445,7 +1452,7 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
           </div>
           {entry.sourceType === "expense" && !isMultiLine ? (
             <TaxControl
-              enabled={Boolean(data.settings.taxEnabled) || (entry.taxRate ?? 0) > 0}
+              enabled={Boolean(data.settings.taxEnabled) || isTaxedExpense}
               checked={form.taxOn}
               onCheckedChange={(taxOn) => setForm({ ...form, taxOn })}
               taxRate={Number(form.taxRate) || 0}

@@ -510,6 +510,9 @@ export function ReportsPrint({
   }
   if (tab === "vat") {
     const vat = vatBalances(data, asOf);
+    if (!data.settings.taxEnabled && vat.output === 0 && vat.input === 0 && vat.netPayable === 0) {
+      return null;
+    }
     return createPortal(
       <PrintFrame>
         <article className="print-sheet">

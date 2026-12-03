@@ -436,7 +436,9 @@ export const useFinanceStore = create<FinanceState>()(
           const books = emptyBooks();
           const currency = current?.settings.currency ?? books.settings.currency;
           const pack = countryTaxPackForCurrency(currency);
-          const packModules = pack ? settingsPatchForCountryPack(books.settings, pack.id) : {};
+          const packModules: Partial<FinanceData["settings"]> = pack
+            ? settingsPatchForCountryPack(books.settings, pack.id)
+            : {};
           books.settings = {
             ...books.settings,
             ...packModules,
@@ -591,7 +593,9 @@ export const useFinanceStore = create<FinanceState>()(
           const trimmed = name.trim() || "Untitled company";
           const currency = (opts?.currency || books.settings.currency || "PHP").toUpperCase();
           const pack = countryTaxPackForCurrency(currency);
-          const packModules = pack ? settingsPatchForCountryPack(books.settings, pack.id) : {};
+          const packModules: Partial<FinanceData["settings"]> = pack
+            ? settingsPatchForCountryPack(books.settings, pack.id)
+            : {};
           const resolvedTaxEnabled =
             opts?.taxEnabled !== undefined
               ? opts.taxEnabled
@@ -600,6 +604,7 @@ export const useFinanceStore = create<FinanceState>()(
             opts?.defaultTaxRate !== undefined && Number.isFinite(opts.defaultTaxRate)
               ? Math.max(0, opts.defaultTaxRate)
               : (pack ? pack.defaultTaxRate : books.settings.defaultTaxRate);
+          const baseModules = { ...books.settings.modules, ...(packModules.modules ?? {}) };
           books.settings = {
             ...books.settings,
             ...packModules,
@@ -607,6 +612,12 @@ export const useFinanceStore = create<FinanceState>()(
             currency,
             taxEnabled: resolvedTaxEnabled,
             defaultTaxRate: resolvedTaxRate,
+            ...(resolvedTaxEnabled === false
+              ? {
+                  modulePhBirExports: false,
+                  modules: { ...baseModules, genericVat: false },
+                }
+              : { modules: baseModules }),
           };
           const s = get();
           const undoByCompany = { ...(s.undoByCompany ?? {}), [s.activeCompanyId]: s.undoStack ?? [], [id]: [] };

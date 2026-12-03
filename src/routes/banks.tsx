@@ -197,7 +197,7 @@ function BanksPage() {
     if (!parsed.ok) return toast.error(parsed.error);
     if (moneyForm.kind === "expense" && !moneyForm.accountId) return toast.error("Pick an expense account.");
     const bankName = banks.find((b) => b.id === moneyForm.bankId)?.nickname ?? "bank";
-    const expTaxRate = moneyForm.kind === "expense" && moneyForm.taxOn ? Math.max(0, Number(moneyForm.taxRate) || 0) : 0;
+    const expTaxRate = moneyForm.kind === "expense" && settings.taxEnabled && moneyForm.taxOn ? Math.max(0, Number(moneyForm.taxRate) || 0) : 0;
     const finalCents =
       moneyForm.kind === "expense"
         ? computeTaxSplitCents(parsed.cents, expTaxRate, moneyForm.taxMode).totalCents
@@ -568,12 +568,13 @@ function BanksPage() {
               ) : (
                 <>
                   <VirtPad height={listVirt.padTop} colSpan={bankColSpan} />
-                  {listVirt.items.map((v) => {
-                    const bank = sorted[v.index];
-                    if (!bank) return null;
-                    const book = books[bank.id] ?? 0;
-                    const pending = pendingMap[bank.id] ?? 0;
+                  {(() => {
                     const firstSkEligibleId = sorted.find((b) => !b.archived && !b.isSafekeeping && !skByParent.has(b.id))?.id;
+                    return listVirt.items.map((v) => {
+                      const bank = sorted[v.index];
+                      if (!bank) return null;
+                      const book = books[bank.id] ?? 0;
+                      const pending = pendingMap[bank.id] ?? 0;
                     return (
                       <tr
                         key={bank.id}
@@ -657,7 +658,8 @@ function BanksPage() {
                         ) : null}
                       </tr>
                     );
-                  })}
+                    });
+                  })()}
                   <VirtPad height={listVirt.padBottom} colSpan={bankColSpan} />
                 </>
               )}
@@ -786,34 +788,38 @@ function BanksPage() {
             <DialogTitle>Record money in or out</DialogTitle>
             <DialogDescription>Online transfers, cash deposits, and expenses that are not checks.</DialogDescription>
           </DialogHeader>
-          <div className="grid gap-4">
-            <Field label="Bank">
-              <BankCombo
-                valueId={moneyForm.bankId}
-                onChoose={(id) => setMoneyForm({ ...moneyForm, bankId: id })}
-                placeholder="Type a bank"
-              />
-            </Field>
-            <Field label="Type">
-              <Select
-                value={moneyForm.kind}
-                onValueChange={(v) => setMoneyForm({ ...moneyForm, kind: v as "deposit" | "expense", accountId: "" })}
-              >
-                <SelectTrigger>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="deposit">Deposit / money in</SelectItem>
-                  <SelectItem value="expense">Expense / money out</SelectItem>
-                </SelectContent>
-              </Select>
-            </Field>
-            <Field label="Date">
-              <DateInput value={moneyForm.date} onChange={(date) => setMoneyForm({ ...moneyForm, date })} />
-            </Field>
-            <Field label="Amount">
-              <Input value={moneyForm.amount} onChange={(e) => setMoneyForm({ ...moneyForm, amount: e.target.value })} inputMode="decimal" />
-            </Field>
+          <div className="grid gap-3">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              <Field label="Bank">
+                <BankCombo
+                  valueId={moneyForm.bankId}
+                  onChoose={(id) => setMoneyForm({ ...moneyForm, bankId: id })}
+                  placeholder="Type a bank"
+                />
+              </Field>
+              <Field label="Type">
+                <Select
+                  value={moneyForm.kind}
+                  onValueChange={(v) => setMoneyForm({ ...moneyForm, kind: v as "deposit" | "expense", accountId: "" })}
+                >
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="deposit">Deposit / money in</SelectItem>
+                    <SelectItem value="expense">Expense / money out</SelectItem>
+                  </SelectContent>
+                </Select>
+              </Field>
+            </div>
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+              <Field label="Date">
+                <DateInput value={moneyForm.date} onChange={(date) => setMoneyForm({ ...moneyForm, date })} />
+              </Field>
+              <Field label="Amount">
+                <Input value={moneyForm.amount} onChange={(e) => setMoneyForm({ ...moneyForm, amount: e.target.value })} inputMode="decimal" />
+              </Field>
+            </div>
             <Field label={moneyForm.kind === "deposit" ? "Received from / description" : "Payee / description"}>
               <Input
                 value={moneyForm.description}

@@ -901,12 +901,38 @@ function syncAndroidVersionFromPackage() {
   console.log(`  Android versionName=${ver} versionCode=${versionCode} → app/tauri.properties`);
 }
 
+function ensureAndroidProguardRules() {
+  const proPath = join(GEN, "app", "proguard-rules.pro");
+  if (!existsSync(dirname(proPath))) return;
+  const current = existsSync(proPath) ? readFileSync(proPath, "utf8") : "";
+  if (
+    current.includes("@android.webkit.JavascriptInterface") &&
+    current.includes("MainActivity$ProwtegeAndroidBridge")
+  ) {
+    return;
+  }
+  const rulesBlock = [
+    "",
+    "# Keep JS bridge methods exposed to WebView in release APK (isMinifyEnabled = true).",
+    "-keepclassmembers class * {",
+    "    @android.webkit.JavascriptInterface <methods>;",
+    "}",
+    "-keep class app.prowtege.desktop.MainActivity$ProwtegeAndroidBridge { *; }",
+    "-keepclassmembers class app.prowtege.desktop.MainActivity$ProwtegeAndroidBridge {",
+    "    public *;",
+    "}",
+    "",
+  ].join("\n");
+  writeFileSync(proPath, `${current.trimEnd()}\n${rulesBlock}`);
+  console.log("  Ensured WebView @JavascriptInterface keep rules → app/proguard-rules.pro");
+}
+
 /**
  * Unified MainActivity.kt patching: edge-to-edge + IME inset padding, WebView pinch zoom,
- * and native Android SAF ("Save As") + PrintManager JS bridge.
+ * and native Android SAF ("Save As") + Downloads fallback + PrintManager JS bridge.
  */
 function patchAndroidMainActivity() {
-  const marker = "prowtege-android-activity-v6";
+  const marker = "prowtege-android-activity-v7";
   const appSrc = join(GEN, "app", "src", "main");
   if (!existsSync(appSrc)) {
     console.log("  Skipping MainActivity patch (gen/android missing).");
@@ -938,11 +964,15 @@ function patchAndroidMainActivity() {
   const body = `package ${defaultPkg}
 
 import android.app.Activity
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.print.PrintAttributes
 import android.print.PrintManager
+import android.provider.MediaStore
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
@@ -950,6 +980,7 @@ import android.webkit.WebView
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.File
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
@@ -979,35 +1010,108 @@ class MainActivity : TauriActivity() {
     }
   }
 
+  private fun uniqueDownloadFile(dir: File, filename: String): File {
+    val dot = filename.lastIndexOf('.')
+    val stem = if (dot > 0) filename.substring(0, dot) else filename
+    val ext = if (dot > 0) filename.substring(dot) else ""
+    var candidate = File(dir, filename)
+    var n = 1
+    while (candidate.exists()) {
+      candidate = File(dir, "\$stem (\$n)\$ext")
+      n += 1
+    }
+    return candidate
+  }
+
+  private fun saveToDownloadsFallback(filename: String, mime: String, content: String): String {
+    val safeName = filename.ifBlank { "prowtege-export" }.replace(Regex("[/\\\\:*?\\\"<>|]"), "_")
+    val bytes = content.toByteArray(Charsets.UTF_8)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+      val values = ContentValues().apply {
+        put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+        put(MediaStore.Downloads.MIME_TYPE, mime)
+        put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+      }
+      val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+        ?: throw IllegalStateException("Could not create Download entry")
+      try {
+        contentResolver.openOutputStream(uri, "w")?.use { out ->
+          out.write(bytes)
+          out.flush()
+        } ?: throw IllegalStateException("Could not open Download output stream")
+        return safeName
+      } catch (err: Throwable) {
+        try {
+          contentResolver.delete(uri, null, null)
+        } catch (_: Throwable) {
+        }
+        throw err
+      }
+    }
+    @Suppress("DEPRECATION")
+    val publicDir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+    val baseDir = if (publicDir != null && (publicDir.exists() || publicDir.mkdirs()) && publicDir.canWrite()) {
+      publicDir
+    } else {
+      getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: filesDir
+    }
+    if (!baseDir.exists()) baseDir.mkdirs()
+    val target = uniqueDownloadFile(baseDir, safeName)
+    target.writeBytes(bytes)
+    return target.absolutePath
+  }
+
   inner class ProwtegeAndroidBridge(private val webView: WebView) {
     @JavascriptInterface
     fun saveDocument(filename: String, mime: String, content: String, callbackId: String) {
+      val cleanMime = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
+      val cleanName = filename.ifBlank { "prowtege-export" }
+      val fallbackSave = {
+        Thread {
+          try {
+            saveToDownloadsFallback(cleanName, cleanMime, content)
+            dispatchSaveResult(webView, callbackId, "saved", "")
+          } catch (fallbackErr: Throwable) {
+            dispatchSaveResult(webView, callbackId, "error", fallbackErr.message ?: "Failed saving file")
+          }
+        }.start()
+      }
       runOnUiThread {
         try {
-          val cleanMime = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
           val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = cleanMime
-            putExtra(Intent.EXTRA_TITLE, filename.ifBlank { "prowtege-export" })
+            putExtra(Intent.EXTRA_TITLE, cleanName)
+          }
+          if (intent.resolveActivity(packageManager) == null) {
+            fallbackSave()
+            return@runOnUiThread
           }
           launchActivityForResult(intent) { res ->
-            try {
-              val uri = if (res?.resultCode == Activity.RESULT_OK) res.data?.data else null
-              if (uri == null) {
-                dispatchSaveResult(webView, callbackId, "aborted", "")
-                return@launchActivityForResult
-              }
-              contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                out.write(content.toByteArray(Charsets.UTF_8))
-                out.flush()
-              } ?: throw IllegalStateException("Could not open target document stream")
-              dispatchSaveResult(webView, callbackId, "saved", "")
-            } catch (err: Throwable) {
-              dispatchSaveResult(webView, callbackId, "error", err.message ?: "Failed saving file")
+            val uri = if (res?.resultCode == Activity.RESULT_OK) res.data?.data else null
+            if (uri == null) {
+              dispatchSaveResult(webView, callbackId, "aborted", "")
+              return@launchActivityForResult
             }
+            Thread {
+              try {
+                contentResolver.openOutputStream(uri, "wt")?.use { out ->
+                  out.write(content.toByteArray(Charsets.UTF_8))
+                  out.flush()
+                } ?: throw IllegalStateException("Could not open target document stream")
+                dispatchSaveResult(webView, callbackId, "saved", "")
+              } catch (_: Throwable) {
+                try {
+                  saveToDownloadsFallback(cleanName, cleanMime, content)
+                  dispatchSaveResult(webView, callbackId, "saved", "")
+                } catch (fallbackErr: Throwable) {
+                  dispatchSaveResult(webView, callbackId, "error", fallbackErr.message ?: "Failed saving file")
+                }
+              }
+            }.start()
           }
-        } catch (err: Throwable) {
-          dispatchSaveResult(webView, callbackId, "error", err.message ?: "Could not launch file picker")
+        } catch (_: Throwable) {
+          fallbackSave()
         }
       }
     }
@@ -1115,6 +1219,7 @@ function fallbackAssemble(env, sdk) {
   syncAssets();
   syncAndroidLauncherIcons();
   syncAndroidVersionFromPackage();
+  ensureAndroidProguardRules();
   patchAndroidMainActivity();
   gradleAssembleArm64(env);
   const signed = signApkIfNeeded(sdk, env);
@@ -1185,6 +1290,7 @@ ensureAndroidProject(env);
 
 pinGradleJavaHome(jdk);
 syncAndroidLauncherIcons();
+ensureAndroidProguardRules();
 patchAndroidMainActivity();
 
 if (process.argv.includes("--env-check")) {
@@ -1214,6 +1320,7 @@ if (preferCargo) {
 
 syncAndroidLauncherIcons();
 syncAndroidVersionFromPackage();
+ensureAndroidProguardRules();
 patchAndroidMainActivity();
 
 console.log("\nBuilding release APK via tauri android build…");

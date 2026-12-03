@@ -1,4 +1,5 @@
-import { useDeferredValue, useMemo, useRef, useState, type ReactNode } from "react";
+import { useDeferredValue, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { CardMoreButton } from "@/components/card-actions";
 import { CardGrid } from "@/components/doc-cards";
 import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue, type FilterSelect } from "@/components/list-filters";
@@ -8,6 +9,7 @@ import { SortHeader } from "@/components/sort-header";
 import { alignClass, useColAligns } from "@/components/use-col-aligns";
 import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/column-chips";
 import { useColWidths } from "@/components/use-col-widths";
+import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
 import { useListView } from "@/components/view-toggle";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
@@ -52,6 +54,7 @@ export function SmartDataTable<T>({
   footnote,
   renderCard,
   onRowClick,
+  onCardContextMenu,
 }: {
   storageKey: string;
   title?: string;
@@ -71,6 +74,7 @@ export function SmartDataTable<T>({
   footnote?: ReactNode;
   renderCard: (row: T) => SmartGridCard;
   onRowClick?: (row: T) => void;
+  onCardContextMenu?: (e: MouseEvent, row: T) => void;
 }) {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
@@ -117,7 +121,22 @@ export function SmartDataTable<T>({
   }, [columns]);
 
   const rowIds = useMemo(() => sort.sorted.map((r, i) => rowKey(r, i)), [sort.sorted, rowKey]);
+  const rowIndexMap = useMemo(() => {
+    const map = new WeakMap<object, number>();
+    sort.sorted.forEach((r, i) => {
+      if (r && typeof r === "object") map.set(r as object, i);
+    });
+    return map;
+  }, [sort.sorted]);
   const pointer = useTableKeyboardFocus({ ids: rowIds });
+  const virtActive = layout === "list" && sort.sorted.length > 60;
+  const listVirt = useListVirtualizer(
+    sort.sorted.length,
+    gridRef,
+    (index) => rowIds[index] ?? index,
+    44,
+    virtActive,
+  );
 
   function fitOne(id: string, label: string) {
     const table = gridRef.current?.querySelector("table");
@@ -167,7 +186,10 @@ export function SmartDataTable<T>({
           <CardGrid
             items={sort.sorted}
             empty={empty}
-            getId={(row) => rowKey(row, sort.sorted.indexOf(row))}
+            getId={(row) => {
+              const i = row && typeof row === "object" ? (rowIndexMap.get(row as object) ?? 0) : 0;
+              return rowIds[i] ?? rowKey(row, i);
+            }}
           >
             {(row) => {
               const card = renderCard(row);
@@ -175,6 +197,7 @@ export function SmartDataTable<T>({
                 <div
                   role={onRowClick ? "button" : undefined}
                   tabIndex={onRowClick ? 0 : undefined}
+                  onContextMenu={onCardContextMenu ? (e) => onCardContextMenu(e, row) : undefined}
                   onKeyDown={
                     onRowClick
                       ? (e) => {
@@ -198,7 +221,14 @@ export function SmartDataTable<T>({
                         <p className="mt-0.5 truncate text-xs text-muted-foreground">{card.subtitle}</p>
                       ) : null}
                     </div>
-                    {card.badge ? <div className="shrink-0">{card.badge}</div> : null}
+                    {card.badge || onCardContextMenu ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        {card.badge}
+                        {onCardContextMenu ? (
+                          <CardMoreButton onMenu={(e) => onCardContextMenu(e, row)} label="More actions" />
+                        ) : null}
+                      </div>
+                    ) : null}
                   </div>
                   {card.details && card.details.length > 0 ? (
                     <dl className="grid grid-cols-2 gap-x-3 gap-y-1 border-t border-border/60 pt-2 text-xs">
@@ -279,9 +309,54 @@ export function SmartDataTable<T>({
                     {empty}
                   </td>
                 </tr>
+              ) : virtActive ? (
+                <>
+                  <VirtPad height={listVirt.padTop} colSpan={Math.max(1, visibleColumns.length)} />
+                  {listVirt.items.map((v) => {
+                    const row = sort.sorted[v.index];
+                    if (!row) return null;
+                    const id = rowIds[v.index] ?? rowKey(row, v.index);
+                    return (
+                      <tr
+                        key={id}
+                        className={cn("border-b border-border/70 last:border-0", onRowClick && "cursor-pointer hover:bg-muted/40")}
+                        data-focused={pointer.activeId === id ? "true" : undefined}
+                        data-row-id={id}
+                        aria-current={pointer.activeId === id ? "true" : undefined}
+                        onContextMenu={
+                          onCardContextMenu
+                            ? (e) => {
+                                pointer.setActiveId(id);
+                                onCardContextMenu(e, row);
+                              }
+                            : undefined
+                        }
+                        onClick={() => {
+                          pointer.setActiveId(id);
+                          onRowClick?.(row);
+                        }}
+                      >
+                        {visibleColumns.map((c) => {
+                          const a = colAligns.aligns[c.id] ?? "center";
+                          return (
+                            <td
+                              key={c.id}
+                              className={cn("px-4 py-2.5", alignClass(a), c.cellClassName)}
+                              data-col={c.id}
+                              data-align={a}
+                            >
+                              {c.render(row)}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                  <VirtPad height={listVirt.padBottom} colSpan={Math.max(1, visibleColumns.length)} />
+                </>
               ) : (
                 sort.sorted.map((row, idx) => {
-                  const id = rowKey(row, idx);
+                  const id = rowIds[idx] ?? rowKey(row, idx);
                   return (
                     <tr
                       key={id}
@@ -289,6 +364,14 @@ export function SmartDataTable<T>({
                       data-focused={pointer.activeId === id ? "true" : undefined}
                       data-row-id={id}
                       aria-current={pointer.activeId === id ? "true" : undefined}
+                      onContextMenu={
+                        onCardContextMenu
+                          ? (e) => {
+                              pointer.setActiveId(id);
+                              onCardContextMenu(e, row);
+                            }
+                          : undefined
+                      }
                       onClick={() => {
                         pointer.setActiveId(id);
                         onRowClick?.(row);

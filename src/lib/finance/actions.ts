@@ -2196,6 +2196,13 @@ export function updateCheck(
     ((journal?.lines.length ?? 0) > 2 &&
       !(check.taxRate && check.taxRate > 0) &&
       !(inputVat && journal?.lines.some((l) => l.accountId === inputVat.id)));
+  const preserveLegacyVatLines =
+    patch.taxRate === undefined &&
+    nextTaxRate === 0 &&
+    !(check.taxRate && check.taxRate > 0) &&
+    amount === check.amount &&
+    accountId === check.accountId &&
+    Boolean(inputVat && journal?.lines.some((l) => l.accountId === inputVat.id));
   let next: FinanceData;
   if (isPayrollSplit) {
     if (amount !== check.amount) {
@@ -2219,6 +2226,29 @@ export function updateCheck(
               ? { ...l, accountId: bank.accountId }
               : l,
           ),
+        };
+      }),
+    };
+  } else if (preserveLegacyVatLines) {
+    const oldBank = data.banks.find((b) => b.id === check.bankId);
+    const description = `Check ${checkNumber} — ${payee}`;
+    next = {
+      ...data,
+      journals: data.journals.map((j) => {
+        if (j.id !== check.journalId) return j;
+        return {
+          ...j,
+          date: issueDate,
+          description,
+          lines: j.lines.map((l) => {
+            if (oldBank && l.accountId === oldBank.accountId && l.credit > 0) {
+              return { ...l, accountId: bank.accountId };
+            }
+            if (l.accountId === accountId && l.debit > 0) {
+              return { ...l, memo };
+            }
+            return l;
+          }),
         };
       }),
     };
@@ -2860,8 +2890,21 @@ export function updateJournalEntry(data: FinanceData, id: string, patch: UpdateJ
     reconByBank = resetMap;
   }
 
+  const preserveLegacyVatLines =
+    journal.sourceType === "expense" &&
+    patch.taxRate === undefined &&
+    nextTaxRate === 0 &&
+    prevTaxRate === 0 &&
+    !amountChanged &&
+    !accountsChanged &&
+    Boolean(inputVat && journal.lines.some((l) => l.accountId === inputVat.id));
+
   let next: FinanceData;
-  if (journal.sourceType === "expense" && (nextTaxRate > 0 || prevTaxRate > 0 || (inputVat && journal.lines.some((l) => l.accountId === inputVat.id)))) {
+  if (
+    journal.sourceType === "expense" &&
+    !preserveLegacyVatLines &&
+    (nextTaxRate > 0 || prevTaxRate > 0 || (inputVat && journal.lines.some((l) => l.accountId === inputVat.id)))
+  ) {
     const expenseAcctId = debitAccountId ?? origDebitAcct;
     const bankAcctId = creditAccountId ?? origCreditAcct;
     if (!expenseAcctId || !bankAcctId) throw new Error("Expense accounts missing.");
@@ -2890,7 +2933,11 @@ export function updateJournalEntry(data: FinanceData, id: string, patch: UpdateJ
             },
       ),
     };
-  } else if (journal.lines.length > 2 && !amountChanged && bankChanged && (debitAccountId || creditAccountId)) {
+  } else if (
+    journal.lines.length > 2 &&
+    !amountChanged &&
+    (preserveLegacyVatLines || (bankChanged && (debitAccountId || creditAccountId)))
+  ) {
     const prevBankAcct = journal.lines.find((l) => bankAccts.has(l.accountId))?.accountId;
     const targetBankAcct = debitAccountId ?? creditAccountId;
     next = {
@@ -4062,6 +4109,7 @@ export function postRecurring(data: FinanceData, id: string): FinanceData {
   } else if (item.vendorId && !vendor) {
     throw new Error("Vendor is no longer on file.");
   }
+  const effectiveTaxRate = data.settings.taxEnabled ? Math.max(0, Number(item.taxRate) || 0) : 0;
   let next = data;
   if (item.kind === "check") {
     next = issueCheck(next, {
@@ -4073,6 +4121,7 @@ export function postRecurring(data: FinanceData, id: string): FinanceData {
       amount: item.amount,
       memo: item.memo || item.name,
       accountId: item.accountId,
+      ...(effectiveTaxRate > 0 ? { taxRate: effectiveTaxRate } : {}),
     });
   } else {
     if (!vendor) throw new Error("Vendor is no longer on file.");
@@ -4084,7 +4133,7 @@ export function postRecurring(data: FinanceData, id: string): FinanceData {
       accountId: item.accountId,
       memo: item.memo || item.name,
       reference: item.name,
-      taxRate: item.taxRate ?? 0,
+      taxRate: effectiveTaxRate,
     });
   }
   return appendAudit(

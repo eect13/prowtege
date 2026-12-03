@@ -2,7 +2,7 @@ import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { DATE_FORMAT_OPTIONS, type DateFormatId } from "@/lib/finance/format";
-import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
+import { useFinanceStore } from "@/lib/finance/store";
 import { UI_ZOOM_MAX, UI_ZOOM_MIN, UI_ZOOM_STEP, useUiZoom } from "@/lib/ui-zoom";
 import { cn } from "@/lib/utils";
 
@@ -103,9 +103,8 @@ export function DisplayZoomSettings() {
 
 /** Company type size — same knob as Register/Reconcile View, applied to every list. */
 export function ListTypeSettings() {
-  const data = useFinanceData();
+  const font = useFinanceStore((s) => s.companies[s.activeCompanyId]?.settings.registerFontSize ?? 12);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
-  const font = data.settings.registerFontSize ?? 12;
   return (
     <div className="grid gap-3 rounded-xl bg-muted/70 px-4 py-3">
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -158,9 +157,10 @@ export function ListTypeSettings() {
 }
 
 export function DateFormatSettings() {
-  const data = useFinanceData();
+  const current = useFinanceStore(
+    (s) => (s.companies[s.activeCompanyId]?.settings.dateFormat ?? "MDY") as DateFormatId,
+  );
   const updateSettings = useFinanceStore((s) => s.updateSettings);
-  const current = (data.settings.dateFormat ?? "MDY") as DateFormatId;
   return (
     <div className="grid gap-3 rounded-xl bg-muted/70 px-4 py-3">
       <div className="min-w-0">

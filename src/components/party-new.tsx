@@ -227,7 +227,7 @@ function PartyCashSaleDialog({
         toast.error(bad.err || "Enter valid quantities and amounts.");
         return;
       }
-      const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const taxRate = data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
       const rawSub = parsedLines.reduce((s, l) => s + Math.round(l.quantity * l.unitPrice), 0);
       const { totalCents } = computeTaxSplitCents(rawSub, taxRate, form.taxMode);
       if (!bypassDuplicate) {
@@ -281,7 +281,7 @@ function PartyCashSaleDialog({
             <DialogDescription>Debits the bank and credits income. Does not change the open balance.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               <Field label="Date">
                 <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
               </Field>
@@ -294,7 +294,7 @@ function PartyCashSaleDialog({
                 />
               </Field>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               <Field label="Tender">
                 <Select value={form.method} onValueChange={(v) => setForm({ ...form, method: v as ReceiptMethod })}>
                   <SelectTrigger>
@@ -408,7 +408,7 @@ function PartyBillDialog({
           <DialogDescription>Posts expense and accounts payable when you save.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-2 gap-2 sm:gap-3">
             <Field label="Bill date">
               <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
             </Field>
@@ -567,7 +567,7 @@ function PartyCheckDialog({
         toast.error(parsed.error);
         return;
       }
-      const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const taxRate = data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
       const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
       const payee = vendor?.name ?? "";
       const effectiveCheckNum = form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
@@ -625,7 +625,7 @@ function PartyCheckDialog({
                 placeholder="Type a bank"
               />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               <Field label="Check number">
                 <Input
                   value={form.checkNumber}

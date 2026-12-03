@@ -364,7 +364,7 @@ function ChecksPage() {
           rows={sort.sorted.map((check) => ({
             id: check.id,
             title: `#${check.checkNumber} · ${check.payee}`,
-            meta: [formatDate(check.issueDate), idx.banksById.get(check.bankId)?.nickname]
+            meta: [formatDate(check.issueDate), idx.banksById.get(check.bankId)?.nickname, check.memo?.trim()]
               .filter(Boolean)
               .join(" · "),
             amount: check.amount,
@@ -545,7 +545,7 @@ function ChecksPage() {
                 placeholder="Type a bank"
               />
             </Field>
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               <Field label="Check number">
                 <Input
                   value={form.checkNumber}
@@ -632,7 +632,7 @@ function ChecksPage() {
                       toast.error(parsed.error);
                       return;
                     }
-                    const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+                    const taxRate = data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
                     const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
                     const effectiveCheckNum =
                       form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);

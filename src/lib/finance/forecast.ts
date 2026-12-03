@@ -210,7 +210,7 @@ export function cashForecast(data: FinanceData, days = 90, asOf = forecastAsOf(d
   for (const chk of data.checks) {
     if (chk.status !== "pending") continue;
     if (!activeBanks.has(chk.bankId)) continue;
-    if ((chk.postDate || chk.issueDate) >= start) futurePending += chk.amount;
+    if (chk.issueDate < start && (chk.postDate || chk.issueDate) >= start) futurePending += chk.amount;
   }
   let cash = spendableCash(data, addDaysIso(start, -1)) + futurePending;
   const points: ForecastPoint[] = [];

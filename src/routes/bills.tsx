@@ -303,7 +303,7 @@ function BillsPage() {
             return {
               id: bill.id,
               title: `${bill.number} · ${idx.vendorsById.get(bill.vendorId)?.name ?? "—"}`,
-              meta: formatDate(bill.date),
+              meta: `${formatDate(bill.date)} · Due ${formatDate(bill.dueDate)}`,
               amount: bill.amount,
               open: due > 0 && due !== bill.amount ? due : undefined,
               currency: data.settings.currency,

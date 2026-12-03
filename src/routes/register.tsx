@@ -642,7 +642,7 @@ function RegisterPage() {
           </Button>
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="hidden md:inline-flex xl:hidden">
+              <Button variant="outline" className="inline-flex xl:hidden">
                 Shortcuts
                 <ChevronDown className="size-4" />
               </Button>
@@ -793,7 +793,7 @@ function RegisterPage() {
               setPhoneLayout(next);
               writePhoneLayout(REGISTER_PHONE_LAYOUT_KEY, next);
             }}
-            hiddenCount={phoneLayout !== "grid" ? REGISTER_COLS.filter((col) => !cols[col.id]).length : undefined}
+            hiddenCount={REGISTER_COLS.filter((col) => !cols[col.id]).length}
             lead={
               <div className="mb-3 flex min-h-10 items-center justify-between gap-3">
                 <div className="min-w-0">
@@ -823,18 +823,18 @@ function RegisterPage() {
               </div>
             }
             extra={
-              phoneLayout !== "grid" ? (
-                <>
-                  <ColumnChips
-                    cols={cols}
-                    onToggle={(id) => setRegisterCols((current) => toggleRegisterCol(current, id as typeof REGISTER_COLS[number]["id"]))}
-                    onShowAll={() => setRegisterCols(() => ({ ...DEFAULT_REGISTER_COLS }))}
-                  />
+              <>
+                <ColumnChips
+                  cols={cols}
+                  onToggle={(id) => setRegisterCols((current) => toggleRegisterCol(current, id as typeof REGISTER_COLS[number]["id"]))}
+                  onShowAll={() => setRegisterCols(() => ({ ...DEFAULT_REGISTER_COLS }))}
+                />
+                {phoneLayout !== "grid" ? (
                   <p className="mt-2 text-[0.7rem] text-muted-foreground">
                     Right-click or long-press a column header: align left / center / right. Smart Gestalt defaults apply; prefs persist.
                   </p>
-                </>
-              ) : undefined
+                ) : null}
+              </>
             }
             onFitAll={phoneLayout !== "grid" ? () => fitAllRef.current?.() : undefined}
             onResetWidths={phoneLayout !== "grid" ? resetRegisterWidths : undefined}
@@ -1601,9 +1601,11 @@ function RegisterTable({
       </p>
     ) : null;
 
+    const liveBanks = banks.filter((b) => !b.archived);
+    const banksById = new Map(banks.map((b) => [b.id, b]));
     function phoneCell(line: BalancedCashLine, id: RegisterColId) {
       const isOpening = line.kind === "opening";
-      const bank = banks.find((b) => b.id === line.bankId);
+      const bank = banksById.get(line.bankId);
       switch (id) {
         case "date":
           return isOpening && !line.date ? "Opening" : formatRegisterDate(line.date);
@@ -1627,13 +1629,11 @@ function RegisterTable({
                 <SelectValue placeholder="Bank" />
               </SelectTrigger>
               <SelectContent>
-                {banks
-                  .filter((b) => !b.archived)
-                  .map((b) => (
-                    <SelectItem key={b.id} value={b.id}>
-                      {b.nickname}
-                    </SelectItem>
-                  ))}
+                {liveBanks.map((b) => (
+                  <SelectItem key={b.id} value={b.id}>
+                    {b.nickname}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           );

@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { formatShortDate } from "@/lib/finance/format";
@@ -136,5 +136,8 @@ export function useGlobalPeriod() {
     [from, to],
   );
 
-  return { preset, from, to, applyPreset, setDateFrom, setDateTo, inRange, reset };
+  return useMemo(
+    () => ({ preset, from, to, applyPreset, setDateFrom, setDateTo, inRange, reset }),
+    [preset, from, to, applyPreset, setDateFrom, setDateTo, inRange, reset],
+  );
 }

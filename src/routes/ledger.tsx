@@ -16,7 +16,7 @@ import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
 import { ListPrint } from "@/components/list-print";
 import { Money } from "@/components/money";
-import { requestPrint } from "@/components/print-preview";
+import { requestPrint, usePrintPreviewOpen } from "@/components/print-preview";
 import { SortHeader } from "@/components/sort-header";
 import { useColWidths } from "@/components/use-col-widths";
 import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
@@ -44,17 +44,12 @@ function LedgerPage() {
   const idx = getFinanceIndex(data);
   const period = useListPeriod("month");
   const acctAsOf = period.to || undefined;
-  const tb = useMemo(() => trialBalance(data, acctAsOf), [data, acctAsOf]);
-  const accountBalancesById = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const row of tb) map.set(row.account.id, row.balance);
-    return map;
-  }, [tb]);
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [view, setView] = useListView("ledger");
   const [acctView, setAcctView] = useListView("ledger-accounts");
   const [tab, setTab] = useState("journal");
+  const printOpen = usePrintPreviewOpen();
   const [selectedAcctId, setSelectedAcctId] = useState<string>(() => accounts[0]?.id ?? "");
   const [coaQuery, setCoaQuery] = useState("");
   const deferredCoaQuery = useDeferredValue(coaQuery);
@@ -67,12 +62,31 @@ function LedgerPage() {
   const coaFitRef = useRef<(() => void) | null>(null);
   const coaResetRef = useRef<(() => void) | null>(null);
   const resolvedAcctId = accounts.some((a) => a.id === selectedAcctId) ? selectedAcctId : (accounts[0]?.id ?? "");
+  const tb = useMemo(() => (tab === "accounts" ? trialBalance(data, acctAsOf) : []), [tab, data, acctAsOf]);
+  const accountBalancesById = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const row of tb) map.set(row.account.id, row.balance);
+    return map;
+  }, [tb]);
+  const tbTotals = useMemo(() => {
+    let debit = 0;
+    let credit = 0;
+    for (const r of tb) {
+      debit += r.debit;
+      credit += r.credit;
+    }
+    return { debit, credit };
+  }, [tb]);
+  const EMPTY_ACCT_REG = useMemo(
+    () => ({ account: undefined, opening: 0, totalDebit: 0, totalCredit: 0, ending: 0, lines: [] as ReturnType<typeof accountRegisterLines>["lines"] }),
+    [],
+  );
   const acctReg = useMemo(
     () =>
-      resolvedAcctId
+      tab === "register" && resolvedAcctId
         ? accountRegisterLines(data, resolvedAcctId, { dateFrom: period.from, dateTo: period.to })
-        : { account: undefined, opening: 0, totalDebit: 0, totalCredit: 0, ending: 0, lines: [] },
-    [data, resolvedAcctId, period.from, period.to],
+        : EMPTY_ACCT_REG,
+    [tab, data, resolvedAcctId, period.from, period.to, EMPTY_ACCT_REG],
   );
   const acctFilteredLines = acctReg.lines;
   const regVisibleLines = useMemo(
@@ -133,6 +147,15 @@ function LedgerPage() {
     const allowedIds = new Set(filteredAccounts.map((a) => a.id));
     return tb.filter((r) => allowedIds.has(r.account.id));
   }, [tb, filteredAccounts]);
+  const filteredTbTotals = useMemo(() => {
+    let debit = 0;
+    let credit = 0;
+    for (const r of filteredTb) {
+      debit += r.debit;
+      credit += r.credit;
+    }
+    return { debit, credit };
+  }, [filteredTb]);
   useReportViewCount(
     tab === "accounts" ? "accounts" : tab === "register" ? "account lines" : "entries",
     tab === "accounts" ? filteredAccounts.length : tab === "register" ? regVisibleLines.length : sort.sorted.length,
@@ -140,6 +163,14 @@ function LedgerPage() {
   const jVis = useColVisible("prowtege-journal-vis", JRN_VIS_IDS);
   const aVis = useColVisible("prowtege-accounts-vis", ACCT_VIS_IDS);
   const printSpec = useMemo(() => {
+    if (!printOpen) {
+      return {
+        title: "General ledger",
+        visible: undefined,
+        columns: [] as Array<{ key: string; label: string; align?: "right" }>,
+        rows: [] as Array<Record<string, string>>,
+      };
+    }
     if (tab === "accounts") {
       return {
         title: acctAsOf ? `Chart of accounts (as of ${formatDate(acctAsOf)})` : "Chart of accounts",
@@ -204,7 +235,7 @@ function LedgerPage() {
         };
       }),
     };
-  }, [tab, aVis.on, jVis.on, coaSort.sorted, data, acctAsOf, acctReg.account, regVisibleLines, sort.sorted, settings.currency]);
+  }, [printOpen, tab, aVis.on, jVis.on, coaSort.sorted, data, acctAsOf, acctReg.account, regVisibleLines, sort.sorted, settings.currency, accountBalancesById]);
 
   function openAccountRegister(accountId: string) {
     setSelectedAcctId(accountId);
@@ -418,6 +449,31 @@ function LedgerPage() {
                 amount: accountBalancesById.get(a.id) ?? 0,
                 currency: settings.currency,
                 onOpen: () => openAccountRegister(a.id),
+                onContextMenu: (e) => {
+                  const bal = accountBalancesById.get(a.id) ?? 0;
+                  openMenu(e, [
+                    {
+                      label: "View account register",
+                      icon: <ExternalLink className="size-3.5" />,
+                      onSelect: () => openAccountRegister(a.id),
+                    },
+                    {
+                      label: "Filter journal by this account",
+                      icon: <Filter className="size-3.5" />,
+                      onSelect: () => {
+                        setQuery(a.code);
+                        setTab("journal");
+                      },
+                    },
+                    "separator",
+                    ...copyMoneyEntries(bal, settings.currency, "balance"),
+                    {
+                      label: "Copy code & name",
+                      icon: <Copy className="size-3.5" />,
+                      onSelect: () => void copyText(`${a.code} ${a.name}`, "account"),
+                    },
+                  ]);
+                },
               }))}
             />
           ) : (
@@ -441,20 +497,20 @@ function LedgerPage() {
             {filteredTb.length < tb.length ? (
               <>
                 Filtered subtotal debit{" "}
-                <Money amount={filteredTb.reduce((s, r) => s + r.debit, 0)} currency={settings.currency} className="inline font-medium text-foreground" />
+                <Money amount={filteredTbTotals.debit} currency={settings.currency} className="inline font-medium text-foreground" />
                 {" / credit "}
-                <Money amount={filteredTb.reduce((s, r) => s + r.credit, 0)} currency={settings.currency} className="inline font-medium text-foreground" />
+                <Money amount={filteredTbTotals.credit} currency={settings.currency} className="inline font-medium text-foreground" />
                 {" · All accounts "}
-                <span className={tb.reduce((s, r) => s + r.debit, 0) === tb.reduce((s, r) => s + r.credit, 0) ? "font-medium text-credit" : "font-medium text-destructive"}>
-                  {tb.reduce((s, r) => s + r.debit, 0) === tb.reduce((s, r) => s + r.credit, 0) ? "in balance" : "out of balance"}
+                <span className={tbTotals.debit === tbTotals.credit ? "font-medium text-credit" : "font-medium text-destructive"}>
+                  {tbTotals.debit === tbTotals.credit ? "in balance" : "out of balance"}
                 </span>
               </>
             ) : (
               <>
                 Trial balance debit{" "}
-                <Money amount={tb.reduce((s, r) => s + r.debit, 0)} currency={settings.currency} className="inline font-medium text-foreground" />
+                <Money amount={tbTotals.debit} currency={settings.currency} className="inline font-medium text-foreground" />
                 {" / credit "}
-                <Money amount={tb.reduce((s, r) => s + r.credit, 0)} currency={settings.currency} className="inline font-medium text-foreground" />
+                <Money amount={tbTotals.credit} currency={settings.currency} className="inline font-medium text-foreground" />
               </>
             )}
           </p>

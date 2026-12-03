@@ -247,7 +247,7 @@ function ReceiptsPage() {
         toast.error(bad.err || "Enter valid quantities and amounts.");
         return;
       }
-      const taxRate = form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const taxRate = data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
       const rawSub = parsedLines.reduce((sum, l) => sum + Math.round(l.quantity * l.unitPrice), 0);
       const { totalCents } = computeTaxSplitCents(rawSub, taxRate, form.taxMode);
       const customerName = form.customerId ? data.customers.find((c) => c.id === form.customerId)?.name : "";
@@ -445,7 +445,7 @@ function ReceiptsPage() {
             return {
               id: r.id,
               title: `${r.number} · ${r.receivedFrom}`,
-              meta: [formatDate(r.date), bank?.nickname].filter(Boolean).join(" · "),
+              meta: [formatDate(r.date), bank?.nickname, r.memo?.trim()].filter(Boolean).join(" · "),
               amount: r.amount,
               currency: data.settings.currency,
               status: <ReceiptBadge status={r.status} kind={r.kind} method={r.method} />,
@@ -652,7 +652,7 @@ function ReceiptsPage() {
             <DialogDescription>Named or walk-in sale. Debits the bank, credits income.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               <Field label="Date">
                 <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
               </Field>
@@ -719,7 +719,7 @@ function ReceiptsPage() {
               onChange={(lines) => setForm({ ...form, lines })}
               dragEnabled={dragEnabled}
             />
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-2 gap-2 sm:gap-3">
               <Field label="Tender">
                 <Select
                   value={form.method}

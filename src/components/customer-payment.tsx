@@ -313,8 +313,11 @@ export function CustomerPayment({
           amountRef.current?.focus();
           throw new Error(parsedEditAmt.error);
         }
+        const receiptHasLegacyTax = Boolean(receipt.kind === "cash-sale" && (receipt.taxRate ?? 0) > 0);
         const nextTaxRate =
-          isWalkInCashSale && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : (isWalkInCashSale ? 0 : (receipt.taxRate ?? 0));
+          isWalkInCashSale && (data.settings.taxEnabled || receiptHasLegacyTax) && form.taxOn
+            ? Math.max(0, Number(form.taxRate) || 0)
+            : (isWalkInCashSale ? 0 : (receipt.taxRate ?? 0));
         const nextAmount =
           isWalkInCashSale && nextTaxRate > 0
             ? computeTaxSplitCents(parsedEditAmt.cents, nextTaxRate, form.taxMode).totalCents
@@ -589,7 +592,7 @@ export function CustomerPayment({
       {isWalkInCashSale ? (
         <div className="mt-3">
           <TaxControl
-            enabled={Boolean(data.settings.taxEnabled)}
+            enabled={Boolean(data.settings.taxEnabled) || Boolean(receipt?.kind === "cash-sale" && (receipt.taxRate ?? 0) > 0)}
             checked={form.taxOn}
             onCheckedChange={(taxOn) => setForm((prev) => ({ ...prev, taxOn }))}
             taxRate={Number(form.taxRate) || 0}

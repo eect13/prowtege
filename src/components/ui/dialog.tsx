@@ -156,7 +156,7 @@ export function DialogFooter({ className, ...props }: React.ComponentProps<"div"
   return (
     <div
       className={cn(
-        "dialog-footer sticky bottom-0 z-30 -mx-6 mt-5 flex flex-col-reverse gap-2 border-t border-border/50 bg-card px-6 pt-3 pb-5 sm:flex-row sm:justify-end",
+        "dialog-footer sticky bottom-0 z-30 -mx-6 mt-5 flex flex-row flex-wrap justify-end gap-2 border-t border-border/50 bg-card px-6 pt-3 pb-5",
         className,
       )}
       {...props}

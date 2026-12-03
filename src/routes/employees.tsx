@@ -47,6 +47,7 @@ import {
   ALL_STATUTORY_ON,
   EMPTY_EMPLOYEE,
   hasAnyStatutoryForRegime,
+  modulesOf,
   resolveStatutoryToggles,
   type Employee,
   type PayPeriod,
@@ -146,6 +147,15 @@ function EmployeesPage() {
   const phone = usePhoneUi();
   const { openMenu } = useContextMenu();
   const regime = activePayrollRegime(data.settings);
+  const payrollMods = modulesOf(data.settings);
+  const payrollModuleActive =
+    payrollMods.phPayroll ||
+    payrollMods.ph13thMonth ||
+    payrollMods.phBirExports ||
+    payrollMods.usPayroll ||
+    payrollMods.sgCpf ||
+    payrollMods.auBas ||
+    payrollMods.ukPaye;
   const addEmployee = useFinanceStore((s) => s.addEmployee);
   const updateEmployee = useFinanceStore((s) => s.updateEmployee);
   const removeEmployee = useFinanceStore((s) => s.removeEmployee);
@@ -391,7 +401,7 @@ function EmployeesPage() {
       title="Employees"
       description={
         lumpPayroll
-          ? "People on payroll. These books already pay a Staff payroll vendor lump this month — Pay all is blocked so cash is not posted twice. Reports → Payroll has the statutory worksheet. A single slip is only for extra or hourly pay."
+          ? `People on payroll. These books already pay a Staff payroll vendor lump this month — Pay all is blocked so cash is not posted twice.${payrollModuleActive ? " Reports → Payroll has the statutory worksheet." : ""} A single slip is only for extra or hourly pay.`
           : paidToday
             ? "People on payroll. Pay all is blocked this month — salaried paychecks are already in the register. A single slip is extra cash. Hourly people still need hours."
             : "People on payroll. Keep a roster, set pay type and rate, and post paychecks to a bank — the check lands in Register like any other payment."
@@ -499,7 +509,7 @@ function EmployeesPage() {
                   </button>
                   <div className="flex shrink-0 items-center gap-1">
                     <Badge variant={e.active ? "default" : "voided"}>{e.active ? "Active" : "Inactive"}</Badge>
-                    <CardMoreButton onMenu={(ev) => employeeContextMenu(ev, e)} label={`Actions for ${e.name}`} />
+                    {phone ? <CardMoreButton onMenu={(ev) => employeeContextMenu(ev, e)} label={`Actions for ${e.name}`} /> : null}
                   </div>
                 </div>
                 <span className="item-card-meta block break-words text-muted-foreground">
@@ -861,7 +871,13 @@ function EmployeesPage() {
             <DialogTitle>Pay all active</DialogTitle>
             <DialogDescription>
               {lumpThisRun
-                ? `Period ${runDate.slice(0, 7)} already has a Staff payroll vendor lump. Pay all would double the cash. Use Reports → Payroll for SSS / PhilHealth / Pag-IBIG / TRAIN. Hourly people still need a single slip with hours.`
+                ? `Period ${runDate.slice(0, 7)} already has a Staff payroll vendor lump. Pay all would double the cash. ${
+                    regime !== "none"
+                      ? `Use Reports → Payroll for ${REGIME_LABEL[regime]}.`
+                      : payrollModuleActive
+                        ? "See Reports → Payroll for statutory worksheets."
+                        : "Use a single slip for extra payments."
+                  } Hourly people still need a single slip with hours.`
                 : paidThisRun
                   ? `Period ${runDate.slice(0, 7)} already has paychecks for salaried staff. Pay all would post them again. A single slip is only for an extra payment. Hourly people still need hours.`
                   : "Posts a period paycheck for each active salaried employee (weekly is 12/52 of monthly, twice a month is half). Hourly people need hours on a single slip."}

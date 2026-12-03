@@ -6977,6 +6977,41 @@ button.party-card-row {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
+@media (max-width: 639px) {
+  .dialog-sheet {
+    width: calc(100vw - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+    max-width: calc(100vw - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+    border-radius: 1.25rem !important;
+  }
+  .dialog-scroll-body {
+    padding: 0 0.875rem !important;
+  }
+  .dialog-scroll-body > :first-child:not(.dialog-header) {
+    margin-top: 0.75rem;
+  }
+  .dialog-scroll-body > :last-child:not(.dialog-footer) {
+    margin-bottom: 0.75rem;
+  }
+  .dialog-header {
+    margin: 0 -0.875rem 0.625rem !important;
+    padding: 0.625rem 0.875rem 0.5rem !important;
+  }
+  .dialog-footer {
+    margin: 0.625rem -0.875rem 0 !important;
+    padding: 0.5rem 0.875rem max(0.5rem, env(safe-area-inset-bottom, 0px)) !important;
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: wrap !important;
+    gap: 0.375rem !important;
+    justify-content: flex-end !important;
+  }
+  .dialog-footer > * {
+    flex: 1 1 7.25rem;
+    min-width: 0;
+    min-height: 2.5rem;
+    padding-inline: 0.625rem;
+  }
+}
 
 /* v3.63.20 — Status centered; phone Actions show labels; employee toolbar wraps. */
 .list-grid td[data-col="status"],

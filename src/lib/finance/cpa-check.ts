@@ -11,7 +11,7 @@ import {
   spendableCash,
   trialBalance,
 } from "./ledger";
-import { reconcileSnapshot } from "./reconcile";
+import { reconcileSnapshot, recsForBank } from "./reconcile";
 import type { FinanceData } from "./types";
 
 export interface CpaCheckItem {
@@ -110,8 +110,16 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
     if (snap.book !== glBal) {
       driftBanks.push(`${bank.nickname} (book vs GL ${formatMoney(Math.abs(snap.book - glBal), currency)})`);
     }
-    if (snap.drift !== 0) {
-      driftBanks.push(`${bank.nickname} (begin drift ${formatMoney(snap.drift, currency)})`);
+    const latestThrough = recsForBank(data, bank.id).filter((r) => r.statementDate <= asOf).at(-1);
+    const anchorEnding =
+      latestThrough && latestThrough.statementDate === asOf
+        ? latestThrough.statementEnding
+        : bank.lastStatementDate === asOf && typeof bank.lastStatementEnding === "number" && Number.isFinite(bank.lastStatementEnding)
+          ? bank.lastStatementEnding
+          : null;
+    const bankDrift = anchorEnding !== null ? anchorEnding - snap.reconBeg : snap.drift;
+    if (bankDrift !== 0) {
+      driftBanks.push(`${bank.nickname} (begin drift ${formatMoney(bankDrift, currency)})`);
     }
     const staleCount = snap.uncleared.filter((l) => {
       if (!l.date) return false;

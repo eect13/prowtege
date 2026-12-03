@@ -5,6 +5,7 @@ import { AppShell } from "@/components/app-shell";
 import { CpaHealthCard } from "@/components/cpa-health-card";
 import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { DateInput } from "@/components/date-input";
+import { CardMoreButton } from "@/components/card-actions";
 import { CardGrid, DocCards } from "@/components/doc-cards";
 import { CsvButton } from "@/components/export-menu";
 import { ListToolbar } from "@/components/filter-pills";
@@ -52,6 +53,10 @@ import {
 } from "@/lib/finance/ph-bir";
 import { VAT_BOOKS_DISCLAIMER, genericVatCsvRows } from "@/lib/finance/generic-vat";
 import { payrollRemittance, remittanceIsEmpty, rosterStatutoryCsvRows, rosterStatutoryEstimate } from "@/lib/finance/ph-payroll";
+import { auBasCsvRows } from "@/lib/finance/au-bas";
+import { sgCpfCsvRows } from "@/lib/finance/sg-cpf";
+import { ukPayeCsvRows } from "@/lib/finance/uk-paye";
+import { usW2CsvRows } from "@/lib/finance/us-payroll";
 import { FxPanel, GenericVatWorkbook, RegionalPayrollSections } from "@/components/regional-reports";
 import { modulesOf, type Account } from "@/lib/finance/types";
 import { openProps, openTxn } from "@/lib/finance/open-record";
@@ -96,6 +101,13 @@ function ReportsPage() {
   useEffect(() => {
     setAsOf(globalPeriod.to || todayIso());
   }, [globalPeriod.to]);
+  const vatCheck = useMemo(
+    () => (settings.taxEnabled ? null : vatBalances(data, asOf)),
+    [settings.taxEnabled, data, asOf],
+  );
+  const showVatTab =
+    Boolean(settings.taxEnabled) ||
+    Boolean(vatCheck && (vatCheck.output !== 0 || vatCheck.input !== 0 || vatCheck.netPayable !== 0));
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [ageSide, setAgeSide] = useState<"all" | "ar" | "ap">("all");
@@ -112,8 +124,10 @@ function ReportsPage() {
     });
   };
   useEffect(() => {
-    if ((!showPayrollTab && tab === "payroll") || (!showFx && tab === "fx")) setTab("aging");
-  }, [showPayrollTab, showFx, tab]);
+    if ((!showPayrollTab && tab === "payroll") || (!showFx && tab === "fx") || (!showVatTab && tab === "vat")) {
+      setTab("aging");
+    }
+  }, [showPayrollTab, showFx, showVatTab, tab]);
   const ageVis = useColVisible("prowtege-aging-vis", AGE_VIS_IDS);
   const tbVis = useColVisible("prowtege-tb-vis", TB_VIS_IDS);
   const plVis = useColVisible("prowtege-pl-vis", PL_VIS_IDS);
@@ -236,6 +250,8 @@ const EMPTY_PL: ReturnType<typeof incomeStatement> = {
     [plFiltered, plVisible, pl.net],
   );
   const buildPayrollCsvRows = () => {
+    const yr = Number((asOf || todayIso()).slice(0, 4)) || new Date().getFullYear();
+    const yrStart = `${yr}-01-01`;
     if (showPhPayroll) {
       const p = payrollRemittance(data, asOf);
       if (!remittanceIsEmpty(p)) {
@@ -251,12 +267,18 @@ const EMPTY_PL: ReturnType<typeof incomeStatement> = {
       const roster = rosterStatutoryEstimate(data);
       if (roster.rows.length > 0) return rosterStatutoryCsvRows(roster);
     }
+    if (mods.usPayroll) return usW2CsvRows(data, yr, asOf);
+    if (mods.sgCpf) return sgCpfCsvRows(data, yr, asOf);
+    if (mods.auBas) return auBasCsvRows(data, yr, asOf);
+    if (mods.ukPaye) return ukPayeCsvRows(data, yr, asOf);
+    if (show13th) return thirteenthMonthCsvRows(data, yr, asOf);
+    if (showBir) return withholding1601cRows(data, yrStart, asOf);
     return employeeRows(data);
   };
   const payrollCount = useMemo(
     () => (tab === "payroll" ? buildPayrollCsvRows().length : 0),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [tab, showPhPayroll, data, asOf],
+    [tab, showPhPayroll, show13th, showBir, mods.usPayroll, mods.sgCpf, mods.auBas, mods.ukPaye, data, asOf],
   );
   useReportViewCount(
     "report lines",
@@ -377,7 +399,7 @@ const EMPTY_PL: ReturnType<typeof incomeStatement> = {
           <TabsTrigger value="pl">Profit and loss</TabsTrigger>
           <TabsTrigger value="bs">Balance sheet</TabsTrigger>
           <TabsTrigger value="cf">Cash flow</TabsTrigger>
-          <TabsTrigger value="vat">VAT</TabsTrigger>
+          {showVatTab ? <TabsTrigger value="vat">VAT</TabsTrigger> : null}
           {showPayrollTab ? <TabsTrigger value="payroll">Payroll</TabsTrigger> : null}
           {showFx ? <TabsTrigger value="fx">FX</TabsTrigger> : null}
         </TabsList>
@@ -595,9 +617,11 @@ const EMPTY_PL: ReturnType<typeof incomeStatement> = {
         <TabsContent value="cf">
           <CashFlowView cf={cf} currency={settings.currency} query={q} onQuery={setQuery} from={plFrom} to={asOf} />
         </TabsContent>
-        <TabsContent value="vat">
-          <VatPanel asOf={asOf} currency={settings.currency} birExports={showBir} genericVat={mods.genericVat} />
-        </TabsContent>
+        {showVatTab ? (
+          <TabsContent value="vat">
+            <VatPanel asOf={asOf} currency={settings.currency} birExports={showBir} genericVat={mods.genericVat} />
+          </TabsContent>
+        ) : null}
         {showPayrollTab ? (
           <TabsContent value="payroll">
             <PayrollPanel
@@ -620,7 +644,7 @@ const EMPTY_PL: ReturnType<typeof incomeStatement> = {
         asOf={asOf}
         from={plFrom}
         tab={
-          tab === "tb" || tab === "pl" || tab === "bs" || tab === "cf" || tab === "vat" || (tab === "payroll" && showPayrollTab) || (tab === "fx" && showFx)
+          tab === "tb" || tab === "pl" || tab === "bs" || tab === "cf" || (tab === "vat" && showVatTab) || (tab === "payroll" && showPayrollTab) || (tab === "fx" && showFx)
             ? tab
             : "aging"
         }
@@ -981,31 +1005,42 @@ function TrialTable({
   if (layout === "grid") {
     return (
       <CardGrid items={sortedRows} empty="No accounts on the trial balance." getId={(r) => r.account.id}>
-        {(row) => (
-          <div className="item-card">
-            <span className="item-card-title block min-w-0 break-words font-medium">
-              <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
-            </span>
-            <div className="item-card-meta mt-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-muted-foreground">
-              <span className="whitespace-nowrap">
-                Debit{" "}
-                {row.debit ? (
-                  <Money amount={row.debit} currency={currency} className="font-medium text-foreground tabular-nums" />
-                ) : (
-                  "—"
-                )}
-              </span>
-              <span className="whitespace-nowrap">
-                Credit{" "}
-                {row.credit ? (
-                  <Money amount={row.credit} currency={currency} className="font-medium text-foreground tabular-nums" />
-                ) : (
-                  "—"
-                )}
-              </span>
+        {(row) => {
+          const openRowMenu = (e: React.MouseEvent) => {
+            openMenu(e, [
+              { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${row.account.code} ${row.account.name}`, "account") },
+              ...copyMoneyEntries(row.debit || row.credit, currency, row.debit ? "debit" : "credit"),
+            ]);
+          };
+          return (
+            <div className="item-card" onContextMenu={openRowMenu}>
+              <div className="flex items-start justify-between gap-2">
+                <span className="item-card-title block min-w-0 flex-1 break-words font-medium">
+                  <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
+                </span>
+                <CardMoreButton onMenu={openRowMenu} label={`Actions for ${row.account.name}`} />
+              </div>
+              <div className="item-card-meta mt-1 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-muted-foreground">
+                <span className="whitespace-nowrap">
+                  Debit{" "}
+                  {row.debit ? (
+                    <Money amount={row.debit} currency={currency} className="font-medium text-foreground tabular-nums" />
+                  ) : (
+                    "—"
+                  )}
+                </span>
+                <span className="whitespace-nowrap">
+                  Credit{" "}
+                  {row.credit ? (
+                    <Money amount={row.credit} currency={currency} className="font-medium text-foreground tabular-nums" />
+                  ) : (
+                    "—"
+                  )}
+                </span>
+              </div>
             </div>
-          </div>
-        )}
+          );
+        }}
       </CardGrid>
     );
   }
@@ -1468,15 +1503,26 @@ function BalanceSheetView({
       </ListToolbar>
       {view === "grid" ? (
         <CardGrid items={cardItems} empty="No matching accounts." getId={(item) => item.id}>
-          {(item) => (
-            <div className={cn("item-card", item.total && "bg-muted/25")}>
-              <span className="item-card-meta text-xs text-muted-foreground">{item.section}</span>
-              <span className={cn("item-card-title block min-w-0 break-words", item.total ? "font-semibold" : "font-medium")}>
-                {item.label}
-              </span>
-              <Money amount={item.amount} currency={currency} signed={item.signed} className="item-card-amount mt-1 font-medium tabular-nums" />
-            </div>
-          )}
+          {(item) => {
+            const openItemMenu = (e: React.MouseEvent) => {
+              openMenu(e, [
+                { label: "Copy line label", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.label, "line") },
+                ...copyMoneyEntries(item.amount, currency, "balance"),
+              ]);
+            };
+            return (
+              <div className={cn("item-card", item.total && "bg-muted/25")} onContextMenu={openItemMenu}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="item-card-meta text-xs text-muted-foreground">{item.section}</span>
+                  <CardMoreButton onMenu={openItemMenu} label={`Actions for ${item.label}`} />
+                </div>
+                <span className={cn("item-card-title block min-w-0 break-words", item.total ? "font-semibold" : "font-medium")}>
+                  {item.label}
+                </span>
+                <Money amount={item.amount} currency={currency} signed={item.signed} className="item-card-amount mt-1 font-medium tabular-nums" />
+              </div>
+            );
+          }}
         </CardGrid>
       ) : (
         <div ref={gridRef} className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
@@ -1811,17 +1857,28 @@ function CashFlowView({
       </p>
       {view === "grid" ? (
         <CardGrid items={cardItems} empty="No cash entries." getId={(item) => item.id}>
-          {(item) => (
-            <div className={cn("item-card", item.total && "bg-muted/25")}>
-              <span className="item-card-meta text-xs text-muted-foreground">
-                {item.section}{item.date ? ` · ${item.date}` : ""}
-              </span>
-              <span className={cn("item-card-title block min-w-0 break-words", item.total ? "font-semibold" : "font-medium")}>
-                {item.label}
-              </span>
-              <Money amount={item.amount} currency={currency} signed={item.signed} className="item-card-amount mt-1 font-medium tabular-nums" />
-            </div>
-          )}
+          {(item) => {
+            const openCfMenu = (e: React.MouseEvent) => {
+              openMenu(e, [
+                { label: "Copy activity", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.label, "activity") },
+                ...copyMoneyEntries(item.amount, currency, "amount"),
+              ]);
+            };
+            return (
+              <div className={cn("item-card", item.total && "bg-muted/25")} onContextMenu={openCfMenu}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="item-card-meta text-xs text-muted-foreground">
+                    {item.section}{item.date ? ` · ${item.date}` : ""}
+                  </span>
+                  <CardMoreButton onMenu={openCfMenu} label={`Actions for ${item.label}`} />
+                </div>
+                <span className={cn("item-card-title block min-w-0 break-words", item.total ? "font-semibold" : "font-medium")}>
+                  {item.label}
+                </span>
+                <Money amount={item.amount} currency={currency} signed={item.signed} className="item-card-amount mt-1 font-medium tabular-nums" />
+              </div>
+            );
+          }}
         </CardGrid>
       ) : (
         <div ref={gridRef} className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
@@ -2016,7 +2073,7 @@ function VatPanel({ asOf, currency, birExports, genericVat }: { asOf: string; cu
         })}
         footnote={
           <>
-            Output from taxed invoices and cash sales, input from taxed bills. Amount on a bill is VAT-inclusive when Tax % is set.
+            Output from taxed invoices and cash sales, input from taxed bills, checks, and direct expenses. Amount on a bill is VAT-inclusive when Tax % is set.
             {birExports ? <> {BIR_BOOKS_DISCLAIMER}</> : null}
             {genericVat && !birExports ? <> {VAT_BOOKS_DISCLAIMER}</> : null}
           </>

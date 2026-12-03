@@ -578,8 +578,11 @@ function PostDialog({
             }
           }
           const targetAcct = accountId || expenseDefault?.id;
+          const checkHasLegacyTax = (checkRecord?.taxRate ?? 0) > 0;
           const nextTaxRate =
-            !isPayrollCheck && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+            !isPayrollCheck && (data.settings.taxEnabled || checkHasLegacyTax) && includeTax
+              ? Math.max(0, Number(saleTaxRate) || 0)
+              : 0;
           const nextCheckTotal = computeTaxSplitCents(cents, nextTaxRate, taxMode).totalCents;
           const nextPostDate =
             checkRecord && checkRecord.postDate && checkRecord.postDate !== checkRecord.issueDate
@@ -633,8 +636,11 @@ function PostDialog({
           const nextNumber = docNumber.trim() || receiptRecord?.number;
           const isCashSaleRec = receiptRecord?.kind === "cash-sale";
           const nextFrom = (payee.trim() || edit.party || (isCashSaleRec ? "Walk-in customer" : "")).trim();
+          const rcpHasLegacyTax = isCashSaleRec && (receiptRecord?.taxRate ?? 0) > 0;
           const nextTaxRate =
-            isCashSaleRec && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : (isCashSaleRec ? 0 : (receiptRecord?.taxRate ?? 0));
+            isCashSaleRec && (data.settings.taxEnabled || rcpHasLegacyTax) && includeTax
+              ? Math.max(0, Number(saleTaxRate) || 0)
+              : (isCashSaleRec ? 0 : (receiptRecord?.taxRate ?? 0));
           const nextGrossCents =
             isCashSaleRec && nextTaxRate > 0
               ? computeTaxSplitCents(cents, nextTaxRate, taxMode).totalCents
@@ -742,8 +748,9 @@ function PostDialog({
             edit.kind === "deposit"
               ? payee.trim() || `Deposit — ${destBankName}`
               : payee.trim() || edit.party || `Expense — ${destBankName}`;
+          const expHasLegacyTax = Boolean(isTaxedExpenseJournal);
           const nextExpTaxRate =
-            edit.kind === "expense" && !isMultiLineJournal && includeTax
+            edit.kind === "expense" && !isMultiLineJournal && (data.settings.taxEnabled || expHasLegacyTax) && includeTax
               ? Math.max(0, Number(saleTaxRate) || 0)
               : 0;
           const nextJournalAmt =
@@ -882,7 +889,7 @@ function PostDialog({
         const targetAccountId = accountId || expenseDefault?.id;
         if (!targetAccountId) throw new Error("Pick an account.");
 
-        const outTaxRate = includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+        const outTaxRate = data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
         const outTotalCents = computeTaxSplitCents(cents, outTaxRate, taxMode).totalCents;
         const formattedOutTotal = formatMoney(outTotalCents, cur);
 
@@ -955,7 +962,7 @@ function PostDialog({
       // tab === "in"
       const customer = customerId ? data.customers.find((c) => c.id === customerId) : undefined;
       const receivedFrom = customer?.name ?? payee.trim();
-      const saleTaxPct = includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+      const saleTaxPct = data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
       const inMode = saleTaxPct > 0 ? "cash-sale" : resolveInMode({ receivedFrom, method });
       const { totalCents: finalInAmount } =
         inMode === "deposit"
@@ -1121,7 +1128,7 @@ function PostDialog({
         >
           <DialogHeader>
             <DialogTitle>{editing ? "Edit entry" : "Post"}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className={!editing ? "hidden sm:block" : undefined}>
               {editing
                 ? isReconciled
                   ? "Reconciled entry — only Memo is editable here; undo in Reconcile to unlock all fields."
@@ -1324,19 +1331,36 @@ function PostDialog({
                   {/* Tab order step 1 & 2: Date -> Bank */}
                   {tab === "transfer" ? (
                     <>
-                      <Field label="Date" error={errors.date}>
-                        <DateInput
-                          disabled={isReconciled}
-                          inputRef={dateRef}
-                          value={date}
-                          onChange={(next) => {
-                            setDate(next);
-                            setErrors((prev) => ({ ...prev, date: undefined }));
-                          }}
-                          aria-label="Date"
-                        />
-                      </Field>
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                        <Field label="Date" error={errors.date}>
+                          <DateInput
+                            disabled={isReconciled}
+                            inputRef={dateRef}
+                            value={date}
+                            onChange={(next) => {
+                              setDate(next);
+                              setErrors((prev) => ({ ...prev, date: undefined }));
+                            }}
+                            aria-label="Date"
+                          />
+                        </Field>
+                        <Field label="Amount" error={errors.amount}>
+                          <Input
+                            ref={amountRef}
+                            disabled={isReconciled}
+                            value={amount}
+                            onChange={(e) => {
+                              setAmount(e.target.value);
+                              setErrors((prev) => ({ ...prev, amount: undefined }));
+                            }}
+                            placeholder="0.00"
+                            inputMode="decimal"
+                            aria-label="Amount"
+                            className="tabular-nums"
+                          />
+                        </Field>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 sm:gap-3">
                         <Field label="From bank" error={errors.bank}>
                           <BankCombo
                             disabled={isReconciled}
@@ -1360,21 +1384,6 @@ function PostDialog({
                           />
                         </Field>
                       </div>
-                      <Field label="Amount" error={errors.amount}>
-                        <Input
-                          ref={amountRef}
-                          disabled={isReconciled}
-                          value={amount}
-                          onChange={(e) => {
-                            setAmount(e.target.value);
-                            setErrors((prev) => ({ ...prev, amount: undefined }));
-                          }}
-                          placeholder="0.00"
-                          inputMode="decimal"
-                          aria-label="Amount"
-                          className="tabular-nums"
-                        />
-                      </Field>
                       <Field label="Memo">
                         <Input
                           value={memo}
@@ -1386,7 +1395,7 @@ function PostDialog({
                     </>
                   ) : (
                     <>
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-2 gap-2 sm:gap-3">
                         <Field label="Date" error={errors.date}>
                           <DateInput
                             disabled={isReconciled}
@@ -1411,7 +1420,7 @@ function PostDialog({
                       </div>
 
                       {/* Tab order step 3 & 4: Payee / From -> Amount */}
-                      <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid grid-cols-2 gap-2 sm:gap-3">
                         <Field label={tab === "out" ? "Payee" : "Received from"} error={errors.payee}>
                           <PartyCombo
                             disabled={isReconciled}
@@ -1539,7 +1548,7 @@ function PostDialog({
 
                       {/* Tab order step 5 & 6: Ref/Check # (Check only) + Account (Out) */}
                       {tab === "out" && !billId && outMode !== "bill-pay" ? (
-                        <div className={cn("grid gap-3", (editing ? edit?.kind === "check" : outMode === "check") && "sm:grid-cols-2")}>
+                        <div className={cn("grid gap-2 sm:gap-3", (editing ? edit?.kind === "check" : outMode === "check") && "grid-cols-2")}>
                           {(editing ? edit?.kind === "check" : outMode === "check") ? (
                             <Field label="Check #">
                               <Input
@@ -1575,7 +1584,7 @@ function PostDialog({
                         ? edit?.kind === "check" || edit?.kind === "expense"
                         : !billId && outMode !== "bill-pay") ? (
                         <TaxControl
-                          enabled={Boolean(data.settings.taxEnabled)}
+                          enabled={Boolean(data.settings.taxEnabled) || Boolean((checkRecord?.taxRate ?? 0) > 0 || isTaxedExpenseJournal)}
                           checked={includeTax}
                           onCheckedChange={setIncludeTax}
                           taxRate={Number(saleTaxRate) || 0}
@@ -1604,7 +1613,7 @@ function PostDialog({
                               />
                             </Field>
                           ) : null}
-                          <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="grid grid-cols-2 gap-2 sm:gap-3">
                             <Field label="Method">
                               <div className="flex flex-wrap gap-1" role="group" aria-label="Payment method">
                                 {PAYMENT_METHODS.filter((m) => m.value !== "other").map((m) => {
@@ -1656,7 +1665,7 @@ function PostDialog({
 
                           {(!editing || receiptRecord?.kind === "cash-sale") ? (
                             <TaxControl
-                              enabled={Boolean(data.settings.taxEnabled)}
+                              enabled={Boolean(data.settings.taxEnabled) || Boolean(receiptRecord?.kind === "cash-sale" && (receiptRecord.taxRate ?? 0) > 0)}
                               checked={includeTax}
                               onCheckedChange={setIncludeTax}
                               taxRate={Number(saleTaxRate) || 0}

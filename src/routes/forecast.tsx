@@ -15,7 +15,7 @@ import { ListViewMenu } from "@/components/list-view-menu";
 import { useListView } from "@/components/view-toggle";
 import { CardGrid } from "@/components/doc-cards";
 import { Money } from "@/components/money";
-import { requestPrint } from "@/components/print-preview";
+import { requestPrint, usePrintPreviewOpen } from "@/components/print-preview";
 import { ListPrint } from "@/components/list-print";
 import { StatCard, StatStrip } from "@/components/stat-strip";
 import { useReportViewCount } from "@/components/status-bar";
@@ -97,6 +97,18 @@ const MATRIX_SORT_OPTIONS = [
   { value: "total:desc", label: "Total · highest" },
 ];
 
+const WEEKDAY_CACHE = new Map<string, string>();
+
+function cachedDateFormat(iso: string, fmt: "EEE" | "EEEE" | "EEEE MMM yyyy"): string {
+  const key = `${fmt}:${iso}`;
+  const hit = WEEKDAY_CACHE.get(key);
+  if (hit !== undefined) return hit;
+  const val = format(parseISO(iso), fmt);
+  if (WEEKDAY_CACHE.size > 4000) WEEKDAY_CACHE.clear();
+  WEEKDAY_CACHE.set(key, val);
+  return val;
+}
+
 function readMatrixDays(): number {
   const raw = Number(readStoragePref(MATRIX_DAYS_KEY));
   if (Number.isFinite(raw) && raw >= 1 && raw <= 1825) return Math.round(raw);
@@ -159,8 +171,9 @@ function ForecastPage() {
   const upsertBudget = useFinanceStore((s) => s.upsertBudget);
   const removeBudget = useFinanceStore((s) => s.removeBudget);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
+  const printOpen = usePrintPreviewOpen();
   const days = parseForecastDays(settings.forecastDays);
-  const defaultMatrixStart = forecastAsOf(data);
+  const defaultMatrixStart = useMemo(() => forecastAsOf(data), [data]);
   const [forecastTab, setForecastTab] = useState<"matrix" | "path">("matrix");
   const [matrixStartDate, setMatrixStartDate] = useState<string>(() => readMatrixStartDate(defaultMatrixStart));
   const [matrixDays, setMatrixDays] = useState<number>(readMatrixDays);
@@ -185,13 +198,27 @@ function ForecastPage() {
     writeStoragePref(MATRIX_START_KEY, matrixStartDate);
   }, [matrixStartDate]);
 
-  const points = useMemo(() => cashForecast(data, days, forecastAsOf(data)), [days, data]);
-  const matrix = useMemo(
+  const points = useMemo(
+    () => (forecastTab === "path" ? cashForecast(data, days, defaultMatrixStart) : []),
+    [forecastTab, days, data, defaultMatrixStart],
+  );
+  const matrix = useMemo<ReturnType<typeof bankDailyBalanceForecast>>(
     () =>
-      bankDailyBalanceForecast(data, matrixDays, matrixStartDate, {
-        includeSafekeeping: skFilter === "all",
-      }),
-    [data, matrixDays, matrixStartDate, skFilter],
+      forecastTab === "matrix"
+        ? bankDailyBalanceForecast(data, matrixDays, matrixStartDate, {
+            includeSafekeeping: skFilter === "all",
+          })
+        : {
+            asOf: matrixStartDate,
+            endDate: matrixStartDate,
+            days: matrixDays,
+            banks: [],
+            rows: [],
+            totalStarting: 0,
+            totalMin: 0,
+            totalEnding: 0,
+          },
+    [forecastTab, data, matrixDays, matrixStartDate, skFilter],
   );
 
   // Dynamic column specs for ListViewMenu (resize, show/hide per bank, align, auto-fit all).
@@ -240,7 +267,7 @@ function ForecastPage() {
         if (!hasNeg) return false;
       }
       if (!q) return true;
-      const dayLabel = format(parseISO(r.date), "EEEE MMM yyyy").toLowerCase();
+      const dayLabel = cachedDateFormat(r.date, "EEEE MMM yyyy").toLowerCase();
       return r.date.includes(q) || formatDate(r.date).toLowerCase().includes(q) || dayLabel.includes(q);
     });
   }, [matrix.rows, rowMode, visibleMatrixBanks, deferredMatrixQuery]);
@@ -258,6 +285,14 @@ function ForecastPage() {
   }, [matrixBanks]);
   const matrixSort = useEntrySort(matrixFilteredRows, "date", matrixSortGetters, "asc");
   const matrixVisibleRows = matrixSort.sorted;
+  const matrixVirtActive = forecastTab === "matrix" && matrixView === "list" && matrixVisibleRows.length > 60;
+  const matrixListVirt = useListVirtualizer(
+    matrixVisibleRows.length,
+    matrixGridRef,
+    (index) => matrixVisibleRows[index]?.date ?? index,
+    44,
+    matrixVirtActive,
+  );
   const matrixSortOptions = useMemo(
     () => [
       ...MATRIX_SORT_OPTIONS,
@@ -290,7 +325,7 @@ function ForecastPage() {
         const out: Record<string, string | number> = {};
         if (matrixVis.on.date !== false) {
           out.Date = formatDate(row.date);
-          out.Day = format(parseISO(row.date), "EEE");
+          out.Day = cachedDateFormat(row.date, "EEE");
         }
         for (const b of visibleMatrixBanks) {
           out[b.nickname] = (row.balances[b.id] ?? 0) / 100;
@@ -385,28 +420,32 @@ function ForecastPage() {
   );
   const matrixPrintRows = useMemo(
     () =>
-      matrixVisibleRows.map((row) => {
-        const out: Record<string, string> = {
-          date: formatDate(row.date),
-          day: format(parseISO(row.date), "EEE"),
-        };
-        for (const b of visibleMatrixBanks) {
-          out[`bank_${b.id}`] = formatMoney(row.balances[b.id] ?? 0, settings.currency);
-        }
-        out.total = formatMoney(row.total, settings.currency);
-        return out;
-      }),
-    [matrixVisibleRows, visibleMatrixBanks, settings.currency],
+      !printOpen || forecastTab !== "matrix"
+        ? []
+        : matrixVisibleRows.map((row) => {
+            const out: Record<string, string> = {
+              date: formatDate(row.date),
+              day: cachedDateFormat(row.date, "EEE"),
+            };
+            for (const b of visibleMatrixBanks) {
+              out[`bank_${b.id}`] = formatMoney(row.balances[b.id] ?? 0, settings.currency);
+            }
+            out.total = formatMoney(row.total, settings.currency);
+            return out;
+          }),
+    [printOpen, forecastTab, matrixVisibleRows, visibleMatrixBanks, settings.currency],
   );
   const budgetPrintRows = useMemo(
     () =>
-      budgetSort.sorted.map((item) => ({
-        name: item.name,
-        kind: item.kind === "inflow" ? "Money in" : "Money out",
-        start: item.startMonth,
-        amount: formatMoney(item.kind === "outflow" ? -item.amount : item.amount, settings.currency),
-      })),
-    [budgetSort.sorted, settings.currency],
+      !printOpen || forecastTab !== "path"
+        ? []
+        : budgetSort.sorted.map((item) => ({
+            name: item.name,
+            kind: item.kind === "inflow" ? "Money in" : "Money out",
+            start: item.startMonth,
+            amount: formatMoney(item.kind === "outflow" ? -item.amount : item.amount, settings.currency),
+          })),
+    [printOpen, forecastTab, budgetSort.sorted, settings.currency],
   );
   const budgetCols = useColWidths("prowtege-budget-cols", BUDGET_COLS);
   const vis = useColVisible("prowtege-budget-vis", BUDGET_VIS_IDS);
@@ -566,38 +605,40 @@ function ForecastPage() {
               </label>
             </div>
             <div className="inline-flex w-full flex-wrap items-center justify-center gap-1.5 sm:w-auto sm:flex-nowrap sm:justify-start sm:gap-1" role="group" aria-label="Quick date presets">
-              {(
-                [
-                  { id: "past30", label: "-30d" },
-                  { id: "today", label: "Today" },
-                  { id: "next30", label: "+30d" },
-                  { id: "next90", label: "+90d" },
-                  { id: "next365", label: "+365d" },
-                ] as const
-              ).map((p) => {
+              {(() => {
                 const today = todayIso();
                 const isExplicitHorizon =
                   matrixStartDate === today && (matrixDays === 30 || matrixDays === 90 || matrixDays === 365);
-                const isActive =
-                  (p.id === "past30" && matrixStartDate === addDaysIso(today, -30) && matrixDays === 30) ||
-                  (p.id === "today" && matrixStartDate === defaultMatrixStart && !isExplicitHorizon) ||
-                  (p.id === "next30" && matrixStartDate === today && matrixDays === 30) ||
-                  (p.id === "next90" && matrixStartDate === today && matrixDays === 90) ||
-                  (p.id === "next365" && matrixStartDate === today && matrixDays === 365);
                 return (
-                  <Button
-                    key={p.id}
-                    type="button"
-                    size="sm"
-                    variant={isActive ? "default" : "outline"}
-                    className="h-11 min-h-11 shrink-0 justify-center rounded-full px-3.5 text-xs sm:h-9 sm:min-h-9 sm:px-3"
-                    aria-pressed={isActive}
-                    onClick={() => applyQuickPreset(p.id)}
-                  >
-                    {p.label}
-                  </Button>
-                );
-              })}
+                  [
+                    { id: "past30", label: "-30d" },
+                    { id: "today", label: "Today" },
+                    { id: "next30", label: "+30d" },
+                    { id: "next90", label: "+90d" },
+                    { id: "next365", label: "+365d" },
+                  ] as const
+                ).map((p) => {
+                  const isActive =
+                    (p.id === "past30" && matrixStartDate === addDaysIso(today, -30) && matrixDays === 30) ||
+                    (p.id === "today" && matrixStartDate === defaultMatrixStart && !isExplicitHorizon) ||
+                    (p.id === "next30" && matrixStartDate === today && matrixDays === 30) ||
+                    (p.id === "next90" && matrixStartDate === today && matrixDays === 90) ||
+                    (p.id === "next365" && matrixStartDate === today && matrixDays === 365);
+                  return (
+                    <Button
+                      key={p.id}
+                      type="button"
+                      size="sm"
+                      variant={isActive ? "default" : "outline"}
+                      className="h-11 min-h-11 shrink-0 justify-center rounded-full px-3.5 text-xs sm:h-9 sm:min-h-9 sm:px-3"
+                      aria-pressed={isActive}
+                      onClick={() => applyQuickPreset(p.id)}
+                    >
+                      {p.label}
+                    </Button>
+                  );
+                });
+              })()}
             </div>
           </div>
 
@@ -661,8 +702,8 @@ function ForecastPage() {
             <ListViewMenu
               layout={matrixView}
               onLayout={setMatrixView}
-              hiddenCount={matrixView === "list" ? matrixVis.hiddenCount : undefined}
-              extra={matrixView === "list" ? viewColumnExtra(matrixChips, matrixVis) : undefined}
+              hiddenCount={matrixVis.hiddenCount}
+              extra={viewColumnExtra(matrixChips, matrixVis)}
               onFitAll={matrixView === "list" ? fitAllMatrix : undefined}
               onResetWidths={matrixView === "list" ? matrixCols.resetWidths : undefined}
             />
@@ -685,7 +726,7 @@ function ForecastPage() {
                       <div className="min-w-0">
                         <span className="item-card-title block font-medium tabular-nums">{formatDate(row.date)}</span>
                         <span className="item-card-meta block text-muted-foreground">
-                          {format(parseISO(row.date), "EEEE")}
+                          {cachedDateFormat(row.date, "EEEE")}
                           {tag}
                         </span>
                       </div>
@@ -801,65 +842,79 @@ function ForecastPage() {
                             No forecast days match this filter ({matrix.days}d horizon).
                           </td>
                         </tr>
-                      ) : (
-                        matrixVisibleRows.map((row) => {
+                      ) : (() => {
+                        const renderMatrixRow = (row: (typeof matrixVisibleRows)[number]) => {
                           const visMoved = visibleMatrixBanks.some((b) => (row.deltas[b.id] ?? 0) !== 0);
                           const visDelta = visibleMatrixBanks.reduce((s, b) => s + (row.deltas[b.id] ?? 0), 0);
                           const tag = !visMoved ? "" : visDelta === 0 ? " · Transfer" : " · Activity";
                           return (
-                          <tr key={row.date} className="border-b border-border/60 last:border-0 hover:bg-muted/35">
-                            {matrixVis.on.date !== false ? (
-                              <td
-                                data-col="date"
-                                data-align={matrixAligns.aligns.date ?? "left"}
-                                className={cn(
-                                  "px-4 py-2.5 whitespace-nowrap tabular-nums",
-                                  alignClass(matrixAligns.aligns.date ?? "left"),
-                                )}
-                              >
-                                <span className="font-medium">{formatDate(row.date)}</span>
-                                <span className="ml-2 text-xs text-muted-foreground">
-                                  {format(parseISO(row.date), "EEE")}
-                                  {tag}
-                                </span>
-                              </td>
-                            ) : null}
-                            {visibleMatrixBanks.map((b) => {
-                              const colId = `bank_${b.id}`;
-                              const bal = row.balances[b.id] ?? 0;
-                              const align = matrixAligns.aligns[colId] ?? "right";
-                              return (
+                            <tr key={row.date} className="border-b border-border/60 last:border-0 hover:bg-muted/35">
+                              {matrixVis.on.date !== false ? (
                                 <td
-                                  key={b.id}
-                                  data-col={colId}
-                                  data-align={align}
+                                  data-col="date"
+                                  data-align={matrixAligns.aligns.date ?? "left"}
                                   className={cn(
                                     "px-4 py-2.5 whitespace-nowrap tabular-nums",
-                                    alignClass(align),
-                                    bal < 0 && "bg-destructive/10 text-debit font-medium",
+                                    alignClass(matrixAligns.aligns.date ?? "left"),
                                   )}
                                 >
-                                  <Money amount={bal} currency={settings.currency} />
+                                  <span className="font-medium">{formatDate(row.date)}</span>
+                                  <span className="ml-2 text-xs text-muted-foreground">
+                                    {cachedDateFormat(row.date, "EEE")}
+                                    {tag}
+                                  </span>
                                 </td>
-                              );
-                            })}
-                            {matrixVis.on.total !== false ? (
-                              <td
-                                data-col="total"
-                                data-align={matrixAligns.aligns.total ?? "right"}
-                                className={cn(
-                                  "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
-                                  alignClass(matrixAligns.aligns.total ?? "right"),
-                                  row.total < 0 && "text-debit",
-                                )}
-                              >
-                                <Money amount={row.total} currency={settings.currency} />
-                              </td>
-                            ) : null}
-                          </tr>
+                              ) : null}
+                              {visibleMatrixBanks.map((b) => {
+                                const colId = `bank_${b.id}`;
+                                const bal = row.balances[b.id] ?? 0;
+                                const align = matrixAligns.aligns[colId] ?? "right";
+                                return (
+                                  <td
+                                    key={b.id}
+                                    data-col={colId}
+                                    data-align={align}
+                                    className={cn(
+                                      "px-4 py-2.5 whitespace-nowrap tabular-nums",
+                                      alignClass(align),
+                                      bal < 0 && "bg-destructive/10 text-debit font-medium",
+                                    )}
+                                  >
+                                    <Money amount={bal} currency={settings.currency} />
+                                  </td>
+                                );
+                              })}
+                              {matrixVis.on.total !== false ? (
+                                <td
+                                  data-col="total"
+                                  data-align={matrixAligns.aligns.total ?? "right"}
+                                  className={cn(
+                                    "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
+                                    alignClass(matrixAligns.aligns.total ?? "right"),
+                                    row.total < 0 && "text-debit",
+                                  )}
+                                >
+                                  <Money amount={row.total} currency={settings.currency} />
+                                </td>
+                              ) : null}
+                            </tr>
                           );
-                        })
-                      )}
+                        };
+                        if (!matrixVirtActive) {
+                          return matrixVisibleRows.map(renderMatrixRow);
+                        }
+                        const colSpan = Math.max(1, visibleMatrixCols.length);
+                        return (
+                          <>
+                            <VirtPad height={matrixListVirt.padTop} colSpan={colSpan} />
+                            {matrixListVirt.items.map((v) => {
+                              const row = matrixVisibleRows[v.index];
+                              return row ? renderMatrixRow(row) : null;
+                            })}
+                            <VirtPad height={matrixListVirt.padBottom} colSpan={colSpan} />
+                          </>
+                        );
+                      })()}
                     </tbody>
                     <tfoot>
                       <tr className="border-t border-border bg-muted/40 text-xs">
@@ -943,6 +998,8 @@ function ForecastPage() {
         </TabsContent>
 
         <TabsContent value="path" className="min-w-0">
+          {forecastTab === "path" ? (
+            <>
       <StatStrip columns={3}>
         <StatCard
           label="Book cash"
@@ -1278,6 +1335,8 @@ function ForecastPage() {
           )}
         </CardContent>
       </Card>
+            </>
+          ) : null}
         </TabsContent>
       </Tabs>
 

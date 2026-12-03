@@ -59,6 +59,7 @@ import { ListFilters, applySortValue, useListPeriod, type FilterSelect } from "@
 import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { CardGrid, DocCards } from "@/components/doc-cards";
+import { CardMoreButton } from "@/components/card-actions";
 import { useListView } from "@/components/view-toggle";
 import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 
@@ -941,27 +942,38 @@ function PartyDirectoryCards({
     >
       {(item) => {
         const on = item.id === selectedId;
+        const openCardMenu = (e: React.MouseEvent) => {
+          openMenu(e, [
+            { label: "View transactions", onSelect: () => onSelect(item.id) },
+            { label: `Edit ${kindLabel} details`, icon: <ExternalLink className="size-3.5" />, onSelect: () => onOpen(item.id) },
+            "separator",
+            ...copyMoneyEntries(item.balance, currency, "open balance"),
+            ...copyMoneyEntries(item.total, currency, totalLabel.toLowerCase()),
+            { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.title, "name") },
+          ]);
+        };
         return (
-          <button
-            type="button"
-            className={cn("party-card-row text-left", on && "bg-primary/10")}
+          <div
+            role="button"
+            tabIndex={0}
+            className={cn("party-card-row cursor-pointer text-left", on && "bg-primary/10")}
             onClick={() => onSelect(item.id)}
+            onKeyDown={(e) => {
+              if ((e.key === "Enter" || e.key === " ") && e.currentTarget === e.target) {
+                e.preventDefault();
+                onSelect(item.id);
+              }
+            }}
             onDoubleClick={(e) => {
               e.preventDefault();
               onOpen(item.id);
             }}
-            onContextMenu={(e) => {
-              openMenu(e, [
-                { label: "View transactions", onSelect: () => onSelect(item.id) },
-                { label: `Edit ${kindLabel} details`, icon: <ExternalLink className="size-3.5" />, onSelect: () => onOpen(item.id) },
-                "separator",
-                ...copyMoneyEntries(item.balance, currency, "open balance"),
-                ...copyMoneyEntries(item.total, currency, totalLabel.toLowerCase()),
-                { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.title, "name") },
-              ]);
-            }}
+            onContextMenu={openCardMenu}
           >
-            <span className="item-card-title block truncate font-medium">{item.title}</span>
+            <div className="flex items-start justify-between gap-2">
+              <span className="item-card-title block min-w-0 flex-1 truncate font-medium">{item.title}</span>
+              <CardMoreButton onMenu={openCardMenu} label={`Actions for ${item.title}`} />
+            </div>
             <span className="item-card-meta mt-1 block truncate text-muted-foreground">{item.subtitle}</span>
             <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs tabular-nums">
               <span className="text-muted-foreground">
@@ -971,7 +983,7 @@ function PartyDirectoryCards({
                 {totalLabel} <Money amount={item.total} currency={currency} className="font-medium text-foreground" />
               </span>
             </div>
-          </button>
+          </div>
         );
       }}
     </CardGrid>

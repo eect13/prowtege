@@ -313,14 +313,15 @@ function InvoicesPage() {
         <DocCards
           empty={data.invoices.length === 0 ? "No invoices yet." : "No invoices match this search or filter."}
           rows={sort.sorted.map((inv) => {
+            const total = invoiceTotal(data, inv.id);
             const due = invoiceBalance(data, inv.id);
             const overdue = due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
             return {
               id: inv.id,
               title: `${inv.number} · ${idx.customersById.get(inv.customerId)?.name ?? "—"}`,
-              meta: formatDate(inv.date),
-              amount: invoiceTotal(data, inv.id),
-              open: due > 0 && due !== invoiceTotal(data, inv.id) ? due : undefined,
+              meta: `${formatDate(inv.date)} · Due ${formatDate(inv.dueDate)}`,
+              amount: total,
+              open: due > 0 && due !== total ? due : undefined,
               currency: data.settings.currency,
               status: <InvoiceBadge status={inv.status} overdue={overdue} />,
               onOpen: () => openTxn("invoice", inv.id),

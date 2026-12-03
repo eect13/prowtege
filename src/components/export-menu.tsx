@@ -18,6 +18,7 @@ import {
   employeeRows,
   exportCsvWithOutcome,
   invoiceRows,
+  isMobileOrAndroid,
   ledgerRows,
   receiptRows,
   trialBalanceRows,
@@ -37,6 +38,7 @@ import { ukPayeCsvRows } from "@/lib/finance/uk-paye";
 import { usW2CsvRows } from "@/lib/finance/us-payroll";
 import { useShallow } from "zustand/react/shallow";
 import { todayIso } from "@/lib/finance/format";
+import { vatBalances } from "@/lib/finance/ledger";
 import { getActiveBooks, useFinanceStore } from "@/lib/finance/store";
 import { withBusyStatus } from "@/lib/finance/persist-status";
 import type { FinanceData, Settings } from "@/lib/finance/types";
@@ -58,7 +60,7 @@ async function saveCsv(
         report(75, `Writing ${rows.length.toLocaleString()} rows…`);
         return await exportCsvWithOutcome(filename, rows);
       },
-      { initialProgress: 10 },
+      { initialProgress: 10, yieldFirst: !isMobileOrAndroid() },
     );
     if (outcome === "saved") toast.success(`Saved ${filename}.`);
     else if (outcome === "shared") toast.success(`Shared ${filename}.`);
@@ -76,12 +78,14 @@ export type ExportCsvSpec = {
 };
 
 export function exportCsvSpecs(
-  settings: Pick<Settings, "modulePhBirExports" | "modulePh13thMonth" | "modules">,
+  settings: Pick<Settings, "taxEnabled" | "modulePhBirExports" | "modulePh13thMonth" | "modules">,
   day = stamp(),
+  opts?: { hasVatBalance?: boolean },
 ): ExportCsvSpec[] {
   const asOf = todayIso();
   const year = Number(asOf.slice(0, 4)) || new Date().getFullYear();
   const yearStart = `${year}-01-01`;
+  const vatVisible = Boolean(settings.taxEnabled) || Boolean(opts?.hasVatBalance);
   const specs: ExportCsvSpec[] = [
     { label: "General ledger CSV", filename: `ledger-${day}.csv`, build: (d) => ledgerRows(d) },
     { label: "Trial balance CSV", filename: `trial-balance-${day}.csv`, build: (d) => trialBalanceRows(d) },
@@ -96,7 +100,9 @@ export function exportCsvSpecs(
     { label: "Banks CSV", filename: `banks-${day}.csv`, build: (d) => bankRows(d) },
   ];
   if (settings.modulePhBirExports) {
-    specs.push({ label: "VAT summary CSV", filename: `vat-summary-${day}.csv`, build: (d) => vatSummaryRows(d, asOf) });
+    if (vatVisible) {
+      specs.push({ label: "VAT summary CSV", filename: `vat-summary-${day}.csv`, build: (d) => vatSummaryRows(d, asOf) });
+    }
     specs.push({
       label: "1601-C withholding CSV",
       filename: `1601c-withholding-${year}.csv`,
@@ -125,7 +131,7 @@ export function exportCsvSpecs(
       build: (d) => sgCpfCsvRows(d, year, asOf),
     });
   }
-  if (m.genericVat) {
+  if (m.genericVat && vatVisible) {
     specs.push({
       label: "VAT/GST workbook CSV",
       filename: `vat-gst-workbook-${day}.csv`,
@@ -158,7 +164,9 @@ export function exportCsvSpecs(
 }
 
 export function exportCsvActions(data: FinanceData, day = stamp()): ExportCsvAction[] {
-  return exportCsvSpecs(data.settings, day).map((spec) => ({
+  const v = data.settings.taxEnabled ? null : vatBalances(data);
+  const hasVatBalance = Boolean(v && (v.output !== 0 || v.input !== 0 || v.netPayable !== 0));
+  return exportCsvSpecs(data.settings, day, { hasVatBalance }).map((spec) => ({
     label: spec.label,
     filename: spec.filename,
     rows: spec.build(data),
@@ -168,20 +176,35 @@ export function exportCsvActions(data: FinanceData, day = stamp()): ExportCsvAct
 function useExportModuleSettings(explicit?: FinanceData) {
   const fromStore = useFinanceStore(
     useShallow((s) => {
-      const set = s.companies[s.activeCompanyId]?.settings;
+      const d = s.companies[s.activeCompanyId];
+      const set = d?.settings;
+      let hasVatBalance = false;
+      if (d && !set?.taxEnabled) {
+        const v = vatBalances(d);
+        hasVatBalance = v.output !== 0 || v.input !== 0 || v.netPayable !== 0;
+      }
       return {
-        modulePhBirExports: set?.modulePhBirExports,
-        modulePh13thMonth: set?.modulePh13thMonth,
+        taxEnabled: set?.taxEnabled ?? false,
+        modulePhBirExports: set?.modulePhBirExports ?? false,
+        modulePh13thMonth: set?.modulePh13thMonth ?? false,
         modules: set?.modules,
+        hasVatBalance,
       };
     }),
   );
-  return explicit ? explicit.settings : fromStore;
+  if (explicit) {
+    const v = explicit.settings.taxEnabled ? null : vatBalances(explicit);
+    return {
+      ...explicit.settings,
+      hasVatBalance: Boolean(v && (v.output !== 0 || v.input !== 0 || v.netPayable !== 0)),
+    };
+  }
+  return fromStore;
 }
 
 export function ExportMenu({ data }: { data?: FinanceData }) {
   const settings = useExportModuleSettings(data);
-  const actions = exportCsvSpecs(settings);
+  const actions = exportCsvSpecs(settings, stamp(), { hasVatBalance: settings.hasVatBalance });
   return (
     <DropdownMenu>
       <Tip label="Export spreadsheets (CSV)">
@@ -218,7 +241,7 @@ export function ExportMorePanel({
   onDone?: () => void;
 }) {
   const settings = useExportModuleSettings(data);
-  const actions = exportCsvSpecs(settings);
+  const actions = exportCsvSpecs(settings, stamp(), { hasVatBalance: settings.hasVatBalance });
   return (
     <div className="grid gap-1" role="group" aria-label="Export spreadsheets">
       <p className="px-3 pt-2 text-[0.65rem] font-medium uppercase tracking-wide text-muted-foreground">Export CSV</p>

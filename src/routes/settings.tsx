@@ -44,7 +44,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { canPickBackupFolder, chooseBackupFolder, clearBackupFolder, getBackupFolderName, hydrateBackupFolder, saveCompanyFilePreferFolder, useBackupFolderName } from "@/lib/finance/backup-folder";
-import { backupPayload, saveCompanyFile } from "@/lib/finance/export";
+import { backupPayload, isMobileOrAndroid, saveCompanyFile } from "@/lib/finance/export";
 import { listLocalBackups, readLocalBackup } from "@/lib/finance/local-backup";
 import { isOutdatedPacificHarborSample, SAMPLE_COMPANY_ID } from "@/lib/finance/seed";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
@@ -664,7 +664,7 @@ function SettingsPage() {
                 <CardContent>
                   <OptionsSwitchRow
                     title="Allow drag-and-drop reordering"
-                    hint="Grab the handle on customers, vendors, bills, receipts, and invoice lines. Bank register keeps its own Move dates toggle."
+                    hint="Grab the handle on bills, receipts, and invoice lines. Bank register keeps its own Move dates toggle."
                   >
                     <Switch
                       aria-label="Allow drag-and-drop reordering"
@@ -1060,8 +1060,10 @@ function SettingsPage() {
                         setSavingFile(true);
                         try {
                           const name = `prowtege-company-${new Date().toISOString().slice(0, 10)}.json`;
-                          const how = await withBusyStatus("Saving company JSON…", () =>
-                            saveCompanyFilePreferFolder(name, backupPayload(data)),
+                          const how = await withBusyStatus(
+                            "Saving company JSON…",
+                            () => saveCompanyFilePreferFolder(name, backupPayload(data)),
+                            { yieldFirst: !isMobileOrAndroid() },
                           );
                           const folder = getBackupFolderName();
                           if (how === "fallback-saved" || how === "fallback-downloaded") {
@@ -1460,7 +1462,9 @@ function RecurringCard() {
         dayOfMonth: dayNum,
         nextDate: recNextDate,
         active: recActive,
-        ...(recKind === "bill" && data.settings.taxEnabled ? { taxRate: Math.max(0, Number(recTaxRate) || 0) } : {}),
+        ...((data.settings.taxEnabled || (editingRec && editingRec !== "new" && (editingRec.taxRate ?? 0) > 0))
+          ? { taxRate: Math.max(0, Number(recTaxRate) || 0) }
+          : {}),
       });
       toast.success(editingRec === "new" ? `Added ${cleanName}.` : `Saved ${cleanName}.`);
       setEditingRec(null);
@@ -1512,12 +1516,13 @@ function RecurringCard() {
     fit("amount", "Amount");
     fit("actions", "Actions");
   }
+  const today = todayIso();
   const csvRows = () =>
     sort.sorted.map((item) => ({
       Name: item.name,
       Kind: item.kind === "bill" ? "Bill" : "Check",
       Next: formatDate(item.nextDate),
-      Status: item.active ? (item.nextDate <= todayIso() ? "Due" : "Scheduled") : "Paused",
+      Status: item.active ? (item.nextDate <= today ? "Due" : "Scheduled") : "Paused",
       Amount: item.amount / 100,
       Memo: item.memo || "",
     }));
@@ -1527,9 +1532,9 @@ function RecurringCard() {
         name: `${item.name} (${item.kind === "bill" ? "Bill" : "Check"})`,
         next: formatDate(item.nextDate),
         amount: formatMoney(item.amount, data.settings.currency),
-        actions: item.active ? (item.nextDate <= todayIso() ? "Due" : "Scheduled") : "Paused",
+        actions: item.active ? (item.nextDate <= today ? "Due" : "Scheduled") : "Paused",
       })),
-    [sort.sorted, data.settings.currency],
+    [sort.sorted, data.settings.currency, today],
   );
 
   return (
@@ -1628,7 +1633,7 @@ function RecurringCard() {
             ) : recView === "grid" ? (
               <CardGrid items={sort.sorted} empty="Nothing matches these filters." getId={(item) => item.id}>
                 {(item) => {
-                  const dueNow = item.active && item.nextDate <= todayIso();
+                  const dueNow = item.active && item.nextDate <= today;
                   return (
                     <div className="item-card flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-border/80 bg-card p-3.5 elevation">
                       <div className="flex items-start justify-between gap-2">
@@ -1685,7 +1690,7 @@ function RecurringCard() {
               <>
                 <ul className="options-recurring-phone flex flex-col gap-2">
                   {sort.sorted.map((item) => {
-                    const dueNow = item.active && item.nextDate <= todayIso();
+                    const dueNow = item.active && item.nextDate <= today;
                     return (
                       <li key={item.id}>
                         <div
@@ -1955,7 +1960,7 @@ function RecurringCard() {
                 />
               </Field>
             </div>
-            {recKind === "bill" && data.settings.taxEnabled ? (
+            {(data.settings.taxEnabled || Number(recTaxRate) > 0) ? (
               <div className="sm:col-span-2">
                 <Field label="Tax % (optional — included in total)">
                   <Input
@@ -2284,7 +2289,9 @@ function StoragePanel() {
         onClose={() => setPurging(false)}
         onConfirm={() => {
           setPackingYear(true);
-          void withBusyStatus("Packing closed year archive…", async () => {
+          void withBusyStatus(
+            "Packing closed year archive…",
+            async () => {
             try {
               const preview = archiveClosedYear(data, through);
               const result = await packAfterConfirmedSave(
@@ -2309,7 +2316,9 @@ function StoragePanel() {
             } finally {
               setPackingYear(false);
             }
-          });
+          },
+          { yieldFirst: !isMobileOrAndroid() },
+        );
         }}
       />
     </div>

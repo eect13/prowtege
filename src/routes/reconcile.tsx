@@ -149,6 +149,7 @@ function ReconcilePage() {
     }
   }, [routeSearch.bank, live]);
   const [typeFilter, setTypeFilter] = useState<"all" | "in" | "out">("all");
+  const narrow = useNarrowUi();
   const [phoneLayout, setPhoneLayout] = useState<PhoneLayout>(() =>
     readPhoneLayout(RECONCILE_PHONE_LAYOUT_KEY),
   );
@@ -208,6 +209,7 @@ function ReconcilePage() {
       payee: (l: CashLine) => l.party,
       payment: (l: CashLine) => l.payment,
       deposit: (l: CashLine) => l.deposit,
+      amount: (l: CashLine) => l.payment || l.deposit,
     }),
     [],
   );
@@ -771,6 +773,7 @@ function ReconcilePage() {
             { value: "payee:asc", label: "Payee A–Z" },
             { value: "payment:desc", label: "Payment high–low" },
             { value: "deposit:desc", label: "Deposit high–low" },
+            { value: "amount:desc", label: "Amount high–low" },
           ]}
           onSort={(v) => applySortValue(sort.set, v)}
           onClear={() => setTypeFilter("all")}
@@ -794,7 +797,7 @@ function ReconcilePage() {
           hiddenCount={phoneLayout !== "grid" ? vis.hiddenCount : undefined}
           extra={phoneLayout !== "grid" ? viewColumnExtra(RECON_CHIPS, vis) : undefined}
           onFitAll={
-            phoneLayout !== "grid"
+            !narrow && phoneLayout !== "grid"
               ? () => {
                   (Object.keys(RECON_COLS) as Array<keyof typeof RECON_COLS>).forEach((id) => {
                     if (vis.on[id] === false) return;
@@ -803,7 +806,7 @@ function ReconcilePage() {
                 }
               : undefined
           }
-          onResetWidths={phoneLayout !== "grid" ? cols.resetWidths : undefined}
+          onResetWidths={!narrow && phoneLayout !== "grid" ? cols.resetWidths : undefined}
         />
       </ListToolbar>
 
@@ -1339,8 +1342,7 @@ function ReconcileLines({
                     <SortHeader
                       compact
                       label="Amount"
-                      column="payment"
-                      sortable={false}
+                      column="amount"
                       sortKey={sort.key}
                       dir={sort.dir}
                       onToggle={sort.toggle}
@@ -1366,6 +1368,7 @@ function ReconcileLines({
                       index={item.index}
                       line={line}
                       on={ticked.has(lineKey(line))}
+                      active={pointer.activeId === line.id}
                       currency={currency}
                       openId={openIdFor(line, billByPayment)}
                       visOn={vis.on}
@@ -1373,6 +1376,7 @@ function ReconcileLines({
                       payeeAlign={colAligns.aligns.payee ?? "center"}
                       amountAlign={colAligns.aligns.payment ?? "center"}
                       measureRef={virt.measureElement}
+                      onActivate={pointer.setActiveId}
                       onToggle={onToggle}
                     />
                   );
@@ -1411,9 +1415,11 @@ function ReconcileLines({
                   index={item.index}
                   line={line}
                   on={ticked.has(lineKey(line))}
+                  active={pointer.activeId === line.id}
                   currency={currency}
                   openId={openIdFor(line, billByPayment)}
                   measureRef={virt.measureElement}
+                  onActivate={pointer.setActiveId}
                   onToggle={onToggle}
                 />
               );
@@ -1697,6 +1703,7 @@ const ReconPhoneListRow = memo(function ReconPhoneListRow({
   index,
   line,
   on,
+  active,
   currency,
   openId,
   visOn,
@@ -1704,11 +1711,13 @@ const ReconPhoneListRow = memo(function ReconPhoneListRow({
   payeeAlign,
   amountAlign,
   measureRef,
+  onActivate,
   onToggle,
 }: {
   index: number;
   line: CashLine;
   on: boolean;
+  active: boolean;
   currency: string;
   openId: string;
   visOn: Record<string, boolean>;
@@ -1716,6 +1725,7 @@ const ReconPhoneListRow = memo(function ReconPhoneListRow({
   payeeAlign: "left" | "center" | "right";
   amountAlign: "left" | "center" | "right";
   measureRef: (el: HTMLElement | null) => void;
+  onActivate: (id: string) => void;
   onToggle: (line: CashLine, on?: boolean) => void;
 }) {
   const { openMenu } = useContextMenu();
@@ -1726,9 +1736,14 @@ const ReconPhoneListRow = memo(function ReconPhoneListRow({
       ref={measureRef}
       data-index={index}
       data-selected={on ? "true" : undefined}
+      data-focused={active ? "true" : undefined}
+      data-row-id={line.id}
+      aria-current={active ? "true" : undefined}
+      onClick={() => onActivate(line.id)}
       className="border-b border-border/70 last:border-0 touch-manipulation"
       {...openProps(openKindFor(line), openId, { click: true })}
       onContextMenu={(e) => {
+        onActivate(line.id);
         openMenu(e, [
           {
             label: on ? "Untick cleared" : "Tick as cleared",
@@ -1758,13 +1773,13 @@ const ReconPhoneListRow = memo(function ReconPhoneListRow({
         <td className={cn("min-w-[10rem] whitespace-normal px-2 py-3", alignClass(payeeAlign))} data-col="payee" data-align={payeeAlign}>
           <p className="font-medium break-words">{line.party}</p>
           <p className="mt-0.5 break-words text-muted-foreground">
-            {cashLineTypeLabel(line)}
+            {visOn.type !== false ? cashLineTypeLabel(line) : null}
             {line.recon === "cleared" ? (
-              <span className="ml-1.5 inline-block rounded-full bg-credit/15 px-1.5 py-0.5 text-[10px] font-semibold text-credit">
+              <span className={cn(visOn.type !== false && "ml-1.5", "inline-block rounded-full bg-credit/15 px-1.5 py-0.5 text-[10px] font-semibold text-credit")}>
                 Cleared
               </span>
             ) : null}
-            {line.number ? ` · ${line.number}` : ""}
+            {line.number ? `${visOn.type !== false || line.recon === "cleared" ? " · " : ""}${line.number}` : ""}
             {line.memo?.trim() ? ` · ${line.memo}` : ""}
           </p>
         </td>
@@ -1788,17 +1803,21 @@ const ReconPhoneCard = memo(function ReconPhoneCard({
   index,
   line,
   on,
+  active,
   currency,
   openId,
   measureRef,
+  onActivate,
   onToggle,
 }: {
   index: number;
   line: CashLine;
   on: boolean;
+  active: boolean;
   currency: string;
   openId: string;
   measureRef: (el: HTMLElement | null) => void;
+  onActivate: (id: string) => void;
   onToggle: (line: CashLine, on?: boolean) => void;
 }) {
   const { openMenu } = useContextMenu();
@@ -1807,9 +1826,14 @@ const ReconPhoneCard = memo(function ReconPhoneCard({
     <li ref={measureRef} data-index={index}>
       <div
         data-selected={on ? "true" : undefined}
+        data-focused={active ? "true" : undefined}
+        data-row-id={line.id}
+        aria-current={active ? "true" : undefined}
+        onClick={() => onActivate(line.id)}
         className="recon-phone-card flex items-start gap-2 rounded-2xl border border-border/40 bg-card touch-manipulation shadow-none"
         {...openProps(openKindFor(line), openId, { click: true })}
         onContextMenu={(e) => {
+          onActivate(line.id);
           openMenu(e, [
             {
               label: on ? "Untick cleared" : "Tick as cleared",

@@ -680,7 +680,7 @@ export function createDebouncedPersistStorage<T>(
 
           // First launch with embedded SQLite: migrate split IndexedDB first, then legacy blob, keeping a pre-v5 copy.
           const split = await readSplitWorkspace(name);
-          if (split && Object.keys(split.companies).length > 0) {
+          if (split && split.corruptCount === 0 && Object.keys(split.companies).length > 0) {
             await writeIdbKey(
               PRE_V5_BACKUP_KEY,
               JSON.stringify({ version: split.version, state: split }),

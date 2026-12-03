@@ -83,7 +83,7 @@ export function saveViaAndroidBridge(
       const entry = pendingAndroidSaves.get(callbackId);
       if (!entry) return;
       pendingAndroidSaves.delete(callbackId);
-      if (status === "saved") entry.resolve("saved");
+      if (status === "saved" || status.startsWith("saved:")) entry.resolve("saved");
       else if (status === "aborted") entry.resolve("aborted");
       else entry.reject(new Error(errorMsg || "Could not save file on Android."));
     };

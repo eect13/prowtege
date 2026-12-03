@@ -57,7 +57,7 @@ export function TaxControl({
   disabled = false,
   className,
 }: TaxControlProps) {
-  if (!enabled && !checked && !(taxRate > 0)) return null;
+  if (!enabled && !checked) return null;
   const activeRate = checked ? Math.max(0, Number.isFinite(taxRate) ? taxRate : 0) : 0;
   const { netCents, taxCents, totalCents } = computeTaxSplitCents(amountCents, activeRate, mode);
   const displayDefault = Number.isFinite(defaultRate) ? defaultRate : 12;

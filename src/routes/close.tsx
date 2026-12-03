@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { Printer } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { CardMoreButton } from "@/components/card-actions";
 import { CpaHealthCard } from "@/components/cpa-health-card";
 import { CsvButton } from "@/components/export-menu";
 import { copyText, useContextMenu } from "@/components/context-menu-provider";
@@ -490,13 +491,16 @@ function ChecklistTable({
                 }
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="item-card-title block min-w-0 break-words font-medium">{item.label}</span>
-                  <Badge
-                    variant={item.ok ? "cleared" : "partial"}
-                    className={item.ok ? "shrink-0 bg-credit/15 text-credit" : "shrink-0 bg-warning/15 text-warning"}
-                  >
-                    {item.ok ? "Clear" : "Blocked"}
-                  </Badge>
+                  <span className="item-card-title block min-w-0 flex-1 break-words font-medium">{item.label}</span>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Badge
+                      variant={item.ok ? "cleared" : "partial"}
+                      className={item.ok ? "shrink-0 bg-credit/15 text-credit" : "shrink-0 bg-warning/15 text-warning"}
+                    >
+                      {item.ok ? "Clear" : "Blocked"}
+                    </Badge>
+                    <CardMoreButton onMenu={(e) => openCheckMenu(e, item)} label={`Actions for ${item.label}`} />
+                  </div>
                 </div>
                 <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
                   <span className="item-card-meta min-w-0 break-words text-muted-foreground">{item.detail}</span>

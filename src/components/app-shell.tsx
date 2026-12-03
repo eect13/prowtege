@@ -11,6 +11,7 @@ import {
   CalendarRange,
   FileSpreadsheet,
   Handshake,
+  HelpCircle,
   IdCard,
   LayoutDashboard,
   Lock,
@@ -324,6 +325,22 @@ function installTauriCloseGuard() {
   })();
 }
 
+function BootSplash() {
+  const bootLabel = usePersistStatus((s) => s.busyLabel);
+  const bootProgress = usePersistStatus((s) => s.progress);
+  return (
+    <div className="app-zoom-root app-shell-loading flex h-dvh flex-col items-center justify-center gap-3 bg-background px-6 text-foreground">
+      <ThemeSync />
+      <ProwtegeMascot className="h-16 w-16" animated title="Prowtege" />
+      <div className="flex flex-col items-center text-center">
+        <p className="font-display text-base font-medium tracking-tight">Prowtege</p>
+        <p className="mt-1 text-sm text-muted-foreground">{bootLabel || "Opening the books…"}</p>
+        <InlineProgressTrack progress={bootProgress} className="mt-3 h-1.5 w-40" />
+      </div>
+    </div>
+  );
+}
+
 export function AppShell({
   title,
   description,
@@ -437,21 +454,9 @@ export function AppShell({
 
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const showPeriodBar = PERIOD_BAR_ROUTES.has(pathname);
-  const bootLabel = usePersistStatus((s) => s.busyLabel);
-  const bootProgress = usePersistStatus((s) => s.progress);
 
   if (!hydrated) {
-    return (
-      <div className="app-zoom-root app-shell-loading flex h-dvh flex-col items-center justify-center gap-3 bg-background px-6 text-foreground">
-        <ThemeSync />
-        <ProwtegeMascot className="h-16 w-16" animated title="Prowtege" />
-        <div className="flex flex-col items-center text-center">
-          <p className="font-display text-base font-medium tracking-tight">Prowtege</p>
-          <p className="mt-1 text-sm text-muted-foreground">{bootLabel || "Opening the books…"}</p>
-          <InlineProgressTrack progress={bootProgress} className="mt-3 h-1.5 w-40" />
-        </div>
-      </div>
-    );
+    return <BootSplash />;
   }
 
   return (
@@ -533,6 +538,18 @@ export function AppShell({
                 <FindButton onClick={() => setFindOpen(true)} />
                 <DisplayZoomHeaderControl />
                 <ThemeToggle compact />
+                <Tip label="Quick tutorial…">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="icon"
+                    className="lg:h-11 lg:w-11"
+                    aria-label="Quick tutorial"
+                    onClick={() => openTutorial("quick")}
+                  >
+                    <HelpCircle />
+                  </Button>
+                </Tip>
                 <ExportMenu />
               </div>
               <Tip label="More — Find, zoom, export, theme, Options">
