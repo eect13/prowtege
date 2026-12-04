@@ -84,6 +84,8 @@ export function CashCalendar() {
   const [query, setQuery] = useState("");
   const [type, setType] = useState<CashTypeFilter>("all");
   const [bankId, setBankId] = useState("all");
+  const effectiveBankId =
+    bankId === "all" || data.banks.some((b) => b.id === bankId && !b.archived) ? bankId : "all";
   const [movingLine, setMovingLine] = useState<CashLine | null>(null);
   const [moveTargetDate, setMoveTargetDate] = useState(todayIso());
   const [deletingLine, setDeletingLine] = useState<CashLine | null>(null);
@@ -108,8 +110,8 @@ export function CashCalendar() {
   }, [viewMode, month, picked]);
 
   const raw = useMemo(
-    () => cashBook(data, bankId === "all" ? undefined : bankId, { dateFrom: gridRange.from, dateTo: gridRange.to }).lines,
-    [data, bankId, gridRange],
+    () => cashBook(data, effectiveBankId === "all" ? undefined : effectiveBankId, { dateFrom: gridRange.from, dateTo: gridRange.to }).lines,
+    [data, effectiveBankId, gridRange],
   );
   const lines = useMemo(
     () => filterCashLines(raw, { type, name: query }).filter((l) => l.kind !== "opening"),
@@ -156,6 +158,7 @@ export function CashCalendar() {
 
   function canReschedule(line: CashLine): boolean {
     if (
+      !line.reschedulable ||
       line.kind === "opening" ||
       line.recon === "reconciled" ||
       line.status === "void" ||
@@ -377,7 +380,7 @@ export function CashCalendar() {
               ))}
             </SelectContent>
           </Select>
-          <Select value={bankId} onValueChange={setBankId}>
+          <Select value={effectiveBankId} onValueChange={setBankId}>
             <SelectTrigger className="h-9 min-h-9" aria-label="Filter by bank">
               <SelectValue />
             </SelectTrigger>

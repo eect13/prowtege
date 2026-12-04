@@ -14,7 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { projectedCash, cashForecast, forecastAsOf } from "@/lib/finance/forecast";
 import { formatDate, todayIso } from "@/lib/finance/format";
-import { billBalance, cashByBankId, invoiceBalance, openPayables, openReceivables, pendingChecksTotal, safekeepingCash, spendableCash, totalCash } from "@/lib/finance/ledger";
+import { billBalance, cashByBankId, invoiceBalance, openPayables, openReceivables, pendingChecksTotal } from "@/lib/finance/ledger";
 import { openProps, openTxn } from "@/lib/finance/open-record";
 import { closeChecklist, deskCloseLine, monthEndIso } from "@/lib/finance/close";
 import { cpaHealthCheck } from "@/lib/finance/cpa-check";
@@ -37,9 +37,20 @@ function Desk() {
   const { settings, banks, customers, vendors, invoices, bills, checks } = data;
 
   const today = todayIso();
-  const book = useMemo(() => totalCash(data, today), [data, today]);
-  const spendable = useMemo(() => spendableCash(data, today), [data, today]);
-  const safekeeping = useMemo(() => safekeepingCash(data, today), [data, today]);
+  const byBank = useMemo(() => cashByBankId(data, today), [data, today]);
+  const { book, spendable, safekeeping } = useMemo(() => {
+    let total = 0;
+    let spend = 0;
+    let sk = 0;
+    for (const amount of Object.values(byBank)) total += amount;
+    for (const bank of banks) {
+      if (bank.archived) continue;
+      const bal = byBank[bank.id] ?? 0;
+      if (bank.isSafekeeping) sk += bal;
+      else spend += bal;
+    }
+    return { book: total, spendable: spend, safekeeping: sk };
+  }, [byBank, banks]);
   const pending = useMemo(
     () => pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true, asOf: today }),
     [data, today],
@@ -48,7 +59,6 @@ function Desk() {
   const receivables = useMemo(() => openReceivables(data), [data]);
   const payables = useMemo(() => openPayables(data), [data]);
   const projected = useMemo(() => projectedCash(data), [data]);
-  const byBank = useMemo(() => cashByBankId(data, today), [data, today]);
   const days = parseForecastDays(settings.forecastDays);
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const points = useMemo(() => cashForecast(data, days, forecastAsOf(data)), [days, data]);

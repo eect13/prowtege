@@ -20,7 +20,6 @@ import { ListPrint } from "@/components/list-print";
 import { StatCard, StatStrip } from "@/components/stat-strip";
 import { useReportViewCount } from "@/components/status-bar";
 import { Sparkline } from "@/components/sparkline";
-import { CardMoreButton } from "@/components/card-actions";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { RowActions } from "@/components/row-actions";
 import { ActionsHeader, SortHeader } from "@/components/sort-header";
@@ -279,7 +278,8 @@ function ForecastPage() {
 
   const matrixBanks = matrix.banks;
   const matrixSortGetters = useMemo(() => {
-    const out: Record<string, (row: (typeof matrix.rows)[number]) => string | number> = {
+    type MatrixRow = ReturnType<typeof bankDailyBalanceForecast>["rows"][number];
+    const out: Record<string, (row: MatrixRow) => string | number> = {
       date: (row) => row.date,
       total: (row) => row.total,
     };
@@ -324,24 +324,22 @@ function ForecastPage() {
     }
   }
 
-  const matrixCsvRows = useMemo(
-    () =>
-      matrixVisibleRows.map((row) => {
-        const out: Record<string, string | number> = {};
-        if (matrixVis.on.date !== false) {
-          out.Date = formatDate(row.date);
-          out.Day = cachedDateFormat(row.date, "EEE");
-        }
-        for (const b of visibleMatrixBanks) {
-          out[b.nickname] = (row.balances[b.id] ?? 0) / 100;
-        }
-        if (matrixVis.on.total !== false) {
-          out.Total = row.total / 100;
-        }
-        return out;
-      }),
-    [matrixVisibleRows, visibleMatrixBanks, matrixVis.on],
-  );
+  function buildMatrixCsvRows() {
+    return matrixVisibleRows.map((row) => {
+      const out: Record<string, string | number> = {};
+      if (matrixVis.on.date !== false) {
+        out.Date = formatDate(row.date);
+        out.Day = cachedDateFormat(row.date, "EEE");
+      }
+      for (const b of visibleMatrixBanks) {
+        out[b.nickname] = (row.balances[b.id] ?? 0) / 100;
+      }
+      if (matrixVis.on.total !== false) {
+        out.Total = row.total / 100;
+      }
+      return out;
+    });
+  }
 
   function applyMatrixDays(next: number) {
     const raw = Math.round(Number.isFinite(next) ? next : 30);
@@ -402,16 +400,14 @@ function ForecastPage() {
     forecastTab === "matrix" ? "forecast days" : "budget items",
     forecastTab === "matrix" ? matrixVisibleRows.length : budgetSort.sorted.length,
   );
-  const pathCsvRows = useMemo(
-    () =>
-      budgetSort.sorted.map((item) => ({
-        Name: item.name,
-        Direction: item.kind === "inflow" ? "Inflow" : "Outflow",
-        StartMonth: item.startMonth,
-        MonthlyAmount: (item.kind === "outflow" ? -item.amount : item.amount) / 100,
-      })),
-    [budgetSort.sorted],
-  );
+  function buildPathCsvRows() {
+    return budgetSort.sorted.map((item) => ({
+      Name: item.name,
+      Direction: item.kind === "inflow" ? "Inflow" : "Outflow",
+      StartMonth: item.startMonth,
+      MonthlyAmount: (item.kind === "outflow" ? -item.amount : item.amount) / 100,
+    }));
+  }
   const matrixPrintColumns = useMemo(
     () => [
       ...(matrixVis.on.date !== false ? [{ key: "date", label: "Date" }, { key: "day", label: "Day" }] : []),
@@ -447,7 +443,7 @@ function ForecastPage() {
         ? []
         : budgetSort.sorted.map((item) => ({
             name: item.name,
-            kind: item.kind === "inflow" ? "Money in" : "Money out",
+            kind: item.kind === "inflow" ? "Inflow" : "Outflow",
             start: item.startMonth,
             amount: formatMoney(item.kind === "outflow" ? -item.amount : item.amount, settings.currency),
           })),
@@ -551,7 +547,7 @@ function ForecastPage() {
                 ? `daily-bank-balances-${matrix.days}d.csv`
                 : `cash-forecast-budget-${days}d.csv`
             }
-            rows={forecastTab === "matrix" ? matrixCsvRows : pathCsvRows}
+            rows={() => (forecastTab === "matrix" ? buildMatrixCsvRows() : buildPathCsvRows())}
           />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
@@ -716,60 +712,104 @@ function ForecastPage() {
           </ListToolbar>
 
           {matrixView === "grid" ? (
-            <CardGrid
-              items={matrixVisibleRows}
-              empty={`No forecast days match this filter (${matrix.days}d horizon).`}
-              getId={(row) => row.date}
-              estimateSize={88 + visibleMatrixBanks.length * 24}
-            >
-              {(row) => {
-                const visMoved = visibleMatrixBanks.some((b) => (row.deltas[b.id] ?? 0) !== 0);
-                const visDelta = visibleMatrixBanks.reduce((s, b) => s + (row.deltas[b.id] ?? 0), 0);
-                const tag = !visMoved ? "" : visDelta === 0 ? " · Transfer" : " · Activity";
-                return (
-                  <div className="item-card text-left">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <span className="item-card-title block font-medium tabular-nums">{formatDate(row.date)}</span>
-                        <span className="item-card-meta block text-muted-foreground">
-                          {cachedDateFormat(row.date, "EEEE")}
-                          {tag}
-                        </span>
-                      </div>
-                      <Money
-                        amount={row.total}
-                        currency={settings.currency}
-                        className={cn(
-                          "item-card-amount shrink-0 font-semibold tabular-nums",
-                          row.total < 0 && "text-debit",
-                        )}
-                      />
-                    </div>
-                  <dl className="mt-2 grid gap-1 border-t border-border/50 pt-2 text-xs">
-                    {visibleMatrixBanks.map((b) => {
-                      const bal = row.balances[b.id] ?? 0;
-                      return (
-                        <div key={b.id} className="flex items-center justify-between gap-2">
-                          <dt className="min-w-0 truncate text-muted-foreground">
-                            <Link
-                              to="/register"
-                              search={{ bank: b.id }}
-                              className="hover:text-primary hover:underline"
-                            >
-                              {b.nickname}
-                            </Link>
-                          </dt>
-                          <dd className={cn("shrink-0 tabular-nums font-medium", bal < 0 && "text-debit")}>
-                            <Money amount={bal} currency={settings.currency} />
-                          </dd>
-                        </div>
-                      );
-                    })}
-                  </dl>
+            <div className="space-y-3">
+              <div className="grid gap-3 sm:grid-cols-2">
+                <div className="item-card text-left">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs font-medium text-muted-foreground">Lowest (min)</span>
+                    <Money
+                      amount={matrix.totalMin}
+                      currency={settings.currency}
+                      className={cn("font-semibold tabular-nums", matrix.totalMin < 0 && "text-debit")}
+                    />
                   </div>
-                );
-              }}
-            </CardGrid>
+                  <dl className="mt-2 grid gap-1 border-t border-border/50 pt-2 text-xs">
+                    {visibleMatrixBanks.map((b) => (
+                      <div key={b.id} className="flex items-center justify-between gap-2">
+                        <dt className="min-w-0 truncate text-muted-foreground">{b.nickname}</dt>
+                        <dd className={cn("shrink-0 tabular-nums font-medium", b.minBalance < 0 && "text-debit")}>
+                          <Money amount={b.minBalance} currency={settings.currency} />
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+                <div className="item-card text-left">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <span className="text-xs font-semibold text-foreground">Day {matrix.days} ending</span>
+                    <Money
+                      amount={matrix.totalEnding}
+                      currency={settings.currency}
+                      className={cn("font-semibold tabular-nums", matrix.totalEnding < 0 && "text-debit")}
+                    />
+                  </div>
+                  <dl className="mt-2 grid gap-1 border-t border-border/50 pt-2 text-xs">
+                    {visibleMatrixBanks.map((b) => (
+                      <div key={b.id} className="flex items-center justify-between gap-2">
+                        <dt className="min-w-0 truncate text-muted-foreground">{b.nickname}</dt>
+                        <dd className={cn("shrink-0 tabular-nums font-medium", b.endingBalance < 0 && "text-debit")}>
+                          <Money amount={b.endingBalance} currency={settings.currency} />
+                        </dd>
+                      </div>
+                    ))}
+                  </dl>
+                </div>
+              </div>
+              <CardGrid
+                items={matrixVisibleRows}
+                empty={`No forecast days match this filter (${matrix.days}d horizon).`}
+                getId={(row) => row.date}
+                estimateSize={88 + visibleMatrixBanks.length * 24}
+              >
+                {(row) => {
+                  const visMoved = visibleMatrixBanks.some((b) => (row.deltas[b.id] ?? 0) !== 0);
+                  const visDelta = visibleMatrixBanks.reduce((s, b) => s + (row.deltas[b.id] ?? 0), 0);
+                  const tag = !visMoved ? "" : visDelta === 0 ? " · Transfer" : " · Activity";
+                  return (
+                    <div className="item-card text-left">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <span className="item-card-title block font-medium tabular-nums">{formatDate(row.date)}</span>
+                          <span className="item-card-meta block text-muted-foreground">
+                            {cachedDateFormat(row.date, "EEEE")}
+                            {tag}
+                          </span>
+                        </div>
+                        <Money
+                          amount={row.total}
+                          currency={settings.currency}
+                          className={cn(
+                            "item-card-amount shrink-0 font-semibold tabular-nums",
+                            row.total < 0 && "text-debit",
+                          )}
+                        />
+                      </div>
+                    <dl className="mt-2 grid gap-1 border-t border-border/50 pt-2 text-xs">
+                      {visibleMatrixBanks.map((b) => {
+                        const bal = row.balances[b.id] ?? 0;
+                        return (
+                          <div key={b.id} className="flex items-center justify-between gap-2">
+                            <dt className="min-w-0 truncate text-muted-foreground">
+                              <Link
+                                to="/register"
+                                search={{ bank: b.id }}
+                                className="hover:text-primary hover:underline"
+                              >
+                                {b.nickname}
+                              </Link>
+                            </dt>
+                            <dd className={cn("shrink-0 tabular-nums font-medium", bal < 0 && "text-debit")}>
+                              <Money amount={bal} currency={settings.currency} />
+                            </dd>
+                          </div>
+                        );
+                      })}
+                    </dl>
+                    </div>
+                  );
+                }}
+              </CardGrid>
+            </div>
           ) : (
             <ListCard ref={matrixGridRef}>
               {(() => {
@@ -1063,8 +1103,8 @@ function ForecastPage() {
                   value: kindFilter,
                   options: [
                     { value: "all", label: "All" },
-                    { value: "outflow", label: "Out" },
-                    { value: "inflow", label: "In" },
+                    { value: "outflow", label: "Outflow" },
+                    { value: "inflow", label: "Inflow" },
                   ],
                   onChange: (v) => setKindFilter(v as typeof kindFilter),
                 },
@@ -1108,17 +1148,14 @@ function ForecastPage() {
                 };
                 return (
                   <div className="item-card text-left" onContextMenu={openBudgetMenu}>
-                    <div className="flex items-start justify-between gap-2">
-                      <button
-                        type="button"
-                        className="item-card-title block min-w-0 flex-1 break-words text-left font-medium hover:underline"
-                        onClick={() => openEdit(item)}
-                      >
-                        {item.name}
-                        {budgetUntagged(item.name) ? <span className="text-muted-foreground"> · Untagged</span> : null}
-                      </button>
-                      <CardMoreButton onMenu={openBudgetMenu} label={`Actions for ${item.name}`} />
-                    </div>
+                    <button
+                      type="button"
+                      className="item-card-title block min-w-0 break-words text-left font-medium hover:underline"
+                      onClick={() => openEdit(item)}
+                    >
+                      {item.name}
+                      {budgetUntagged(item.name) ? <span className="text-muted-foreground"> · Untagged</span> : null}
+                    </button>
                     <span className="item-card-meta block break-words text-muted-foreground">
                       {item.kind === "inflow" ? "Inflow" : "Outflow"} · from {item.startMonth}
                     </span>
@@ -1364,8 +1401,8 @@ function ForecastPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="outflow">Money out</SelectItem>
-                  <SelectItem value="inflow">Money in</SelectItem>
+                  <SelectItem value="outflow">Outflow</SelectItem>
+                  <SelectItem value="inflow">Inflow</SelectItem>
                 </SelectContent>
               </Select>
             </Field>

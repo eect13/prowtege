@@ -99,8 +99,9 @@ export function pendingChecksTotal(
   for (const c of data.checks) {
     if (c.status !== "pending") continue;
     if (bankId && c.bankId !== bankId) continue;
-    const effDate = c.postDate || c.issueDate;
-    if (opts?.asOf && effDate && effDate > opts.asOf) continue;
+    // Check GL postings occur on issueDate, so any pending check with issueDate <= asOf
+    // has already reduced Book/Spendable cash and is still sitting uncleared at the bank (including PDCs).
+    if (opts?.asOf && c.issueDate && c.issueDate > opts.asOf) continue;
     if (byId) {
       const bank = byId.get(c.bankId);
       if (opts?.activeOnly && (!bank || bank.archived)) continue;
@@ -115,8 +116,7 @@ export function pendingByBankId(data: FinanceData, asOf?: string): Record<string
   const out: Record<string, number> = {};
   for (const c of data.checks) {
     if (c.status !== "pending") continue;
-    const effDate = c.postDate || c.issueDate;
-    if (asOf && effDate && effDate > asOf) continue;
+    if (asOf && c.issueDate && c.issueDate > asOf) continue;
     out[c.bankId] = (out[c.bankId] ?? 0) + c.amount;
   }
   return out;

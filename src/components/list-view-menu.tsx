@@ -7,7 +7,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Sheet, SheetContent } from "@/components/ui/sheet";
 import type { ListView } from "@/components/view-toggle";
 import { useListAlignMode, useStickyHeader } from "@/lib/list-prefs";
-import { isNarrowUi, useNarrowUi } from "@/lib/phone-layout";
+import { useNarrowUi } from "@/lib/phone-layout";
 import { useFinanceStore } from "@/lib/finance/store";
 import { cn } from "@/lib/utils";
 

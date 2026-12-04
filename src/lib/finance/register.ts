@@ -348,10 +348,26 @@ export function cashDailyDeltasByBank(
   const freezeByBank = new Map<string, string>();
   const deltasByBank = new Map<string, Map<string, number>>();
 
+  const openingDateByBank = new Map<string, string>();
+  for (const journal of data.journals) {
+    if (journal.sourceType === "opening" && journal.sourceId) {
+      openingDateByBank.set(journal.sourceId, journal.date);
+    }
+  }
+
   for (const bank of data.banks) {
     if (!targetIds.has(bank.id)) continue;
-    openingByBank.set(bank.id, bank.openingBalance);
-    deltasByBank.set(bank.id, new Map<string, number>());
+    const opDate = openingDateByBank.get(bank.id);
+    const map = new Map<string, number>();
+    deltasByBank.set(bank.id, map);
+    if (dateTo && opDate && opDate > dateTo) {
+      openingByBank.set(bank.id, 0);
+    } else if (dateFrom && opDate && opDate >= dateFrom) {
+      openingByBank.set(bank.id, 0);
+      if (bank.openingBalance !== 0) map.set(opDate, bank.openingBalance);
+    } else {
+      openingByBank.set(bank.id, bank.openingBalance);
+    }
   }
 
   if (dateFrom) {

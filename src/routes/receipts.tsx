@@ -361,7 +361,7 @@ function ReceiptsPage() {
       wide
       actions={
         <>
-          <CsvButton filename="receipts.csv" rows={receiptRows({ ...data, receipts: sort.sorted })} visible={vis.on} />
+          <CsvButton filename="receipts.csv" rows={() => receiptRows({ ...data, receipts: sort.sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -442,17 +442,42 @@ function ReceiptsPage() {
           empty={data.receipts.length === 0 ? "No receipts yet." : "No receipts match this search or filter."}
           rows={sort.sorted.map((r) => {
             const bank = idx.banksById.get(r.bankId);
+            const ref = r.checkNumber ? receiptRefDisplay(r.method, r.checkNumber, "") : "";
             return {
               id: r.id,
               title: `${r.number} · ${r.receivedFrom}`,
-              meta: [formatDate(r.date), bank?.nickname, r.memo?.trim()].filter(Boolean).join(" · "),
+              meta: [formatDate(r.date), bank?.nickname, ref, r.memo?.trim()].filter(Boolean).join(" · "),
               amount: r.amount,
               currency: data.settings.currency,
               status: <ReceiptBadge status={r.status} kind={r.kind} method={r.method} />,
+              actions: (
+                <ReceiptStatusControl
+                  status={r.status}
+                  recon={r.recon ?? "pending"}
+                  kind={r.kind}
+                  method={r.method}
+                  onAction={(next) => {
+                    try {
+                      if (next === "void") {
+                        voidReceipt(r.id);
+                        toast.success("Receipt voided.");
+                        return;
+                      }
+                      const recon = next === "cleared" ? "cleared" : "pending";
+                      setCashRecon({
+                        kind: r.kind === "payment" ? "payment" : "receipt",
+                        sourceId: r.id,
+                        recon,
+                      });
+                      toast.success(recon === "cleared" ? "Cleared." : "Pending.");
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not update status.");
+                    }
+                  }}
+                />
+              ),
               onOpen: () => openTxn("receipt", r.id),
               onContextMenu: (e) => receiptContextMenu(e, r),
-              onDelete: () => setDeleting(r),
-              deleteDisabled: r.recon === "reconciled",
             };
           })}
         />
@@ -619,17 +644,26 @@ function ReceiptsPage() {
           { key: "amount", label: "Amount", align: "right" },
           { key: "status", label: "Status" },
         ]}
-        rows={sort.sorted.map((r) => ({
-          number: r.number,
-          date: formatDate(r.date),
-          from: r.receivedFrom,
-          kind:
-            r.kind === "safekeep"
-              ? "Safekeep"
-              : cashLineTypeLabel({ kind: r.kind === "payment" ? "payment" : "receipt", method: r.method }),
-          amount: formatMoney(r.amount, data.settings.currency),
-          status: r.status,
-        }))}
+        rows={() =>
+          sort.sorted.map((r) => ({
+            number: r.number,
+            date: formatDate(r.date),
+            from: r.receivedFrom,
+            kind:
+              r.kind === "safekeep"
+                ? "Safekeep"
+                : cashLineTypeLabel({ kind: r.kind === "payment" ? "payment" : "receipt", method: r.method }),
+            amount: formatMoney(r.amount, data.settings.currency),
+            status:
+              r.status === "void"
+                ? "Void"
+                : r.recon === "reconciled"
+                  ? "Reconciled"
+                  : r.recon === "cleared"
+                    ? "Cleared"
+                    : "Pending",
+          }))
+        }
       />
       <p className="mt-3 text-xs text-muted-foreground">
         Void keeps a cancelled stub. Delete takes the ticket off the ledger so you can re-enter it.

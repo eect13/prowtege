@@ -401,10 +401,6 @@ export function useActiveSinglePage(): number {
   return useSyncExternalStore(subscribePreview, () => activeSinglePage, () => 1);
 }
 
-export function getPrintOrient(): PrintOrient {
-  return readOrient();
-}
-
 function PrintStatus({ line }: { line: CashLine }) {
   if (line.kind === "opening") return null;
   if (line.kind === "check" && (line.status === "voided" || line.status === "bounced")) {

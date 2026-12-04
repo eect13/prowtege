@@ -10,6 +10,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Building2, Calculator, Copy, HardDrive, HelpCircle, Pencil, Play, Plus, Printer, Repeat, SlidersHorizontal, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
+import { CardMoreButton } from "@/components/card-actions";
+import { RowActions } from "@/components/row-actions";
 import { AccountCombo } from "@/components/account-combo";
 import { BankCombo } from "@/components/bank-combo";
 import { PartyCombo } from "@/components/party-combo";
@@ -28,6 +30,8 @@ import { useColAligns, alignClass } from "@/components/use-col-aligns";
 import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
 import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 import { cn } from "@/lib/utils";
+import { stopOpen } from "@/lib/finance/open-record";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -1358,6 +1362,8 @@ function CloseBooksCard() {
   );
 }
 
+const EMPTY_RECURRENCES: RecurringItem[] = [];
+
 function RecurringCard() {
   const data = useFinanceData();
   const { openMenu } = useContextMenu();
@@ -1365,9 +1371,10 @@ function RecurringCard() {
   const upsertRecurring = useFinanceStore((s) => s.upsertRecurring);
   const removeRecurring = useFinanceStore((s) => s.removeRecurring);
   const addVendor = useFinanceStore((s) => s.addVendor);
-  const items = data.recurrences ?? [];
-  const activeItems = items.filter((r) => r.active);
-  const due = activeItems.filter((r) => r.nextDate <= todayIso());
+  const items = data.recurrences ?? EMPTY_RECURRENCES;
+  const today = todayIso();
+  const activeItems = useMemo(() => items.filter((r) => r.active), [items]);
+  const due = useMemo(() => activeItems.filter((r) => r.nextDate <= today), [activeItems, today]);
   const [filter, setFilter] = useState<"all" | "due">("all");
   const [kindFilter, setKindFilter] = useState<"all" | "check" | "bill">("all");
   const [recQuery, setRecQuery] = useState("");
@@ -1478,10 +1485,12 @@ function RecurringCard() {
     }
   }
   const [recView, setRecView] = useListView("options-recurring");
-  const recVis = useColVisible("prowtege-recurring-vis", ["name", "next", "amount", "actions"]);
+  const recVis = useColVisible("prowtege-recurring-vis-v2", ["name", "kind", "next", "status", "amount", "actions"]);
   const recChips = [
     { id: "name", label: "Name" },
+    { id: "kind", label: "Kind" },
     { id: "next", label: "Next" },
+    { id: "status", label: "Status" },
     { id: "amount", label: "Amount" },
     { id: "actions", label: "Actions" },
   ] as const;
@@ -1497,14 +1506,16 @@ function RecurringCard() {
   const getters = useMemo(
     () => ({
       name: (r: RecurringItem) => r.name,
+      kind: (r: RecurringItem) => (r.kind === "bill" ? "Bill" : "Check"),
       next: (r: RecurringItem) => r.nextDate,
+      status: (r: RecurringItem) => (!r.active ? "Paused" : r.nextDate <= today ? "Due" : "Scheduled"),
       amount: (r: RecurringItem) => r.amount,
     }),
-    [],
+    [today],
   );
   const sort = useEntrySort(visible, "next", getters, "asc");
-  const cols = useColWidths("prowtege-recurring-cols", REC_COLS);
-  const colAligns = useColAligns("prowtege-recurring-col-aligns", Object.keys(REC_COLS) as Array<keyof typeof REC_COLS>);
+  const cols = useColWidths("prowtege-recurring-cols-v2", REC_COLS);
+  const colAligns = useColAligns("prowtege-recurring-col-aligns-v2", Object.keys(REC_COLS) as Array<keyof typeof REC_COLS>);
   const gridRef = useRef<HTMLDivElement>(null);
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((r) => r.id),
@@ -1517,11 +1528,53 @@ function RecurringCard() {
   }
   function fitAll() {
     fit("name", "Name");
+    fit("kind", "Kind");
     fit("next", "Next");
+    fit("status", "Status");
     fit("amount", "Amount");
     fit("actions", "Actions");
   }
-  const today = todayIso();
+  function handlePostRec(item: RecurringItem) {
+    try {
+      postRecurring(item.id);
+      toast.success(`Posted ${item.name}.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Could not post.");
+    }
+  }
+  function openRecMenu(e: React.MouseEvent, item: RecurringItem) {
+    openMenu(e, [
+      ...(item.active
+        ? [
+            {
+              label: `Post ${item.name} now`,
+              icon: <Play className="size-3.5" />,
+              onSelect: () => handlePostRec(item),
+            } as const,
+          ]
+        : []),
+      {
+        label: `Edit ${item.name}`,
+        icon: <Pencil className="size-3.5" />,
+        onSelect: () => openRecDialog(item),
+      },
+      "separator",
+      ...copyMoneyEntries(item.amount, data.settings.currency, "amount"),
+      { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
+      "separator",
+      {
+        label: "Remove recurring item",
+        icon: <Trash2 className="size-3.5" />,
+        destructive: true,
+        onSelect: () => setDeletingRec(item),
+      },
+    ]);
+  }
+  function renderRecStatusBadge(item: RecurringItem) {
+    if (!item.active) return <Badge variant="voided">Paused</Badge>;
+    if (item.nextDate <= today) return <Badge variant="partial">Due</Badge>;
+    return <Badge variant="cleared">Scheduled</Badge>;
+  }
   const csvRows = () =>
     sort.sorted.map((item) => ({
       Name: item.name,
@@ -1531,16 +1584,6 @@ function RecurringCard() {
       Amount: item.amount / 100,
       Memo: item.memo || "",
     }));
-  const printRows = useMemo(
-    () =>
-      sort.sorted.map((item) => ({
-        name: `${item.name} (${item.kind === "bill" ? "Bill" : "Check"})`,
-        next: formatDate(item.nextDate),
-        amount: formatMoney(item.amount, data.settings.currency),
-        actions: item.active ? (item.nextDate <= today ? "Due" : "Scheduled") : "Paused",
-      })),
-    [sort.sorted, data.settings.currency, today],
-  );
 
   return (
     <Card id="opt-recurring" className="xl:col-span-2 scroll-mt-16">
@@ -1573,11 +1616,20 @@ function RecurringCard() {
         subtitle={`${sort.sorted.length} ${sort.sorted.length === 1 ? "item" : "items"}`}
         columns={[
           { key: "name", label: "Name" },
+          { key: "kind", label: "Kind" },
           { key: "next", label: "Next due" },
+          { key: "status", label: "Status" },
           { key: "amount", label: "Amount", align: "right" },
-          { key: "actions", label: "Status" },
         ]}
-        rows={printRows}
+        rows={() =>
+          sort.sorted.map((item) => ({
+            name: item.name,
+            kind: item.kind === "bill" ? "Bill" : "Check",
+            next: formatDate(item.nextDate),
+            status: item.active ? (item.nextDate <= today ? "Due" : "Scheduled") : "Paused",
+            amount: formatMoney(item.amount, data.settings.currency),
+          }))
+        }
         visible={recView === "list" ? recVis.on : undefined}
       />
       <CardContent>
@@ -1640,51 +1692,42 @@ function RecurringCard() {
                 {(item) => {
                   const dueNow = item.active && item.nextDate <= today;
                   return (
-                    <div className="item-card flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-border/80 bg-card p-3.5 elevation">
+                    <div
+                      className="item-card flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-border/80 bg-card p-3.5 elevation"
+                      onContextMenu={(e) => openRecMenu(e, item)}
+                    >
                       <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
+                        <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">{item.name}</p>
                           <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
                             {item.kind === "bill" ? "Bill" : "Check"} · Next {formatDate(item.nextDate)}
-                            {!item.active ? " · paused" : dueNow ? " · due" : ""}
                           </p>
                         </div>
-                        <Button
-                          size="sm"
-                          className="shrink-0"
-                          disabled={!item.active}
-                          variant={dueNow ? "default" : "outline"}
-                          onClick={() => {
-                            try {
-                              postRecurring(item.id);
-                              toast.success(`Posted ${item.name}.`);
-                            } catch (err) {
-                              toast.error(err instanceof Error ? err.message : "Could not post.");
-                            }
-                          }}
-                        >
-                          Post
-                        </Button>
+                        <div className="flex shrink-0 items-center gap-1" onClick={stopOpen} onPointerDown={stopOpen}>
+                          {renderRecStatusBadge(item)}
+                          <CardMoreButton onMenu={(e) => openRecMenu(e, item)} label={`Actions for ${item.name}`} />
+                        </div>
                       </div>
                       <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-sm font-medium tabular-nums">
                         <Money amount={item.amount} currency={data.settings.currency} />
-                        <div className="flex items-center gap-1">
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 px-2 text-xs text-muted-foreground"
-                            onClick={() => openRecDialog(item)}
-                          >
-                            Edit
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            className="h-7 px-2 text-xs text-muted-foreground hover:text-destructive"
-                            onClick={() => setDeletingRec(item)}
-                          >
-                            Remove
-                          </Button>
+                        <div onClick={stopOpen} onPointerDown={stopOpen}>
+                          <RowActions
+                            primary={
+                              <Button
+                                size="row"
+                                disabled={!item.active}
+                                variant={dueNow ? "default" : "outline"}
+                                onClick={() => handlePostRec(item)}
+                              >
+                                Post
+                              </Button>
+                            }
+                            primaryAsItem={item.active ? { label: "Post", onSelect: () => handlePostRec(item) } : undefined}
+                            items={[
+                              { label: "Edit", onSelect: () => openRecDialog(item) },
+                              { label: "Remove", onSelect: () => setDeletingRec(item), danger: true },
+                            ]}
+                          />
                         </div>
                       </div>
                     </div>
@@ -1700,71 +1743,30 @@ function RecurringCard() {
                       <li key={item.id}>
                         <div
                           className="options-recurring-card flex items-start justify-between gap-3 rounded-2xl border border-border bg-card px-3 py-2.5"
-                          onContextMenu={(e) => {
-                            openMenu(e, [
-                              ...(item.active
-                                ? [
-                                    {
-                                      label: `Post ${item.name} now`,
-                                      icon: <Play className="size-3.5" />,
-                                      onSelect: () => {
-                                        try {
-                                          postRecurring(item.id);
-                                          toast.success(`Posted ${item.name}.`);
-                                        } catch (err) {
-                                          toast.error(err instanceof Error ? err.message : "Could not post.");
-                                        }
-                                      },
-                                    } as const,
-                                  ]
-                                : []),
-                              {
-                                label: `Edit ${item.name}`,
-                                icon: <Pencil className="size-3.5" />,
-                                onSelect: () => openRecDialog(item),
-                              },
-                              "separator",
-                              ...copyMoneyEntries(item.amount, data.settings.currency, "amount"),
-                              { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
-                              "separator",
-                              {
-                                label: "Remove recurring item",
-                                icon: <Trash2 className="size-3.5" />,
-                                destructive: true,
-                                onSelect: () => setDeletingRec(item),
-                              },
-                            ]);
-                          }}
+                          onContextMenu={(e) => openRecMenu(e, item)}
                         >
                           <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-medium">{item.name}</p>
+                            <div className="flex items-center gap-1.5">
+                              <p className="truncate text-sm font-medium">{item.name}</p>
+                              {renderRecStatusBadge(item)}
+                            </div>
                             <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                              Next {formatDate(item.nextDate)}
-                              {!item.active ? " · paused" : dueNow ? " · due" : ""}
+                              {item.kind === "bill" ? "Bill" : "Check"} · Next {formatDate(item.nextDate)}
                             </p>
                             <p className="mt-1 text-sm tabular-nums">
                               <Money amount={item.amount} currency={data.settings.currency} />
                             </p>
                           </div>
-                          <div className="flex shrink-0 items-center gap-1.5">
-                            <Button size="sm" variant="outline" onClick={() => openRecDialog(item)}>
-                              Edit
-                            </Button>
+                          <div className="flex shrink-0 items-center gap-1" onClick={stopOpen} onPointerDown={stopOpen}>
                             <Button
                               size="sm"
                               disabled={!item.active}
                               variant={dueNow ? "default" : "outline"}
-                              onClick={() => {
-                                try {
-                                  postRecurring(item.id);
-                                  toast.success(`Posted ${item.name}.`);
-                                } catch (err) {
-                                  toast.error(err instanceof Error ? err.message : "Could not post.");
-                                }
-                              }}
+                              onClick={() => handlePostRec(item)}
                             >
                               Post
                             </Button>
+                            <CardMoreButton onMenu={(e) => openRecMenu(e, item)} label={`Actions for ${item.name}`} />
                           </div>
                         </div>
                       </li>
@@ -1785,7 +1787,9 @@ function RecurringCard() {
                     const recVisibleCount =
                       1 +
                       (recVis.on.name !== false ? 1 : 0) +
+                      (recVis.on.kind !== false ? 1 : 0) +
                       (recVis.on.next !== false ? 1 : 0) +
+                      (recVis.on.status !== false ? 1 : 0) +
                       (recVis.on.amount !== false ? 1 : 0);
                     return (
                       <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, { ...recVis.on, actions: true }))}>
@@ -1801,8 +1805,14 @@ function RecurringCard() {
                             {recVis.on.name !== false ? (
                               <SortHeader label="Name" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Name")} align={colAligns.aligns.name ?? "center"} onAlign={(a) => colAligns.setAlign("name", a)} fill />
                             ) : null}
+                            {recVis.on.kind !== false ? (
+                              <SortHeader label="Kind" column="kind" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.kind} onWidth={(n) => cols.setWidth("kind", n)} onFit={() => fit("kind", "Kind")} align={colAligns.aligns.kind ?? "center"} onAlign={(a) => colAligns.setAlign("kind", a)} />
+                            ) : null}
                             {recVis.on.next !== false ? (
                               <SortHeader label="Next" column="next" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.next} onWidth={(n) => cols.setWidth("next", n)} onFit={() => fit("next", "Next")} align={colAligns.aligns.next ?? "center"} onAlign={(a) => colAligns.setAlign("next", a)} />
+                            ) : null}
+                            {recVis.on.status !== false ? (
+                              <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
                             ) : null}
                             {recVis.on.amount !== false ? (
                               <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
@@ -1816,6 +1826,7 @@ function RecurringCard() {
                           {listVirt.items.map((v) => {
                             const item = sort.sorted[v.index];
                             if (!item) return null;
+                            const dueNow = item.active && item.nextDate <= today;
                             return (
                             <tr
                               key={item.id}
@@ -1824,75 +1835,49 @@ function RecurringCard() {
                               data-row-id={item.id}
                               aria-current={pointer.activeId === item.id ? "true" : undefined}
                               onClick={() => pointer.setActiveId(item.id)}
+                              onDoubleClick={() => openRecDialog(item)}
                               onContextMenu={(e) => {
                                 pointer.setActiveId(item.id);
-                                openMenu(e, [
-                                  ...(item.active
-                                    ? [
-                                        {
-                                          label: `Post ${item.name} now`,
-                                          icon: <Play className="size-3.5" />,
-                                          onSelect: () => {
-                                            try {
-                                              postRecurring(item.id);
-                                              toast.success(`Posted ${item.name}.`);
-                                            } catch (err) {
-                                              toast.error(err instanceof Error ? err.message : "Could not post.");
-                                            }
-                                          },
-                                        } as const,
-                                      ]
-                                    : []),
-                                  {
-                                    label: `Edit ${item.name}`,
-                                    icon: <Pencil className="size-3.5" />,
-                                    onSelect: () => openRecDialog(item),
-                                  },
-                                  "separator",
-                                  ...copyMoneyEntries(item.amount, data.settings.currency, "amount"),
-                                  { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
-                                  "separator",
-                                  {
-                                    label: "Remove recurring item",
-                                    icon: <Trash2 className="size-3.5" />,
-                                    destructive: true,
-                                    onSelect: () => setDeletingRec(item),
-                                  },
-                                ]);
+                                openRecMenu(e, item);
                               }}
                             >
                               {recVis.on.name !== false ? (
-                                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{item.name}</td>
+                                <td className={cn("px-4 py-2 font-medium", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{item.name}</td>
+                              ) : null}
+                              {recVis.on.kind !== false ? (
+                                <td className={cn("px-4 py-2 text-muted-foreground", alignClass(colAligns.aligns.kind ?? "center"))} data-col="kind" data-align={colAligns.aligns.kind ?? "center"}>{item.kind === "bill" ? "Bill" : "Check"}</td>
                               ) : null}
                               {recVis.on.next !== false ? (
-                                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.next ?? "center"))} data-col="next" data-align={colAligns.aligns.next ?? "center"}>{formatDate(item.nextDate)}</td>
+                                <td className={cn("px-4 py-2 whitespace-nowrap tabular-nums", alignClass(colAligns.aligns.next ?? "center"))} data-col="next" data-align={colAligns.aligns.next ?? "center"}>{formatDate(item.nextDate)}</td>
+                              ) : null}
+                              {recVis.on.status !== false ? (
+                                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
+                                  {renderRecStatusBadge(item)}
+                                </td>
                               ) : null}
                               {recVis.on.amount !== false ? (
-                                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                                <td className={cn("px-4 py-2 whitespace-nowrap tabular-nums", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
                                   <Money amount={item.amount} currency={data.settings.currency} />
                                 </td>
                               ) : null}
-                              <td className="col-actions px-4 py-2" data-col="actions">
-                                <div className="flex items-center justify-end gap-1">
-                                  <Button size="sm" variant="ghost" onClick={() => openRecDialog(item)}>
-                                    Edit
-                                  </Button>
-                                  <Button
-                                    size="sm"
-                                    disabled={!item.active}
-                                    variant={item.active && item.nextDate <= todayIso() ? "default" : "ghost"}
-                                    onClick={() => {
-                                      try {
-                                        postRecurring(item.id);
-                                        toast.success(`Posted ${item.name}.`);
-                                      } catch (err) {
-                                        toast.error(err instanceof Error ? err.message : "Could not post.");
-                                      }
-                                    }}
-                                  >
-                                    Post
-                                  </Button>
-                                </div>
+                              <td className="col-actions px-4 py-2" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
+                                <RowActions
+                                  primary={
+                                    <Button
+                                      size="row"
+                                      disabled={!item.active}
+                                      variant={dueNow ? "default" : "outline"}
+                                      onClick={() => handlePostRec(item)}
+                                    >
+                                      Post
+                                    </Button>
+                                  }
+                                  primaryAsItem={item.active ? { label: "Post", onSelect: () => handlePostRec(item) } : undefined}
+                                  items={[
+                                    { label: "Edit", onSelect: () => openRecDialog(item) },
+                                    { label: "Remove", onSelect: () => setDeletingRec(item), danger: true },
+                                  ]}
+                                />
                               </td>
                             </tr>
                             );
@@ -2047,9 +2032,11 @@ function RecurringCard() {
 
 const REC_COLS = {
   name: 200,
-  next: 128,
+  kind: 96,
+  next: 124,
+  status: 112,
   amount: 128,
-  actions: 148,
+  actions: 164,
 } as const;
 
 function BackupFolderPanel() {

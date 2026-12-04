@@ -102,14 +102,16 @@ function VendorsPage() {
           { key: "balance", label: "Open", align: "right" },
           { key: "total", label: "Total spend", align: "right" },
         ]}
-        rows={displayedVendors.map((v) => ({
-          name: v.name,
-          contact: v.contact,
-          email: v.email,
-          phone: v.phone,
-          balance: formatMoney(vendorOpenBalance(data, v.id), data.settings.currency),
-          total: formatMoney(vendorTotalSpend(data, v.id), data.settings.currency),
-        }))}
+        rows={() =>
+          displayedVendors.map((v) => ({
+            name: v.name,
+            contact: v.contact,
+            email: v.email,
+            phone: v.phone,
+            balance: formatMoney(vendorOpenBalance(data, v.id), data.settings.currency),
+            total: formatMoney(vendorTotalSpend(data, v.id), data.settings.currency),
+          }))
+        }
       />
     </AppShell>
   );

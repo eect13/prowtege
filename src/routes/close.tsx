@@ -20,7 +20,8 @@ import { Money } from "@/components/money";
 import { PeriodPackPrint } from "@/components/period-print";
 import { requestPrint, usePrintPreviewOpen } from "@/components/print-preview";
 import { useReportViewCount } from "@/components/status-bar";
-import { SortHeader } from "@/components/sort-header";
+import { SortHeader, ActionsHeader } from "@/components/sort-header";
+import { RowActions } from "@/components/row-actions";
 import { ListCard, listColClass, listColWidthStyle } from "@/components/list-table";
 import { useColWidths } from "@/components/use-col-widths";
 import { useColAligns, alignClass } from "@/components/use-col-aligns";
@@ -70,6 +71,7 @@ function ClosePage() {
     const next = nextOpenCloseThrough(closed);
     setThrough(next);
     setCloseFiscalYear(isFiscalYearEndDate(next, data.settings.fiscalYearStart));
+    setPacketPrinted(false);
   }, [activeCompanyId, closed, data.settings.fiscalYearStart]);
   const [packetPrinted, setPacketPrinted] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -385,13 +387,18 @@ function closeColWidthStyle(id: string, width: number, flexId: string): CSSPrope
   return listColWidthStyle(id, width);
 }
 
-const CHECK_COLS = { check: 200, status: 136, detail: 360 } as const;
+const CHECK_COLS = { check: 200, status: 136, detail: 340, actions: 144 } as const;
 const CHECK_CHIPS = [
   { id: "check", label: "Check" },
   { id: "status", label: "Status" },
   { id: "detail", label: "Detail" },
 ] as const;
 const CHECK_VIS_IDS = CHECK_CHIPS.map((c) => c.id);
+
+function formatAuditAction(action: string): string {
+  const clean = action.replace(/[_-]+/g, " ").trim();
+  return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : "—";
+}
 
 function ChecklistTable({
   items,
@@ -412,7 +419,7 @@ function ChecklistTable({
   registerFit?: (fn: () => void) => void;
   registerReset?: (fn: () => void) => void;
 }) {
-  const cols = useColWidths("prowtege-close-check-cols", CHECK_COLS, { min: 120 });
+  const cols = useColWidths("prowtege-close-check-cols-v2", CHECK_COLS, { min: 110 });
   const colAligns = useColAligns("prowtege-close-check-col-aligns-v2", Object.keys(CHECK_COLS) as Array<keyof typeof CHECK_COLS>, { detail: "left" });
   const gridRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
@@ -530,7 +537,7 @@ function ChecklistTable({
       </div>
     );
   }
-  const visibleCheckIds = (Object.keys(CHECK_COLS) as Array<keyof typeof CHECK_COLS>).filter((id) => vis.on[id] !== false);
+  const visibleCheckIds = (["check", "status", "detail"] as const).filter((id) => vis.on[id] !== false);
   const flexId = vis.on.detail !== false ? "detail" : (visibleCheckIds[visibleCheckIds.length - 1] ?? "check");
   return (
     <ListCard
@@ -548,6 +555,7 @@ function ChecklistTable({
           {visibleCheckIds.map((id) => (
             <col key={id} className={closeColClass(id, flexId)} style={closeColWidthStyle(id, cols.widths[id], flexId)} data-col={id} />
           ))}
+          <col className="col-actions" style={listColWidthStyle("actions", cols.widths.actions)} data-col="actions" />
         </colgroup>
         <thead>
           <tr className="border-b border-border text-muted-foreground">
@@ -560,12 +568,13 @@ function ChecklistTable({
             {vis.on.detail !== false ? (
               <SortHeader label="Detail" column="detail" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.detail} onWidth={(n) => cols.setWidth("detail", n)} onFit={() => fit("detail", "Detail")} align={colAligns.aligns.detail ?? "left"} onAlign={(a) => colAligns.setAlign("detail", a)} fill />
             ) : null}
+            <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
           </tr>
         </thead>
         <tbody>
           {sort.sorted.length === 0 ? (
             <tr>
-              <td colSpan={Math.max(1, visibleCheckIds.length)} className="px-4 py-6 text-center text-muted-foreground">
+              <td colSpan={visibleCheckIds.length + 1} className="px-4 py-6 text-center text-muted-foreground">
                 Nothing in this filter.
               </td>
             </tr>
@@ -611,20 +620,21 @@ function ChecklistTable({
                 ) : null}
                 {vis.on.detail !== false ? (
                   <td className={cn("px-4 py-3", alignClass(colAligns.aligns.detail ?? "left"))} data-col="detail" data-align={colAligns.aligns.detail ?? "left"}>
-                    <div className="flex w-full min-w-0 flex-wrap items-center gap-2">
-                      <span className="min-w-0 flex-1">
-                        {item.href ? (
-                          <Link to={item.href} className="underline-offset-2 hover:underline" onClick={(e) => e.stopPropagation()}>
-                            {item.detail}
-                          </Link>
-                        ) : (
-                          item.detail
-                        )}
-                      </span>
-                      {item.id === "recurring" && !item.ok && onPostDue ? (
+                    {item.href ? (
+                      <Link to={item.href} className="underline-offset-2 hover:underline" onClick={(e) => e.stopPropagation()}>
+                        {item.detail}
+                      </Link>
+                    ) : (
+                      item.detail
+                    )}
+                  </td>
+                ) : null}
+                <td className="px-3 py-3 text-center" data-col="actions">
+                  {item.id === "recurring" && !item.ok && onPostDue ? (
+                    <RowActions
+                      primary={
                         <Button
-                          size="sm"
-                          className="ml-auto shrink-0"
+                          size="row"
                           onClick={(e) => {
                             e.stopPropagation();
                             onPostDue();
@@ -632,10 +642,27 @@ function ChecklistTable({
                         >
                           {dueLabel || "Post due"}
                         </Button>
-                      ) : null}
-                    </div>
-                  </td>
-                ) : null}
+                      }
+                    />
+                  ) : item.href ? (
+                    <RowActions
+                      primary={
+                        <Button
+                          size="row"
+                          variant="outline"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate({ to: item.href! });
+                          }}
+                        >
+                          Review
+                        </Button>
+                      }
+                    />
+                  ) : (
+                    <span className="text-xs text-muted-foreground">—</span>
+                  )}
+                </td>
               </tr>
             ))
           )}
@@ -682,6 +709,7 @@ function SnapshotTable({
       renderCard={(b) => ({
         title: b.nickname,
         subtitle: b.lastStatementDate ? `Statement ${formatDate(b.lastStatementDate)}` : "No statement",
+        amountLabel: "Balance",
         amount: <Money amount={b.balance} currency={currency} />,
       })}
     />
@@ -711,7 +739,7 @@ function AuditTable({ rows }: { rows: AuditEvent[] }) {
         {
           label: "Action",
           value: action,
-          options: actions.map((id) => ({ value: id, label: id === "all" ? "All actions" : id })),
+          options: actions.map((id) => ({ value: id, label: id === "all" ? "All actions" : formatAuditAction(id) })),
           onChange: setAction,
         },
       ]}
@@ -720,15 +748,21 @@ function AuditTable({ rows }: { rows: AuditEvent[] }) {
       columns={[
         { id: "when", label: "When", defaultWidth: 170, sortValue: (e) => e.at, cellClassName: "whitespace-nowrap tabular-nums", render: (e) => new Date(e.at).toLocaleString() },
         { id: "who", label: "Who", defaultWidth: 120, sortValue: (e) => e.who, render: (e) => e.who || runtimeDevicePhrase() },
-        { id: "action", label: "Action", defaultWidth: 120, sortValue: (e) => e.action, render: (e) => e.action },
+        {
+          id: "action",
+          label: "Action",
+          defaultWidth: 130,
+          sortValue: (e) => e.action,
+          render: (e) => <Badge variant="default">{formatAuditAction(e.action)}</Badge>,
+        },
         { id: "detail", label: "Detail", defaultWidth: 260, fill: true, sortValue: (e) => e.detail, render: (e) => e.detail },
         { id: "old", label: "Old", defaultWidth: 130, sortValue: (e) => e.old, render: (e) => e.old || "—" },
         { id: "next", label: "New", defaultWidth: 130, sortValue: (e) => e.new, render: (e) => e.new || "—" },
       ]}
       renderCard={(e) => ({
-        title: e.detail || e.action,
+        title: e.detail || formatAuditAction(e.action),
         subtitle: `${new Date(e.at).toLocaleString()} · ${e.who || runtimeDevicePhrase()}`,
-        badge: <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium">{e.action}</span>,
+        badge: <Badge variant="default">{formatAuditAction(e.action)}</Badge>,
         details: e.old || e.new ? [{ label: "Old", value: e.old || "—" }, { label: "New", value: e.new || "—" }] : undefined,
       })}
     />

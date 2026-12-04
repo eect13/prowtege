@@ -72,6 +72,7 @@ export function RegionalPayrollSections({
               { label: "SS", value: <Money amount={r.ssEe} currency={currency} /> },
               { label: "Medicare", value: <Money amount={r.medicareEe + r.additionalMedicare} currency={currency} /> },
             ],
+            amountLabel: "Wages",
             amount: <Money amount={r.wages} currency={currency} />,
           })}
         />
@@ -105,6 +106,7 @@ export function RegionalPayrollSections({
               { label: "Employee", value: <Money amount={r.ee} currency={currency} /> },
               { label: "Employer", value: <Money amount={r.er} currency={currency} /> },
             ],
+            amountLabel: "Total CPF",
             amount: <Money amount={r.total} currency={currency} />,
           })}
         />
@@ -140,6 +142,7 @@ export function RegionalPayrollSections({
           ]}
           renderCard={(r) => ({
             title: r.item,
+            amountLabel: "Amount",
             amount: <Money amount={r.amount} currency={currency} signed={r.signed} />,
           })}
         />
@@ -173,6 +176,7 @@ export function RegionalPayrollSections({
               { label: "NI EE", value: <Money amount={r.niEe} currency={currency} /> },
               { label: "NI ER", value: <Money amount={r.niEr} currency={currency} /> },
             ],
+            amountLabel: "Annualized",
             amount: <Money amount={r.annual} currency={currency} />,
           })}
         />
@@ -214,6 +218,7 @@ export function GenericVatWorkbook({ asOf, currency }: { asOf: string; currency:
           { label: "Output", value: <Money amount={m.output} currency={currency} /> },
           { label: "Input", value: <Money amount={m.input} currency={currency} /> },
         ],
+        amountLabel: "Net",
         amount: <Money amount={m.net} currency={currency} signed />,
       })}
     />
@@ -260,6 +265,7 @@ export function FxPanel({ asOf, currency }: { asOf: string; currency: string }) 
         renderCard={(r) => ({
           title: `${r.from} → ${r.to}`,
           subtitle: r.asOf || "Latest",
+          amountLabel: "Rate",
           amount: <span className="tabular-nums">{r.rate}</span>,
         })}
       />
@@ -305,6 +311,7 @@ export function FxPanel({ asOf, currency }: { asOf: string; currency: string }) 
           title: r.party,
           subtitle: `${r.kind} ${r.number}`,
           details: [{ label: "Home", value: <Money amount={r.homeCents} currency={currency} /> }],
+          amountLabel: secondary || "Converted",
           amount: r.found ? <Money amount={r.secondaryCents} currency={secondary} /> : <span className="text-xs text-muted-foreground">No rate</span>,
         })}
         footnote={filteredDocs.length > 120 ? `Showing first 120 of ${filteredDocs.length} — export CSV for the full list.` : undefined}

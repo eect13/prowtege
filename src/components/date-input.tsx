@@ -14,7 +14,7 @@ import {
   subMonths,
 } from "date-fns";
 import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Input } from "@/components/ui/input";
 import { applyQuickBooksDateKey, currentMonth, getDateFormatPref, isoToTyped, todayIso, typedToIso } from "@/lib/finance/format";
@@ -159,10 +159,10 @@ export function DateInput({
   const wrapRef = useRef<HTMLDivElement>(null);
   const popRef = useRef<HTMLDivElement>(null);
   const localInputRef = useRef<HTMLInputElement>(null);
-  const focusInput = () => {
+  const focusInput = useCallback(() => {
     const node = inputRef?.current ?? localInputRef.current;
     requestAnimationFrame(() => node?.focus());
-  };
+  }, [inputRef]);
   const modalMode = usePickerModalMode();
   const [text, setText] = useState(() => isoToTyped(value));
   const [focused, setFocused] = useState(false);
@@ -238,7 +238,7 @@ export function DateInput({
       window.removeEventListener("pointerdown", down);
       window.removeEventListener("keydown", key, true);
     };
-  }, [open]);
+  }, [open, focusInput]);
 
   function openCalendarFromButton() {
     if (disabled) return;
@@ -715,7 +715,7 @@ export function MonthInput({
         aria-label={ariaLabel}
         aria-haspopup="dialog"
         aria-expanded={open}
-        value={focused ? value || text : text}
+        value={text}
         className={cn("tabular-nums pr-11", className)}
         onFocus={(e) => {
           setFocused(true);

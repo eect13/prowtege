@@ -1,4 +1,4 @@
-import { type ReactNode } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Filter } from "lucide-react";
 import { DateInput } from "@/components/date-input";
 import { Button } from "@/components/ui/button";
@@ -6,7 +6,7 @@ import { Tip } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useGlobalPeriod } from "@/lib/period-store";
-import { type DatePreset } from "@/lib/finance/register";
+import { datePresetRange, type DatePreset } from "@/lib/finance/register";
 import type { SortDir } from "@/lib/finance/sort";
 import { cn } from "@/lib/utils";
 import { usePhoneUi } from "@/lib/phone-layout";
@@ -29,6 +29,53 @@ export function applySortValue(set: (column: string, dir?: SortDir) => void, val
 
 export function useListPeriod(_defaultPreset: DatePreset = "month") {
   return useGlobalPeriod();
+}
+
+export function useLocalListPeriod(defaultPreset: DatePreset = "all") {
+  const [state, setState] = useState<{ preset: DatePreset; from: string; to: string }>(() => {
+    const r = defaultPreset === "custom" ? { from: "", to: "" } : datePresetRange(defaultPreset);
+    return { preset: defaultPreset, from: r.from, to: r.to };
+  });
+  const applyPreset = useCallback((next: DatePreset) => {
+    if (next === "custom") {
+      setState((prev) => ({ ...prev, preset: "custom" }));
+      return;
+    }
+    const r = datePresetRange(next);
+    setState({ preset: next, from: r.from, to: r.to });
+  }, []);
+  const setDateFrom = useCallback((from: string) => {
+    setState((prev) => ({ ...prev, preset: "custom", from }));
+  }, []);
+  const setDateTo = useCallback((to: string) => {
+    setState((prev) => ({ ...prev, preset: "custom", to }));
+  }, []);
+  const reset = useCallback(() => {
+    const r = defaultPreset === "custom" ? { from: "", to: "" } : datePresetRange(defaultPreset);
+    setState({ preset: defaultPreset, from: r.from, to: r.to });
+  }, [defaultPreset]);
+  const inRange = useCallback(
+    (date: string) => {
+      if (!date) return true;
+      if (state.from && date < state.from) return false;
+      if (state.to && date > state.to) return false;
+      return true;
+    },
+    [state.from, state.to],
+  );
+  return useMemo(
+    () => ({
+      preset: state.preset,
+      from: state.from,
+      to: state.to,
+      applyPreset,
+      setDateFrom,
+      setDateTo,
+      inRange,
+      reset,
+    }),
+    [state.preset, state.from, state.to, applyPreset, setDateFrom, setDateTo, inRange, reset],
+  );
 }
 
 export function listFiltersActiveCount({

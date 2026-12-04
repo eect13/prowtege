@@ -1985,25 +1985,32 @@ function rescheduleReceipt(data: FinanceData, id: string, date: string) {
   if (receipt.status === "void") throw new Error("Voided receipts stay on their original date.");
   if (receipt.date === date) return data;
   let next = setJournalDate(data, receipt.journalId, date);
-  if (receipt.kind === "payment" && receipt.invoiceId && receipt.paymentId) next = {
-    ...next,
-    invoices: next.invoices.map((invoice) => {
-      if (invoice.id !== receipt.invoiceId) return invoice;
-      return {
-        ...invoice,
-        payments: invoice.payments.map((p) => p.id === receipt.paymentId ? {
-          ...p,
-          date
-        } : p)
-      };
-    })
-  };
+  const apps = receipt.kind === "payment" ? receiptApplications(receipt) : [];
+  if (apps.length > 0) {
+    const appPayByInvoice = new Map(apps.map((a) => [a.invoiceId, a.paymentId]));
+    next = {
+      ...next,
+      invoices: next.invoices.map((invoice) => {
+        const targetPayId = appPayByInvoice.get(invoice.id);
+        if (!targetPayId) return invoice;
+        return {
+          ...invoice,
+          payments: invoice.payments.map((p) => (p.id === targetPayId ? { ...p, date } : p)),
+        };
+      }),
+    };
+  }
   return {
     ...next,
-    receipts: next.receipts.map((r) => r.id === id ? {
-      ...r,
-      date
-    } : r)
+    receipts: next.receipts.map((r) =>
+      r.id === id
+        ? {
+            ...r,
+            date,
+            postDate: r.postDate === r.date ? date : r.postDate,
+          }
+        : r,
+    ),
   };
 }
 function rescheduleBillPayment(data: FinanceData, paymentId: string, date: string) {

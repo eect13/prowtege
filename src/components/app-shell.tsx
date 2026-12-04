@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { OPEN_FIND_EVENT, useContextMenu, type ContextMenuEntry } from "./context-menu-provider";
 import {
@@ -133,12 +133,43 @@ function NavLinks({
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const navigate = useNavigate();
   const { openMenu } = useContextMenu();
+  const navRef = useRef<HTMLElement>(null);
+  const [scrollCue, setScrollCue] = useState({ top: false, bottom: false });
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el || !embedded) return;
+    const sync = () => {
+      const top = el.scrollTop > 4;
+      const bottom = el.scrollHeight - el.clientHeight - el.scrollTop > 4;
+      setScrollCue((prev) => (prev.top === top && prev.bottom === bottom ? prev : { top, bottom }));
+    };
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    window.addEventListener("resize", sync);
+    return () => {
+      el.removeEventListener("scroll", sync);
+      window.removeEventListener("resize", sync);
+    };
+  }, [embedded, rail, pathname]);
+
   return (
-    <nav className={cn("flex flex-col gap-6 py-4", embedded ? "sidebar-scroll min-h-0 flex-1" : "shrink-0", rail ? "px-2" : "px-3")}>
+    <nav
+      ref={navRef}
+      data-scroll-top={scrollCue.top ? "true" : undefined}
+      data-scroll-bottom={scrollCue.bottom ? "true" : undefined}
+      className={cn(
+        "flex flex-col gap-5 py-3 md:gap-2.5 md:py-2",
+        embedded ? "sidebar-scroll min-h-0 flex-1" : "shrink-0",
+        rail ? "px-2" : "px-3 md:px-2.5",
+      )}
+    >
       {NAV.map((group) => (
-        <div key={group.label} className="flex flex-col gap-1">
+        <div key={group.label} className="flex flex-col gap-1 md:gap-0.5">
           {rail ? null : (
-            <p className="px-3 pb-1 text-xs font-medium tracking-widest text-muted-foreground uppercase">{group.label}</p>
+            <p className="px-3 pb-1 text-xs font-medium tracking-widest text-muted-foreground uppercase md:px-2.5 md:pb-0.5 md:text-[10px]">
+              {group.label}
+            </p>
           )}
           {group.items.map((item) => {
             const active = item.to === "/" ? pathname === "/" : pathname.startsWith(item.to);
@@ -170,8 +201,8 @@ function NavLinks({
                   openMenu(e, items);
                 }}
                 className={cn(
-                  "flex min-h-11 items-center rounded-xl text-sm",
-                  rail ? "size-11 justify-center" : "gap-3 px-3",
+                  "flex min-h-11 items-center rounded-xl text-sm md:min-h-8 md:rounded-lg md:py-1 md:text-[13px]",
+                  rail ? "size-11 justify-center md:size-9" : "gap-3 px-3 md:gap-2.5 md:px-2.5",
                   active ? "bg-primary text-primary-foreground font-medium shadow-xs" : "text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
                 aria-current={active ? "page" : undefined}
@@ -206,8 +237,8 @@ function SidebarBody({
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className={cn("app-sidebar-brand flex items-center gap-2 px-3 py-4", rail && "justify-center px-2")}>
-        <AppMark className="size-9" title="Prowtege" />
+      <div className={cn("app-sidebar-brand flex items-center gap-2 px-3 py-3.5 md:py-2.5", rail && "justify-center px-2")}>
+        <AppMark className="size-9 md:size-8" title="Prowtege" />
         {rail ? null : (
           <div className="min-w-0">
             <p className="font-display text-sm font-medium leading-tight">Prowtege</p>
@@ -216,14 +247,14 @@ function SidebarBody({
         )}
       </div>
       <NavLinks rail={rail} onNavigate={onNavigate} onToggleRail={onToggleRail} />
-      <div className={cn("app-sidebar-footer mt-auto flex shrink-0 flex-col gap-1 border-t border-border py-3", rail ? "px-2" : "px-3")}>
+      <div className={cn("app-sidebar-footer mt-auto flex shrink-0 flex-col gap-1 border-t border-border py-3 md:gap-0.5 md:py-2", rail ? "px-2" : "px-3 md:px-2.5")}>
         {onToggleRail ? (
           <button
             type="button"
             onClick={onToggleRail}
             className={cn(
-              "flex min-h-11 items-center rounded-xl text-sm text-muted-foreground hover:bg-accent hover:text-foreground",
-              rail ? "size-11 justify-center" : "gap-3 px-3",
+              "flex min-h-11 items-center rounded-xl text-sm text-muted-foreground hover:bg-accent hover:text-foreground md:min-h-8 md:rounded-lg md:py-1 md:text-[13px]",
+              rail ? "size-11 justify-center md:size-9" : "gap-3 px-3 md:gap-2.5 md:px-2.5",
             )}
             aria-label={rail ? "Expand menu" : "Collapse menu"}
           >
@@ -237,8 +268,8 @@ function SidebarBody({
           aria-current={pathname.startsWith("/settings") ? "page" : undefined}
           onClick={onNavigate}
           className={cn(
-            "flex min-h-11 items-center rounded-xl text-sm",
-            rail ? "size-11 justify-center" : "gap-3 px-3",
+            "flex min-h-11 items-center rounded-xl text-sm md:min-h-8 md:rounded-lg md:py-1 md:text-[13px]",
+            rail ? "size-11 justify-center md:size-9" : "gap-3 px-3 md:gap-2.5 md:px-2.5",
             pathname.startsWith("/settings")
               ? "bg-primary text-primary-foreground font-medium shadow-xs"
               : "text-muted-foreground hover:bg-accent hover:text-foreground",

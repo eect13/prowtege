@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { Copy, ExternalLink, Printer } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { CpaHealthCard } from "@/components/cpa-health-card";
@@ -178,9 +178,10 @@ function ReportsPage() {
 
   const tb = useMemo(() => (tab === "tb" ? trialBalance(data, asOf) : []), [tab, data, asOf]);
   const plFrom = useMemo(() => {
+    if (globalPeriod.preset === "all") return "";
     if (globalPeriod.from && (!asOf || globalPeriod.from <= asOf)) return globalPeriod.from;
     return fiscalStartOn(data, asOf);
-  }, [globalPeriod.from, asOf, data]);
+  }, [globalPeriod.preset, globalPeriod.from, asOf, data]);
   const pl = useMemo(() => (tab === "pl" ? incomeStatement(data, asOf, plFrom) : EMPTY_PL), [tab, data, asOf, plFrom]);
   const bs = useMemo(() => (tab === "bs" ? balanceSheet(data, asOf) : EMPTY_BS), [tab, data, asOf]);
   const cf = useMemo(() => (tab === "cf" ? cashFlowStatement(data, plFrom, asOf) : EMPTY_CF), [tab, data, plFrom, asOf]);
@@ -712,8 +713,8 @@ function AgingTable({
   registerReset?: (reset: () => void) => void;
 }) {
   const { openMenu } = useContextMenu();
-  const totals = agingTotals(rows);
-  const grand = rows.reduce((s, r) => s + r.amount, 0);
+  const totals = useMemo(() => agingTotals(rows), [rows]);
+  const grand = useMemo(() => rows.reduce((s, r) => s + r.amount, 0), [rows]);
   const [localSort, setLocalSort] = useState("due:asc");
   const activeSortVal = sortVal ?? localSort;
   const parsedSort = parseSortVal(activeSortVal, "due", "asc");
@@ -739,8 +740,9 @@ function AgingTable({
   const cols = useColWidths(`prowtege-aging-${kind}-cols`, AGE_COLS);
   const colAligns = useColAligns(`prowtege-aging-${kind}-col-aligns`, Object.keys(AGE_COLS) as Array<keyof typeof AGE_COLS>);
   const gridRef = useRef<HTMLDivElement>(null);
+  const sortedRowIds = useMemo(() => sortedRows.map((r) => r.id), [sortedRows]);
   const pointer = useTableKeyboardFocus({
-    ids: sortedRows.map((r) => r.id),
+    ids: sortedRowIds,
     onOpen: (id) => openTxn(kind, id),
   });
   const listVirt = useListVirtualizer(sortedRows.length, gridRef, (index) => sortedRows[index]?.id ?? index, 48, layout === "list");
@@ -785,8 +787,17 @@ function AgingTable({
         amount: row.amount,
         currency,
         onOpen: () => openTxn(kind, row.id),
+        onContextMenu: (e: React.MouseEvent) => {
+          openMenu(e, [
+            { label: kind === "invoice" ? "Open invoice" : "Open bill", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(kind, row.id) },
+            "separator",
+            ...copyMoneyEntries(row.amount, currency, "open balance"),
+            { label: "Copy party name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.party, "party") },
+            { label: "Copy number", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.number, "number") },
+          ]);
+        },
       })),
-    [sortedRows, currency, kind],
+    [sortedRows, currency, kind, openMenu],
   );
   if (layout === "grid") {
     return (
@@ -1217,19 +1228,31 @@ function PlTable({
     return (
       <div className="space-y-3">
         <CardGrid items={sortedRows} empty="No income or expense accounts in range." getId={(r) => r.account.id}>
-          {(row) => (
-            <div className="item-card">
-              <span className="item-card-title block min-w-0 break-words font-medium">
-                <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
-              </span>
-              <Money
-                amount={row.account.type === "expense" ? -row.amount : row.amount}
-                currency={currency}
-                signed
-                className="item-card-amount mt-1 font-medium tabular-nums"
-              />
-            </div>
-          )}
+          {(row) => {
+            const signed = row.account.type === "expense" ? -row.amount : row.amount;
+            const openPlMenu = (e: React.MouseEvent) => {
+              openMenu(e, [
+                { label: "Copy account code & name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(`${row.account.code} ${row.account.name}`, "account") },
+                ...copyMoneyEntries(signed, currency, "amount"),
+              ]);
+            };
+            return (
+              <div className="item-card" onContextMenu={openPlMenu}>
+                <div className="flex items-start justify-between gap-2">
+                  <span className="item-card-title block min-w-0 flex-1 break-words font-medium">
+                    <span className="text-muted-foreground">{row.account.code}</span> {row.account.name}
+                  </span>
+                  <CardMoreButton onMenu={openPlMenu} label={`Actions for ${row.account.name}`} />
+                </div>
+                <Money
+                  amount={signed}
+                  currency={currency}
+                  signed
+                  className="item-card-amount mt-1 font-medium tabular-nums"
+                />
+              </div>
+            );
+          }}
         </CardGrid>
         <div className="item-card flex items-center justify-between gap-3">
           <span className="item-card-title font-medium">{netLabel}</span>
@@ -1414,18 +1437,23 @@ function BalanceSheetView({
   };
   const activeSort = sortVal === "default" ? null : parseSortVal(sortVal, "account", "asc");
 
-  const match = (code: string, name: string) =>
-    !query || `${code} ${name}`.toLowerCase().includes(query.toLowerCase());
-  const sortRows = <T extends { account: { code: string; name: string }; balance: number }>(rows: T[]) => {
-    if (!activeSort) return rows;
-    return sortEntries(rows, activeSort.key, activeSort.dir, {
-      account: (r) => `${r.account.code} ${r.account.name}`,
-      balance: (r) => r.balance,
-    });
-  };
-  const assets = sortRows(bs.assets.filter((r) => match(r.account.code, r.account.name)));
-  const liabilities = sortRows(bs.liabilities.filter((r) => match(r.account.code, r.account.name)));
-  const equity = sortRows(bs.equity.filter((r) => match(r.account.code, r.account.name)));
+  const queryLower = query.toLowerCase();
+  const { assets, liabilities, equity } = useMemo(() => {
+    const matches = (code: string, name: string) =>
+      !queryLower || `${code} ${name}`.toLowerCase().includes(queryLower);
+    const sortRows = <T extends { account: { code: string; name: string }; balance: number }>(rows: T[]) => {
+      if (!activeSort) return rows;
+      return sortEntries(rows, activeSort.key, activeSort.dir, {
+        account: (r) => `${r.account.code} ${r.account.name}`,
+        balance: (r) => r.balance,
+      });
+    };
+    return {
+      assets: sortRows(bs.assets.filter((r) => matches(r.account.code, r.account.name))),
+      liabilities: sortRows(bs.liabilities.filter((r) => matches(r.account.code, r.account.name))),
+      equity: sortRows(bs.equity.filter((r) => matches(r.account.code, r.account.name))),
+    };
+  }, [bs.assets, bs.liabilities, bs.equity, queryLower, activeSort]);
 
   const showAssets = sectionFilter === "all" || sectionFilter === "assets";
   const showLiabilities = sectionFilter === "all" || sectionFilter === "liabilities";
@@ -1443,14 +1471,14 @@ function BalanceSheetView({
     }
     if (showEquity) {
       for (const r of equity) out.push({ id: `e:${r.account.id}`, section: "Equity", label: `${r.account.code} ${r.account.name}`, amount: r.balance, signed: true });
-      if (match("", "Current-period net income")) {
+      if (!queryLower || "current-period net income".includes(queryLower)) {
         out.push({ id: "e:earnings", section: "Equity", label: "Current-period net income", amount: bs.currentEarnings, signed: true });
       }
       out.push({ id: "e:total", section: "Equity", label: "Total Equity", amount: bs.totalEquity, signed: true, total: true });
     }
     out.push({ id: "le:total", section: "Summary", label: "Total Liabilities & Equity", amount: bs.totalLiabilitiesAndEquity, total: true });
     return out;
-  }, [assets, liabilities, equity, showAssets, showLiabilities, showEquity, bs.totalAssets, bs.totalLiabilities, bs.currentEarnings, bs.totalEquity, bs.totalLiabilitiesAndEquity, query]);
+  }, [assets, liabilities, equity, showAssets, showLiabilities, showEquity, bs.totalAssets, bs.totalLiabilities, bs.currentEarnings, bs.totalEquity, bs.totalLiabilitiesAndEquity, queryLower]);
 
   const visibleKeys = (Object.keys(BS_COLS) as Array<keyof typeof BS_COLS>).filter((id) => vis.on[id] !== false);
   const colSpan = Math.max(1, visibleKeys.length);
@@ -1715,7 +1743,7 @@ function BalanceSheetView({
                       ) : null}
                     </tr>
                   ))}
-                  {match("", "Current-period net income") ? (
+                  {!queryLower || "current-period net income".includes(queryLower) ? (
                     <tr className="border-b border-border/60">
                       {vis.on.account !== false ? (
                         <td className={cn("px-4 py-2", alignClass(accountAlign))} data-col="account" data-align={accountAlign}>Current-period net income</td>
@@ -1810,22 +1838,52 @@ function CashFlowView({
   };
   const activeSort = sortVal === "default" ? null : parseSortVal(sortVal, "date", "asc");
 
-  const filterRows = (rows: CashFlowReport["operating"]) => {
+  const sections = useMemo(() => {
     const q = query.toLowerCase();
-    const filtered = !q ? rows : rows.filter((r) => `${r.description} ${r.sourceType} ${r.date}`.toLowerCase().includes(q));
-    if (!activeSort) return filtered;
-    return sortEntries(filtered, activeSort.key, activeSort.dir, {
-      date: (r) => r.date,
-      description: (r) => r.description,
-      amount: (r) => r.amount,
-    });
-  };
-  const allSections = [
-    { key: "operating" as const, title: "Operating activities", rows: filterRows(cf.operating), net: cf.netOperating },
-    { key: "investing" as const, title: "Investing activities", rows: filterRows(cf.investing), net: cf.netInvesting },
-    { key: "financing" as const, title: "Financing activities", rows: filterRows(cf.financing), net: cf.netFinancing },
-  ];
-  const sections = sectionFilter === "all" ? allSections : allSections.filter((s) => s.key === sectionFilter);
+    const filterRows = (rows: CashFlowReport["operating"]) => {
+      const filtered = !q ? rows : rows.filter((r) => `${r.description} ${r.sourceType} ${r.date}`.toLowerCase().includes(q));
+      if (!activeSort) return filtered;
+      return sortEntries(filtered, activeSort.key, activeSort.dir, {
+        date: (r) => r.date,
+        description: (r) => r.description,
+        amount: (r) => r.amount,
+      });
+    };
+    const allSections = [
+      { key: "operating" as const, title: "Operating activities", rows: filterRows(cf.operating), net: cf.netOperating },
+      { key: "investing" as const, title: "Investing activities", rows: filterRows(cf.investing), net: cf.netInvesting },
+      { key: "financing" as const, title: "Financing activities", rows: filterRows(cf.financing), net: cf.netFinancing },
+    ];
+    return sectionFilter === "all" ? allSections : allSections.filter((s) => s.key === sectionFilter);
+  }, [cf.operating, cf.investing, cf.financing, cf.netOperating, cf.netInvesting, cf.netFinancing, query, activeSort, sectionFilter]);
+  const cfFlatRows = useMemo(() => {
+    type CfFlat =
+      | { kind: "section"; id: string; title: string }
+      | { kind: "empty"; id: string }
+      | { kind: "row"; id: string; row: CashFlowReport["operating"][number] }
+      | { kind: "subtotal"; id: string; title: string; net: number }
+      | { kind: "ending"; id: string };
+    const out: CfFlat[] = [];
+    for (const sec of sections) {
+      out.push({ kind: "section", id: `sec:${sec.key}`, title: sec.title });
+      if (sec.rows.length === 0) {
+        out.push({ kind: "empty", id: `empty:${sec.key}` });
+      } else {
+        for (const r of sec.rows) out.push({ kind: "row", id: r.id, row: r });
+      }
+      out.push({ kind: "subtotal", id: `sub:${sec.key}`, title: sec.title, net: sec.net });
+    }
+    out.push({ kind: "ending", id: "cf:ending" });
+    return out;
+  }, [sections]);
+  const cfVirtActive = view === "list" && cfFlatRows.length > 80;
+  const cfListVirt = useListVirtualizer(
+    cfFlatRows.length,
+    gridRef,
+    (index) => cfFlatRows[index]?.id ?? index,
+    40,
+    cfVirtActive,
+  );
   const cardItems = useMemo(() => {
     const out: Array<{ id: string; section: string; date?: string; label: string; amount: number; signed?: boolean; total?: boolean }> = [];
     for (const sec of sections) {
@@ -1906,7 +1964,7 @@ function CashFlowView({
         />
       </ListToolbar>
       <p className="text-xs text-muted-foreground">
-        Period {formatDate(from)} – {formatDate(to)} · {cf.reconciled ? "Cash bridge reconciles cleanly" : "Cash bridge discrepancy detected"}.
+        {from ? `Period ${formatDate(from)} – ${formatDate(to)}` : `All dates through ${formatDate(to)}`} · {cf.reconciled ? "Cash bridge reconciles cleanly" : "Cash bridge discrepancy detected"}.
       </p>
       {view === "grid" ? (
         <CardGrid items={cardItems} empty="No cash entries." getId={(item) => item.id}>
@@ -1934,7 +1992,7 @@ function CashFlowView({
           }}
         </CardGrid>
       ) : (
-        <div ref={gridRef} className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
+        <div ref={gridRef} className={cn("list-grid overflow-auto rounded-2xl table-paper elevation", cfVirtActive && "list-scroll")}>
           <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
             <colgroup>
               {visibleKeys.map((id) => (
@@ -1990,31 +2048,39 @@ function CashFlowView({
               </tr>
             </thead>
             <tbody>
-              {sections.map((sec) => (
-                <Fragment key={sec.title}>
-                  <tr className="bg-muted/35">
-                    <td
-                      colSpan={colSpan}
-                      data-align={descLabelAlign}
-                      className={cn("px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground", alignClass(descLabelAlign))}
-                    >
-                      {sec.title}
-                    </td>
-                  </tr>
-                  {sec.rows.length === 0 ? (
-                    <tr className="border-b border-border/60 text-muted-foreground">
-                      {vis.on.date !== false ? <td className="px-4 py-2">—</td> : null}
-                      {vis.on.description !== false ? <td className="px-4 py-2">No cash entries</td> : null}
-                      {vis.on.amount !== false ? (
-                        <td className={cn("px-4 py-2 tabular-nums", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
-                          <Money amount={0} currency={currency} />
+              {(() => {
+                const renderFlat = (item: (typeof cfFlatRows)[number]) => {
+                  if (item.kind === "section") {
+                    return (
+                      <tr key={item.id} className="bg-muted/35">
+                        <td
+                          colSpan={colSpan}
+                          data-align={descLabelAlign}
+                          className={cn("px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground", alignClass(descLabelAlign))}
+                        >
+                          {item.title}
                         </td>
-                      ) : null}
-                    </tr>
-                  ) : (
-                    sec.rows.map((r) => (
+                      </tr>
+                    );
+                  }
+                  if (item.kind === "empty") {
+                    return (
+                      <tr key={item.id} className="border-b border-border/60 text-muted-foreground">
+                        {vis.on.date !== false ? <td className="px-4 py-2">—</td> : null}
+                        {vis.on.description !== false ? <td className="px-4 py-2">No cash entries</td> : null}
+                        {vis.on.amount !== false ? (
+                          <td className={cn("px-4 py-2 tabular-nums", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
+                            <Money amount={0} currency={currency} />
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  }
+                  if (item.kind === "row") {
+                    const r = item.row;
+                    return (
                       <tr
-                        key={r.id}
+                        key={item.id}
                         className="border-b border-border/60"
                         onContextMenu={(e) =>
                           openMenu(e, [
@@ -2039,36 +2105,55 @@ function CashFlowView({
                           </td>
                         ) : null}
                       </tr>
-                    ))
-                  )}
-                  <tr className="border-b border-border bg-muted/20 font-medium">
-                    {vis.on.date !== false ? <td className="px-4 py-2" /> : null}
-                    {vis.on.description !== false ? (
-                      <td className={cn("px-4 py-2", alignClass(descLabelAlign))} data-col="description" data-align={descLabelAlign}>
-                        Net {sec.title.toLowerCase()}
-                      </td>
-                    ) : null}
-                    {vis.on.amount !== false ? (
-                      <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
-                        <Money amount={sec.net} currency={currency} signed />
-                      </td>
-                    ) : null}
-                  </tr>
-                </Fragment>
-              ))}
-              <tr className="font-semibold">
-                {vis.on.date !== false ? <td className="px-4 py-2.5" /> : null}
-                {vis.on.description !== false ? (
-                  <td className={cn("px-4 py-2.5", alignClass(descLabelAlign))} data-col="description" data-align={descLabelAlign}>
-                    Ending cash
-                  </td>
-                ) : null}
-                {vis.on.amount !== false ? (
-                  <td className={cn("px-4 py-2.5 tabular-nums whitespace-nowrap", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
-                    <Money amount={cf.endingCash} currency={currency} />
-                  </td>
-                ) : null}
-              </tr>
+                    );
+                  }
+                  if (item.kind === "subtotal") {
+                    return (
+                      <tr key={item.id} className="border-b border-border bg-muted/20 font-medium">
+                        {vis.on.date !== false ? <td className="px-4 py-2" /> : null}
+                        {vis.on.description !== false ? (
+                          <td className={cn("px-4 py-2", alignClass(descLabelAlign))} data-col="description" data-align={descLabelAlign}>
+                            Net {item.title.toLowerCase()}
+                          </td>
+                        ) : null}
+                        {vis.on.amount !== false ? (
+                          <td className={cn("px-4 py-2 tabular-nums whitespace-nowrap", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
+                            <Money amount={item.net} currency={currency} signed />
+                          </td>
+                        ) : null}
+                      </tr>
+                    );
+                  }
+                  return (
+                    <tr key={item.id} className="font-semibold">
+                      {vis.on.date !== false ? <td className="px-4 py-2.5" /> : null}
+                      {vis.on.description !== false ? (
+                        <td className={cn("px-4 py-2.5", alignClass(descLabelAlign))} data-col="description" data-align={descLabelAlign}>
+                          Ending cash
+                        </td>
+                      ) : null}
+                      {vis.on.amount !== false ? (
+                        <td className={cn("px-4 py-2.5 tabular-nums whitespace-nowrap", alignClass(amountAlign))} data-col="amount" data-align={amountAlign}>
+                          <Money amount={cf.endingCash} currency={currency} />
+                        </td>
+                      ) : null}
+                    </tr>
+                  );
+                };
+                if (!cfVirtActive) {
+                  return cfFlatRows.map(renderFlat);
+                }
+                return (
+                  <>
+                    <VirtPad height={cfListVirt.padTop} colSpan={colSpan} />
+                    {cfListVirt.items.map((v) => {
+                      const item = cfFlatRows[v.index];
+                      return item ? renderFlat(item) : null;
+                    })}
+                    <VirtPad height={cfListVirt.padBottom} colSpan={colSpan} />
+                  </>
+                );
+              })()}
             </tbody>
           </table>
         </div>
@@ -2079,7 +2164,7 @@ function CashFlowView({
 
 function VatPanel({ asOf, currency, birExports, genericVat }: { asOf: string; currency: string; birExports: boolean; genericVat: boolean }) {
   const data = useFinanceData();
-  const vat = vatBalances(data, asOf);
+  const vat = useMemo(() => vatBalances(data, asOf), [data, asOf]);
   const vatRows = useMemo(
     () => [
       { id: "output", account: "Output VAT Payable (2200)", kind: "Output", amount: vat.output, signed: false },
@@ -2136,6 +2221,7 @@ function VatPanel({ asOf, currency, birExports, genericVat }: { asOf: string; cu
         renderCard={(r) => ({
           title: r.account,
           subtitle: r.kind,
+          amountLabel: "Balance",
           amount: <Money amount={r.amount} currency={currency} signed={r.signed} />,
         })}
         footnote={
@@ -2274,6 +2360,7 @@ function PayrollPanel({
           renderCard={(r) => ({
             title: r.account,
             subtitle: `GL ${r.code}`,
+            amountLabel: "Balance",
             amount: <Money amount={r.amount} currency={currency} />,
           })}
           footnote={
@@ -2315,8 +2402,25 @@ function PayrollPanel({
               { label: "SSS / PH / HDMF", value: <Money amount={r.parts.sssEe + r.parts.philEe + r.parts.pagEe} currency={currency} /> },
               { label: "ER cost", value: <Money amount={r.parts.employerCost} currency={currency} /> },
             ],
+            amountLabel: "Net",
             amount: <Money amount={r.parts.net} currency={currency} />,
           })}
+          gridFooter={
+            <div className="item-card flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-sm">
+              <span className="font-medium">Roster total (period)</span>
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
+                <span className="text-muted-foreground">
+                  Gross <strong className="text-foreground"><Money amount={roster.rows.reduce((s, r) => s + r.periodGross, 0)} currency={currency} /></strong>
+                </span>
+                <span className="text-muted-foreground">
+                  Net <strong className="text-foreground"><Money amount={roster.period.net} currency={currency} /></strong>
+                </span>
+                <span className="text-muted-foreground">
+                  ER cost <strong className="text-foreground"><Money amount={roster.period.employerCost} currency={currency} /></strong>
+                </span>
+              </div>
+            </div>
+          }
           footer={(visibleIds) => (
             <tr className="border-t border-border font-medium">
               {visibleIds.has("name") ? <td className="px-4 py-3 text-left" data-col="name">Roster total (period)</td> : null}
@@ -2374,6 +2478,7 @@ function PayrollPanel({
               { label: "Tax-exempt", value: <Money amount={r.taxExempt} currency={currency} /> },
               { label: "Taxable excess", value: <Money amount={r.taxableExcess} currency={currency} /> },
             ],
+            amountLabel: "Estimate",
             amount: <Money amount={r.estimate} currency={currency} />,
           })}
         />
@@ -2415,6 +2520,7 @@ function PayrollPanel({
             title: String(r.Period),
             subtitle: `${r.Paychecks} paychecks`,
             details: [{ label: "Gross pay", value: <Money amount={Math.round(Number(r["Gross pay"]) * 100)} currency={currency} /> }],
+            amountLabel: "WHT",
             amount: <Money amount={Math.round(Number(r["WHT (2214)"]) * 100)} currency={currency} />,
           })}
         />

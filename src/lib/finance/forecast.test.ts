@@ -7,8 +7,8 @@ import { emptyBooks } from "./seed.ts";
 describe("bankDailyBalanceForecast", () => {
   it("tracks per-bank daily ending balances across configurable days, handles transfers & -SK filter, and skips voided checks", () => {
     let data = emptyBooks();
-    data = addBank(data, { name: "BDO Unibank", nickname: "BDO", accountNumber: "1001", openingBalance: 100_000 });
-    data = addBank(data, { name: "UnionBank", nickname: "UB", accountNumber: "2002", openingBalance: 50_000 });
+    data = addBank(data, { name: "BDO Unibank", nickname: "BDO", accountNumber: "1001", openingBalance: 100_000, date: "2026-11-01" });
+    data = addBank(data, { name: "UnionBank", nickname: "UB", accountNumber: "2002", openingBalance: 50_000, date: "2026-11-01" });
     const bdo = data.banks.find((b) => b.nickname === "BDO")!;
     const ub = data.banks.find((b) => b.nickname === "UB")!;
     const expenseAcct = data.accounts.find((a) => a.type === "expense")!;

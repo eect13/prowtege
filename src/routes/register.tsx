@@ -372,7 +372,7 @@ function RegisterPage() {
   keepIdsRef.current = keepIds;
   const selectedIds = useMemo(() => selected.filter((id) => keepIds.has(id)), [selected, keepIds]);
   const selectedOn = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const allOn = keepIds.size > 0 && [...keepIds].every((id) => selectedOn.has(id));
+  const allOn = keepIds.size > 0 && selectedOn.size === keepIds.size;
   const someOn = selectedIds.length > 0 && !allOn;
   const getters = useMemo(
     () => ({
@@ -626,7 +626,7 @@ function RegisterPage() {
       wide
       actions={
         <>
-          <CsvButton filename="bank-register.csv" rows={cashRegisterRowsFromLines(data, display)} visible={cols} />
+          <CsvButton filename="bank-register.csv" rows={() => cashRegisterRowsFromLines(data, display)} visible={cols} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -695,11 +695,14 @@ function RegisterPage() {
             : `Closed through ${formatDate(data.settings.closedThrough)}. Posting or editing on or before that date is blocked.`}
         </p>
       ) : null}
-      {packedThrough(data) ? (
-        <p className="no-print mb-3 text-center text-xs text-muted-foreground">
-          Detail through {formatDate(packedThrough(data))} is in a year file.
-        </p>
-      ) : null}
+      {(() => {
+        const packed = packedThrough(data);
+        return packed ? (
+          <p className="no-print mb-3 text-center text-xs text-muted-foreground">
+            Detail through {formatDate(packed)} is in a year file.
+          </p>
+        ) : null;
+      })()}
 
       <div className="register-chrome no-print mb-3">
         <RegisterBankTabs
@@ -1459,7 +1462,7 @@ function RegisterTable({
       ];
       openMenu(e, items);
     },
-    [banks, currency, onActivate, onAskDelete, onCycleRecon, onFilterPayee, onOpen, onReceiptAction, onSetCheckStatus, onSwap, onToggle, openMenu, routerNavigate, selected],
+    [banks, currency, lines, moveLineStep, onActivate, onAskDelete, onCycleRecon, onFilterPayee, onOpen, onReceiptAction, onSetCheckStatus, onSwap, onToggle, openMenu, routerNavigate, selected, sortKey],
   );
   scrollToRow.current = (index) => {
     virtualizer.scrollToIndex(index, { align: "auto" });

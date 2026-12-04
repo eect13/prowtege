@@ -233,7 +233,7 @@ function InvoicesPage() {
       wide
       actions={
         <>
-          <CsvButton filename="invoices.csv" rows={invoiceRows({ ...data, invoices: sort.sorted })} visible={vis.on} />
+          <CsvButton filename="invoices.csv" rows={() => invoiceRows({ ...data, invoices: sort.sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -317,6 +317,7 @@ function InvoicesPage() {
             const total = invoiceTotal(data, inv.id);
             const due = invoiceBalance(data, inv.id);
             const overdue = due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
+            const canCollect = due > 0 && inv.status !== "void";
             return {
               id: inv.id,
               title: `${inv.number} · ${idx.customersById.get(inv.customerId)?.name ?? "—"}`,
@@ -325,9 +326,19 @@ function InvoicesPage() {
               open: due > 0 && due !== total ? due : undefined,
               currency: data.settings.currency,
               status: <InvoiceBadge status={inv.status} overdue={overdue} />,
+              actions: canCollect ? (
+                <Button type="button" size="row" variant="outline" onClick={() => setPayId(inv.id)}>
+                  Collect
+                </Button>
+              ) : (
+                <Button type="button" size="row" variant="outline" asChild>
+                  <Link to="/print/$invoiceId" params={{ invoiceId: inv.id }}>
+                    Print
+                  </Link>
+                </Button>
+              ),
               onOpen: () => openTxn("invoice", inv.id),
               onContextMenu: (e) => invoiceContextMenu(e, inv),
-              onDelete: () => setDeleting(inv),
             };
           })}
         />
@@ -516,15 +527,21 @@ function InvoicesPage() {
           { key: "balance", label: "Balance", align: "right" },
           { key: "status", label: "Status" },
         ]}
-        rows={sort.sorted.map((inv) => ({
-          number: inv.number,
-          customer: idx.customersById.get(inv.customerId)?.name ?? "",
-          date: formatDate(inv.date),
-          due: formatDate(inv.dueDate),
-          total: formatMoney(invoiceTotal(data, inv.id), data.settings.currency),
-          balance: formatMoney(invoiceBalance(data, inv.id), data.settings.currency),
-          status: inv.status,
-        }))}
+        rows={() =>
+          sort.sorted.map((inv) => {
+            const due = invoiceBalance(data, inv.id);
+            const overdue = due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
+            return {
+              number: inv.number,
+              customer: idx.customersById.get(inv.customerId)?.name ?? "",
+              date: formatDate(inv.date),
+              due: formatDate(inv.dueDate),
+              total: formatMoney(invoiceTotal(data, inv.id), data.settings.currency),
+              balance: formatMoney(due, data.settings.currency),
+              status: overdue ? "Overdue" : inv.status.charAt(0).toUpperCase() + inv.status.slice(1),
+            };
+          })
+        }
       />
 
       <Dialog

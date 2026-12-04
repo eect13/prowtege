@@ -105,8 +105,3 @@ export function RowActions({
     </div>
   );
 }
-
-/** Delete-only row control — desk button, phone ⋯ via RowActions. */
-export function RowDeleteButton({ onDelete, label = "Delete" }: { onDelete: () => void; label?: string }) {
-  return <RowActions items={[{ label, onSelect: onDelete, danger: true }]} />;
-}

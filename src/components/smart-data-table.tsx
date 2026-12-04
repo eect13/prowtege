@@ -1,4 +1,4 @@
-import { useDeferredValue, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { CardMoreButton } from "@/components/card-actions";
 import { CardGrid } from "@/components/doc-cards";
 import { ListToolbar } from "@/components/filter-pills";
@@ -32,6 +32,9 @@ export interface SmartGridCard {
   subtitle?: ReactNode;
   badge?: ReactNode;
   amount?: ReactNode;
+  /** Label for the footer metric (defaults to "Total" when omitted). */
+  amountLabel?: string;
+  actions?: ReactNode;
   details?: Array<{ label: string; value: ReactNode }>;
 }
 
@@ -51,10 +54,12 @@ export function SmartDataTable<T>({
   onClearFilters,
   empty = "No rows to show.",
   footer,
+  gridFooter,
   footnote,
   renderCard,
   onRowClick,
   onCardContextMenu,
+  onViewChange,
 }: {
   storageKey: string;
   title?: string;
@@ -71,22 +76,36 @@ export function SmartDataTable<T>({
   onClearFilters?: () => void;
   empty?: string;
   footer?: ReactNode | ((visibleIds: Set<string>) => ReactNode);
+  gridFooter?: ReactNode;
   footnote?: ReactNode;
   renderCard: (row: T) => SmartGridCard;
   onRowClick?: (row: T) => void;
   onCardContextMenu?: (e: MouseEvent, row: T) => void;
+  onViewChange?: (state: { sorted: T[]; visible: Record<string, boolean> }) => void;
 }) {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [layout, setLayout] = useListView(storageKey);
 
-  const colIds = useMemo(() => columns.map((c) => c.id), [columns]);
-  const chips = useMemo(() => columns.map((c) => ({ id: c.id, label: c.label })), [columns]);
+  const columnsRef = useRef(columns);
+  columnsRef.current = columns;
+  const searchTextRef = useRef(searchText);
+  searchTextRef.current = searchText;
+  const rowKeyRef = useRef(rowKey);
+  rowKeyRef.current = rowKey;
+  const onRowClickRef = useRef(onRowClick);
+  onRowClickRef.current = onRowClick;
+  const onViewChangeRef = useRef(onViewChange);
+  onViewChangeRef.current = onViewChange;
+
+  const colSig = columns.map((c) => `${c.id}:${c.label}:${c.defaultWidth}:${c.sortValue ? 1 : 0}`).join("|");
+  const colIds = useMemo(() => columnsRef.current.map((c) => c.id), [colSig]);
+  const chips = useMemo(() => columnsRef.current.map((c) => ({ id: c.id, label: c.label })), [colSig]);
   const defaultWidths = useMemo(() => {
     const out: Record<string, number> = {};
-    for (const c of columns) out[c.id] = c.defaultWidth;
+    for (const c of columnsRef.current) out[c.id] = c.defaultWidth;
     return out;
-  }, [columns]);
+  }, [colSig]);
 
   const vis = useColVisible(`${storageKey}-vis`, colIds);
   const visibleColumns = useMemo(() => columns.filter((c) => vis.on[c.id] !== false), [columns, vis.on]);
@@ -97,30 +116,40 @@ export function SmartDataTable<T>({
 
   const q = deferredQuery.trim().toLowerCase();
   const filtered = useMemo(
-    () => (q ? rows.filter((r) => searchText(r).toLowerCase().includes(q)) : rows),
-    [rows, q, searchText],
+    () => (q ? rows.filter((r) => searchTextRef.current(r).toLowerCase().includes(q)) : rows),
+    [rows, q],
   );
 
   const getters = useMemo(() => {
     const out: Record<string, (r: T) => string | number> = {};
-    for (const c of columns) {
-      if (c.sortValue) out[c.id] = c.sortValue;
+    for (const c of columnsRef.current) {
+      if (c.sortValue) {
+        const colId = c.id;
+        out[colId] = (r: T) => {
+          const cur = columnsRef.current.find((x) => x.id === colId);
+          return cur?.sortValue ? cur.sortValue(r) : "";
+        };
+      }
     }
     return out;
-  }, [columns]);
+  }, [colSig]);
 
   const sort = useEntrySort(filtered, defaultSortKey, getters, defaultSortDir);
   const sortOptions = useMemo(() => {
     const opts: Array<{ value: string; label: string }> = [];
-    for (const c of columns) {
+    for (const c of columnsRef.current) {
       if (!c.sortValue) continue;
       opts.push({ value: `${c.id}:asc`, label: `${c.label} (A–Z / low–high)` });
       opts.push({ value: `${c.id}:desc`, label: `${c.label} (Z–A / high–low)` });
     }
     return opts;
-  }, [columns]);
+  }, [colSig]);
 
-  const rowIds = useMemo(() => sort.sorted.map((r, i) => rowKey(r, i)), [sort.sorted, rowKey]);
+  useEffect(() => {
+    onViewChangeRef.current?.({ sorted: sort.sorted, visible: vis.on });
+  }, [sort.sorted, vis.on]);
+
+  const rowIds = useMemo(() => sort.sorted.map((r, i) => rowKeyRef.current(r, i)), [sort.sorted]);
   const rowIndexMap = useMemo(() => {
     const map = new WeakMap<object, number>();
     sort.sorted.forEach((r, i) => {
@@ -128,7 +157,20 @@ export function SmartDataTable<T>({
     });
     return map;
   }, [sort.sorted]);
-  const pointer = useTableKeyboardFocus({ ids: rowIds });
+  const sortedRef = useRef(sort.sorted);
+  sortedRef.current = sort.sorted;
+  const rowIdsRef = useRef(rowIds);
+  rowIdsRef.current = rowIds;
+  const pointer = useTableKeyboardFocus({
+    ids: rowIds,
+    onOpen: (id) => {
+      const idx = rowIdsRef.current.indexOf(id);
+      if (idx >= 0) {
+        const row = sortedRef.current[idx];
+        if (row !== undefined) onRowClickRef.current?.(row);
+      }
+    },
+  });
   const virtActive = layout === "list" && sort.sorted.length > 60;
   const listVirt = useListVirtualizer(
     sort.sorted.length,
@@ -240,16 +282,32 @@ export function SmartDataTable<T>({
                       ))}
                     </dl>
                   ) : null}
-                  {card.amount ? (
-                    <div className="flex items-center justify-between border-t border-border/60 pt-2 text-sm font-medium tabular-nums">
-                      <span className="text-xs font-normal text-muted-foreground">Total</span>
-                      <span>{card.amount}</span>
+                  {card.amount || card.actions ? (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-sm font-medium tabular-nums">
+                      {card.amount ? (
+                        <span className="inline-flex items-center gap-2">
+                          <span className="text-xs font-normal text-muted-foreground">{card.amountLabel ?? "Total"}</span>
+                          <span>{card.amount}</span>
+                        </span>
+                      ) : (
+                        <span />
+                      )}
+                      {card.actions ? (
+                        <div
+                          className="ml-auto flex shrink-0 items-center gap-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => e.stopPropagation()}
+                        >
+                          {card.actions}
+                        </div>
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
               );
             }}
           </CardGrid>
+          {gridFooter}
           {footnote ? <div className="px-1 text-xs text-muted-foreground">{footnote}</div> : null}
         </div>
       ) : (
@@ -291,6 +349,7 @@ export function SmartDataTable<T>({
                     column={c.id}
                     sortKey={sort.key}
                     dir={sort.dir}
+                    sortable={Boolean(c.sortValue)}
                     onToggle={c.sortValue ? sort.toggle : () => {}}
                     width={cols.widths[c.id] ?? c.defaultWidth}
                     onWidth={(n) => cols.setWidth(c.id, n)}

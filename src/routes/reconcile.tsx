@@ -5,6 +5,7 @@ import { AlertTriangle, CheckCircle2, CheckSquare, ChevronDown, ChevronUp, Copy,
 import { toast } from "sonner";
 import { openPostDialog } from "@/components/register-post";
 import { AppShell } from "@/components/app-shell";
+import { CardMoreButton } from "@/components/card-actions";
 import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { CsvButton } from "@/components/export-menu";
@@ -114,40 +115,62 @@ function ReconcilePage() {
   const postReconAdjustment = useFinanceStore((s) => s.postReconAdjustment);
   const postReconDiscrepancy = useFinanceStore((s) => s.postReconDiscrepancy);
   const live = useMemo(() => data.banks.filter((b) => !b.archived), [data.banks]);
+  const liveRef = useRef(live);
+  liveRef.current = live;
   const [bankId, setBankId] = useState(() => routeSearch.bank || live[0]?.id || "");
-  const [statementDate, setStatementDate] = useState(todayIso());
+  const [statementDate, setStatementDate] = useState(() => todayIso());
   const [ending, setEnding] = useState("");
-  const [ticked, setTicked] = useState<Set<string>>(new Set());
+  const [ticked, setTicked] = useState<Set<string>>(() => new Set());
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [reconPending, startReconTransition] = useTransition();
   useSyncBusyStatus(reconPending, "Loading reconciliation…");
   const printOpen = usePrintPreviewOpen();
 
+  // Reset reconciliation session only when switching companies, never when data.banks
+  // gets a fresh array reference (e.g. posting a fee/interest, editing a bank, or undo).
+  const prevCompanyRef = useRef(activeCompanyId);
   useEffect(() => {
+    if (prevCompanyRef.current === activeCompanyId) return;
+    prevCompanyRef.current = activeCompanyId;
+    const banksNow = liveRef.current;
     setTicked(new Set());
     setEnding("");
     setFee("");
     setInterest("");
     setAdjustConfirm(null);
-    setBankId((prev) =>
-      routeSearch.bank && live.some((b) => b.id === routeSearch.bank)
+    setBankId(
+      routeSearch.bank && banksNow.some((b) => b.id === routeSearch.bank)
         ? routeSearch.bank
-        : live.some((b) => b.id === prev)
-          ? prev
-          : (live[0]?.id ?? ""),
+        : (banksNow[0]?.id ?? ""),
     );
-  }, [activeCompanyId, live, routeSearch.bank]);
+  }, [activeCompanyId, routeSearch.bank]);
 
   useEffect(() => {
-    if (routeSearch.bank && live.some((b) => b.id === routeSearch.bank)) {
-      startReconTransition(() => {
-        setBankId(routeSearch.bank!);
+    if (!routeSearch.bank) return;
+    if (!liveRef.current.some((b) => b.id === routeSearch.bank)) return;
+    startReconTransition(() => {
+      setBankId((prev) => {
+        if (prev === routeSearch.bank) return prev;
         setTicked(new Set());
         setEnding("");
+        return routeSearch.bank!;
       });
+    });
+  }, [routeSearch.bank]);
+
+  // If the selected bank is archived or deleted, fall back to the first live bank.
+  useEffect(() => {
+    if (!bankId && live.length > 0) {
+      setBankId(live[0].id);
+      return;
     }
-  }, [routeSearch.bank, live]);
+    if (bankId && !live.some((b) => b.id === bankId)) {
+      setBankId(live[0]?.id ?? "");
+      setTicked(new Set());
+      setEnding("");
+    }
+  }, [bankId, live]);
   const [typeFilter, setTypeFilter] = useState<"all" | "in" | "out">("all");
   const narrow = useNarrowUi();
   const [phoneLayout, setPhoneLayout] = useState<PhoneLayout>(() =>
@@ -167,7 +190,8 @@ function ReconcilePage() {
   } | null>(null);
   const [printLast, setPrintLast] = useState(false);
   const gridRef = useRef<HTMLDivElement>(null);
-  const cols = useColWidths("prowtege-recon-cols-v3", reconDefaultCols(), { min: 36 });
+  const defaultReconCols = useMemo(() => reconDefaultCols(), []);
+  const cols = useColWidths("prowtege-recon-cols-v3", defaultReconCols, { min: 36 });
   const vis = useColVisible("prowtege-recon-vis", RECON_VIS_IDS);
   const colAligns = useColAligns(
     "prowtege-recon-col-aligns",
@@ -441,21 +465,6 @@ function ReconcilePage() {
     }
   }
 
-  const reconCsvRows = useMemo(
-    () =>
-      sort.sorted.map((line) => ({
-        Date: formatDate(line.date),
-        Type: cashLineTypeLabel(line),
-        Number: line.number,
-        Payee: line.party,
-        Memo: line.memo,
-        Cleared: ticked.has(lineKey(line)) ? "Yes" : line.recon === "cleared" ? "Register C" : "No",
-        Payment: line.payment / 100,
-        Deposit: line.deposit / 100,
-        Status: line.status,
-      })),
-    [sort.sorted, ticked],
-  );
   const phoneUi = usePhoneUi();
 
   return (
@@ -467,7 +476,19 @@ function ReconcilePage() {
         <>
           <CsvButton
             filename={`reconcile-${(bank?.nickname ?? "bank").toLowerCase().replace(/[^a-z0-9]+/g, "-") || "bank"}.csv`}
-            rows={reconCsvRows}
+            rows={() =>
+              sort.sorted.map((line) => ({
+                Date: formatDate(line.date),
+                Type: cashLineTypeLabel(line),
+                Number: line.number,
+                Payee: line.party,
+                Memo: line.memo,
+                Cleared: ticked.has(lineKey(line)) ? "Yes" : line.recon === "cleared" ? "Register C" : "No",
+                Payment: line.payment / 100,
+                Deposit: line.deposit / 100,
+                Status: line.status,
+              }))
+            }
             visible={vis.on}
           />
           <Button
@@ -1825,6 +1846,20 @@ const ReconPhoneCard = memo(function ReconPhoneCard({
 }) {
   const { openMenu } = useContextMenu();
   const cents = line.payment || line.deposit;
+  const openCardMenu = (e: React.MouseEvent) => {
+    onActivate(line.id);
+    openMenu(e, [
+      {
+        label: on ? "Untick cleared" : "Tick as cleared",
+        icon: on ? <Square className="size-3.5" /> : <CheckSquare className="size-3.5" />,
+        onSelect: () => onToggle(line, !on),
+      },
+      { label: "Open source record", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(openKindFor(line), openId) },
+      "separator",
+      ...copyMoneyEntries(cents, currency),
+      { label: "Copy payee", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(line.party, "payee") },
+    ]);
+  };
   return (
     <li ref={measureRef} data-index={index}>
       <div
@@ -1835,20 +1870,7 @@ const ReconPhoneCard = memo(function ReconPhoneCard({
         onClick={() => onActivate(line.id)}
         className="recon-phone-card flex items-start gap-2 rounded-2xl border border-border/40 bg-card touch-manipulation shadow-none"
         {...openProps(openKindFor(line), openId, { click: true })}
-        onContextMenu={(e) => {
-          onActivate(line.id);
-          openMenu(e, [
-            {
-              label: on ? "Untick cleared" : "Tick as cleared",
-              icon: on ? <Square className="size-3.5" /> : <CheckSquare className="size-3.5" />,
-              onSelect: () => onToggle(line, !on),
-            },
-            { label: "Open source record", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(openKindFor(line), openId) },
-            "separator",
-            ...copyMoneyEntries(cents, currency),
-            { label: "Copy payee", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(line.party, "payee") },
-          ]);
-        }}
+        onContextMenu={openCardMenu}
       >
         <div
           className="shrink-0 pt-0.5"
@@ -1858,11 +1880,14 @@ const ReconPhoneCard = memo(function ReconPhoneCard({
           <ShopTick checked={on} onChange={(next) => onToggle(line, next)} label="Cleared" />
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-2">
-            <p className="phone-card-party min-w-0 break-words font-medium">{line.party}</p>
-            <p className="phone-card-date shrink-0 text-muted-foreground tabular-nums">
-              {formatDate(line.date)}
-            </p>
+          <div className="flex items-start justify-between gap-2">
+            <p className="phone-card-party min-w-0 flex-1 break-words font-medium">{line.party}</p>
+            <div className="flex shrink-0 items-center gap-1">
+              <p className="phone-card-date shrink-0 text-muted-foreground tabular-nums">
+                {formatDate(line.date)}
+              </p>
+              <CardMoreButton onMenu={openCardMenu} label={`Actions for ${line.party || "line"}`} />
+            </div>
           </div>
           <p className="phone-card-meta mt-0.5 text-muted-foreground">
             {cashLineTypeLabel(line)}

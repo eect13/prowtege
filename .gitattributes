@@ -1,3 +1,6 @@
+* text=auto eol=lf
+*.sh text eol=lf
+*.command text eol=lf
 # Windows double-click of a GitHub zip fails if .bat files are LF-only.
 *.bat text eol=crlf
 *.cmd text eol=crlf

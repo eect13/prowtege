@@ -36,9 +36,6 @@ export function observeNonZeroElementRect(
   });
 }
 
-/** Match CSS `--list-cell-py` (Comfortable 0.75rem). Compact density removed. */
-export const LIST_CELL_PY_REM = 0.75;
-
 /** Match CSS `--list-card-gap` (`0.75rem` = 12px). */
 export const LIST_CARD_GAP_REM = 0.75;
 

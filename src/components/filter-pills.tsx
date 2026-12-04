@@ -71,19 +71,3 @@ export function FilterPills<T extends string>({
     </div>
   );
 }
-
-export type DirSort = "name-asc" | "name-desc" | "balance-desc" | "balance-asc";
-
-export function cycleDirSort(current: DirSort): DirSort {
-  if (current === "name-asc") return "name-desc";
-  if (current === "name-desc") return "balance-desc";
-  if (current === "balance-desc") return "balance-asc";
-  return "name-asc";
-}
-
-export function dirSortLabel(sort: DirSort) {
-  if (sort === "name-desc") return "Name Z–A";
-  if (sort === "balance-desc") return "Balance high–low";
-  if (sort === "balance-asc") return "Balance low–high";
-  return "Name A–Z";
-}

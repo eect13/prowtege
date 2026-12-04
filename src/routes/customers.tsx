@@ -112,14 +112,16 @@ function CustomersPage() {
             { key: "balance", label: "Open", align: "right" },
             { key: "total", label: "Total sales", align: "right" },
           ]}
-          rows={displayedCustomers.map((c) => ({
-            name: c.name,
-            contact: c.contact,
-            email: c.email,
-            phone: c.phone,
-            balance: formatMoney(customerOpenBalance(data, c.id), data.settings.currency),
-            total: formatMoney(customerTotalSales(data, c.id), data.settings.currency),
-          }))}
+          rows={() =>
+            displayedCustomers.map((c) => ({
+              name: c.name,
+              contact: c.contact,
+              email: c.email,
+              phone: c.phone,
+              balance: formatMoney(customerOpenBalance(data, c.id), data.settings.currency),
+              total: formatMoney(customerTotalSales(data, c.id), data.settings.currency),
+            }))
+          }
         />
       ) : null}
     </AppShell>

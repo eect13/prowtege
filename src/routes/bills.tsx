@@ -219,7 +219,7 @@ function BillsPage() {
       wide
       actions={
         <>
-          <CsvButton filename="bills.csv" rows={billRows({ ...data, bills: sort.sorted })} visible={vis.on} />
+          <CsvButton filename="bills.csv" rows={() => billRows({ ...data, bills: sort.sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -301,6 +301,15 @@ function BillsPage() {
           rows={sort.sorted.map((bill) => {
             const due = billBalance(bill);
             const overdue = due > 0 && bill.dueDate < today && bill.status !== "void" && bill.status !== "paid";
+            const canPay = due > 0 && bill.status !== "void";
+            const defaultPayBankId =
+              data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
+              data.banks.find((b) => !b.archived)?.id ??
+              "";
+            const openPay = () => {
+              setPayId(bill.id);
+              setPayForm({ amount: String(due / 100), date: today, bankId: defaultPayBankId });
+            };
             return {
               id: bill.id,
               title: `${bill.number} · ${idx.vendorsById.get(bill.vendorId)?.name ?? "—"}`,
@@ -309,22 +318,18 @@ function BillsPage() {
               open: due > 0 && due !== bill.amount ? due : undefined,
               currency: data.settings.currency,
               status: <BillBadge status={bill.status} overdue={overdue} />,
+              actions: canPay ? (
+                <Button type="button" size="row" variant="outline" onClick={openPay}>
+                  Pay
+                </Button>
+              ) : undefined,
               onOpen: () => openTxn("bill", bill.id),
               onContextMenu: (e) => {
-                const canPay = due > 0 && bill.status !== "void";
                 const items: ContextMenuEntry[] = [
                   { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bill", bill.id) },
-                  ...(canPay
-                    ? [{
-                        label: "Pay bill…",
-                        onSelect: () => {
-                          setPayId(bill.id);
-                          setPayForm({ amount: String(due / 100), date: today, bankId: data.banks.find((b) => !b.archived)?.id ?? "" });
-                        },
-                      }]
-                    : []),
+                  ...(canPay ? [{ label: "Pay bill…", onSelect: openPay }] : []),
                   ...(bill.vendorId ? [{ label: "Open vendor", onSelect: () => openTxn("vendor", bill.vendorId) }] : []),
-                  ...(bill.status !== "void" && bill.status !== "paid"
+                  ...(bill.status !== "void"
                     ? [
                         "separator" as const,
                         {
@@ -350,7 +355,6 @@ function BillsPage() {
                 ];
                 openMenu(e, items);
               },
-              onDelete: () => setDeleting(bill),
             };
           })}
         />
@@ -415,11 +419,15 @@ function BillsPage() {
                 const overdue = due > 0 && bill.dueDate < today && bill.status !== "void" && bill.status !== "paid";
                 const canPay = due > 0 && bill.status !== "void";
                 const openPay = () => {
+                  const defaultPayBankId =
+                    data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
+                    data.banks.find((b) => !b.archived)?.id ??
+                    "";
                   setPayId(bill.id);
                   setPayForm({
                     amount: String(due / 100),
                     date: today,
-                    bankId: data.banks.find((b) => !b.archived)?.id ?? "",
+                    bankId: defaultPayBankId,
                   });
                 };
                 const rowActions = (
@@ -556,15 +564,21 @@ function BillsPage() {
           { key: "balance", label: "Balance", align: "right" },
           { key: "status", label: "Status" },
         ]}
-        rows={sort.sorted.map((b) => ({
-          number: b.number,
-          vendor: idx.vendorsById.get(b.vendorId)?.name ?? "",
-          date: formatDate(b.date),
-          due: formatDate(b.dueDate),
-          amount: formatMoney(b.amount, data.settings.currency),
-          balance: formatMoney(billBalance(b), data.settings.currency),
-          status: b.status,
-        }))}
+        rows={() =>
+          sort.sorted.map((b) => {
+            const due = billBalance(b);
+            const overdue = due > 0 && b.dueDate < today && b.status !== "void" && b.status !== "paid";
+            return {
+              number: b.number,
+              vendor: idx.vendorsById.get(b.vendorId)?.name ?? "",
+              date: formatDate(b.date),
+              due: formatDate(b.dueDate),
+              amount: formatMoney(b.amount, data.settings.currency),
+              balance: formatMoney(due, data.settings.currency),
+              status: overdue ? "Overdue" : b.status.charAt(0).toUpperCase() + b.status.slice(1),
+            };
+          })
+        }
       />
 
       <Dialog

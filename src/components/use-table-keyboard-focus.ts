@@ -190,13 +190,3 @@ export function useTableKeyboardFocus({
     focusContainer,
   };
 }
-
-/** Back-compat wrapper used by Checks/Bills/… — now focus-scoped when container is bound. */
-export function useListPointer(
-  ids: string[],
-  onOpen: (id: string) => void,
-  _scope?: string,
-  onActive?: (id: string) => void,
-) {
-  return useTableKeyboardFocus({ ids, onOpen, onActive });
-}

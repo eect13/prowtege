@@ -6,7 +6,6 @@ import { AccountCombo } from "@/components/account-combo";
 import { DocCards } from "@/components/doc-cards";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { useListView } from "@/components/view-toggle";
-import { CheckBadge } from "@/components/status-badge";
 import { Plus, Printer, Copy, ExternalLink, Trash2 } from "lucide-react";
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -200,25 +199,28 @@ function ChecksPage() {
     }
   }
 
+  const effectiveBankFilter =
+    bankFilter === "all" || data.banks.some((b) => b.id === bankFilter) ? bankFilter : "all";
+
   const filtered = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
     return data.checks
-      .filter((c) => (bankFilter === "all" ? true : c.bankId === bankFilter))
+      .filter((c) => (effectiveBankFilter === "all" ? true : c.bankId === effectiveBankFilter))
       .filter((c) => (statusFilter === "all" ? true : c.status === statusFilter))
       .filter((c) => period.inRange(c.issueDate))
       .filter((c) =>
         !q ? true : [c.checkNumber, c.payee, c.memo].join(" ").toLowerCase().includes(q),
       );
-  }, [data.checks, bankFilter, statusFilter, deferredQuery, period]);
+  }, [data.checks, effectiveBankFilter, statusFilter, deferredQuery, period]);
   const outsideOpenCount = useMemo(
     () =>
       data.checks.filter(
         (c) =>
           c.status === "pending" &&
-          (bankFilter === "all" || c.bankId === bankFilter) &&
+          (effectiveBankFilter === "all" || c.bankId === effectiveBankFilter) &&
           !period.inRange(c.issueDate),
       ).length,
-    [data.checks, bankFilter, period],
+    [data.checks, effectiveBankFilter, period],
   );
 
   const idx = getFinanceIndex(data);
@@ -335,7 +337,7 @@ function ChecksPage() {
       wide
       actions={
         <>
-          <CsvButton filename="check-register.csv" rows={checkRegisterRows({ ...data, checks: sort.sorted })} visible={vis.on} />
+          <CsvButton filename="check-register.csv" rows={() => checkRegisterRows({ ...data, checks: sort.sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -364,7 +366,7 @@ function ChecksPage() {
           selects={[
             {
               label: "Bank",
-              value: bankFilter,
+              value: effectiveBankFilter,
               options: [
                 { value: "all", label: "All banks" },
                 ...data.banks.map((b) => ({ value: b.id, label: b.nickname })),
@@ -429,11 +431,25 @@ function ChecksPage() {
               .join(" · "),
             amount: check.amount,
             currency: data.settings.currency,
-            status: <CheckBadge status={check.status} />,
+            status: (
+              <CheckStatusControl
+                status={check.status}
+                recon={check.recon ?? "pending"}
+                onSetStatus={(next) => {
+                  try {
+                    setCheckStatus(check.id, next);
+                    if (next === "voided") toast.success("Check voided and reversed.");
+                    else if (next === "bounced") toast.success("Marked bounced and reversed.");
+                    else if (next === "cleared") toast.success("Cleared.");
+                    else toast.success("Pending.");
+                  } catch (err) {
+                    toast.error(err instanceof Error ? err.message : "Could not update status.");
+                  }
+                }}
+              />
+            ),
             onOpen: () => openTxn("check", check.id),
             onContextMenu: (e) => checkContextMenu(e, check),
-            onDelete: () => setDeleting(check),
-            deleteDisabled: check.recon === "reconciled",
           }))}
         />
       ) : (() => {
@@ -581,14 +597,16 @@ function ChecksPage() {
           { key: "amount", label: "Amount", align: "right" },
           { key: "status", label: "Status" },
         ]}
-        rows={sort.sorted.map((c) => ({
-          number: `#${c.checkNumber}`,
-          payee: c.payee,
-          bank: idx.banksById.get(c.bankId)?.nickname ?? "",
-          issued: formatDate(c.issueDate),
-          amount: formatMoney(c.amount, data.settings.currency),
-          status: c.status,
-        }))}
+        rows={() =>
+          sort.sorted.map((c) => ({
+            number: `#${c.checkNumber}`,
+            payee: c.payee,
+            bank: idx.banksById.get(c.bankId)?.nickname ?? "",
+            issued: formatDate(c.issueDate),
+            amount: formatMoney(c.amount, data.settings.currency),
+            status: c.recon === "reconciled" ? "Reconciled" : c.status.charAt(0).toUpperCase() + c.status.slice(1),
+          }))
+        }
       />
 
       <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setSubmitted(false); }}>

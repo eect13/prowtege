@@ -17,7 +17,7 @@ import { normalizeBooks } from "./normalize";
 import { customerTotalSales, vendorTotalSpend } from "./party-history";
 import { cashBook, cashLineTypeLabel, KIND_LABEL, withOpening, withRunningBalance } from "./register";
 import { validateBackupJson } from "./schemas";
-import type { FinanceData, ReceiptMethod } from "./types";
+import type { Bank, Employee, FinanceData, ReceiptMethod } from "./types";
 import { isEmployeeShadowVendor } from "./types";
 
 const PLAIN_NEGATIVE_DECIMAL = /^-?\d[\d,]*(\.\d+)?$/;
@@ -454,9 +454,13 @@ export function billRows(data: FinanceData): Array<Record<string, string | numbe
     });
 }
 
-export function bankRows(data: FinanceData): Array<Record<string, string | number>> {
-  const byBank = bookByBankId(data);
-  return data.banks.map((b) => ({
+export function bankRows(
+  data: FinanceData,
+  opts?: { asOf?: string; list?: Bank[] },
+): Array<Record<string, string | number>> {
+  const byBank = bookByBankId(data, opts?.asOf);
+  const banks = opts?.list ?? data.banks;
+  return banks.map((b) => ({
     Name: b.name,
     Nickname: b.nickname,
     "Account #": b.accountNumber,
@@ -466,11 +470,16 @@ export function bankRows(data: FinanceData): Array<Record<string, string | numbe
   }));
 }
 
-export function employeeRows(data: FinanceData): Array<Record<string, string | number>> {
+export function employeeRows(
+  data: FinanceData,
+  opts?: { list?: Employee[]; preserveOrder?: boolean },
+): Array<Record<string, string | number>> {
   const idx = getFinanceIndex(data);
-  return [...(data.employees ?? [])]
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name))
-    .map((e) => {
+  const source = opts?.list ?? data.employees ?? [];
+  const list = opts?.preserveOrder
+    ? source
+    : [...source].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
+  return list.map((e) => {
       const bank = idx.banksById.get(e.bankId);
       return {
         Name: e.name,

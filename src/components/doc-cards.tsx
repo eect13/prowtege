@@ -76,29 +76,31 @@ export function CardGrid<T>({
   );
 }
 
+export interface DocCardRow {
+  id: string;
+  title: string;
+  meta?: string;
+  amount?: number;
+  /** Optional tone for the primary amount (e.g. text-credit). */
+  amountClassName?: string;
+  /** Optional open balance (party txn Grid). */
+  open?: number | null;
+  /** Optional running balance; wraps under Open when the card is narrow. */
+  balance?: number | null;
+  currency?: string;
+  status?: ReactNode;
+  /** Optional primary footer action buttons (parity with List row actions). */
+  actions?: ReactNode;
+  onOpen: () => void;
+  onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
+}
+
 export function DocCards({
   rows,
   empty,
 }: {
   empty: string;
-  rows: Array<{
-    id: string;
-    title: string;
-    meta?: string;
-    amount?: number;
-    /** Optional tone for the primary amount (e.g. text-credit). */
-    amountClassName?: string;
-    /** Optional open balance (party txn Grid). */
-    open?: number | null;
-    /** Optional running balance; wraps under Open when the card is narrow. */
-    balance?: number | null;
-    currency?: string;
-    status?: ReactNode;
-    onOpen: () => void;
-    onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
-    onDelete?: () => void;
-    deleteDisabled?: boolean;
-  }>;
+  rows: DocCardRow[];
 }) {
   return (
     <CardGrid items={rows} empty={empty} getId={(row) => row.id}>
@@ -109,28 +111,12 @@ export function DocCards({
   );
 }
 
-function DocCardItem({
-  row,
-}: {
-  row: {
-    id: string;
-    title: string;
-    meta?: string;
-    amount?: number;
-    amountClassName?: string;
-    open?: number | null;
-    balance?: number | null;
-    currency?: string;
-    status?: ReactNode;
-    onOpen: () => void;
-    onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
-    onDelete?: () => void;
-    deleteDisabled?: boolean;
-  };
-}) {
+function DocCardItem({ row }: { row: DocCardRow }) {
   const longPress = useCardLongPress((pos) => {
     row.onContextMenu?.(pos as unknown as MouseEvent<HTMLElement>);
   });
+  const stopBubble = (e: { stopPropagation: () => void }) => e.stopPropagation();
+  const hasFooter = row.amount != null || row.open != null || row.balance != null || Boolean(row.actions);
   return (
     <div
       role="button"
@@ -139,6 +125,7 @@ function DocCardItem({
       onClick={row.onOpen}
       onContextMenu={row.onContextMenu}
       onKeyDown={(e) => {
+        if (e.target !== e.currentTarget) return;
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           row.onOpen();
@@ -148,16 +135,20 @@ function DocCardItem({
     >
       <div className="flex items-start justify-between gap-2">
         <span className="item-card-title block min-w-0 flex-1 break-words font-medium">{row.title}</span>
-        <div className="flex shrink-0 items-center gap-1">
-          {row.status ? <span className="shrink-0">{row.status}</span> : null}
+        <div
+          className="flex shrink-0 items-center gap-1"
+          onClick={stopBubble}
+          onPointerDown={stopBubble}
+        >
+          {row.status ? <span className="inline-flex shrink-0 items-center gap-1">{row.status}</span> : null}
           {row.onContextMenu ? (
             <CardMoreButton onMenu={(e) => row.onContextMenu?.(e)} label={`Actions for ${row.title}`} />
           ) : null}
         </div>
       </div>
       {row.meta ? <span className="item-card-meta block break-words text-muted-foreground">{row.meta}</span> : null}
-      {row.amount != null || row.open != null || row.balance != null ? (
-        <div className="item-card-footer mt-auto flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-t border-border/50 pt-2">
+      {hasFooter ? (
+        <div className="item-card-footer mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/50 pt-2">
           {row.amount != null ? (
             <Money
               amount={row.amount}
@@ -167,30 +158,41 @@ function DocCardItem({
           ) : (
             <span />
           )}
-          {row.open != null || row.balance != null ? (
-            <div className="item-card-meta flex flex-wrap items-baseline gap-x-3 gap-y-1 text-muted-foreground">
-              {row.open != null ? (
-                <span className="whitespace-nowrap">
-                  Open{" "}
-                  <Money
-                    amount={row.open}
-                    currency={row.currency ?? ""}
-                    className="font-medium text-foreground tabular-nums"
-                  />
-                </span>
-              ) : null}
-              {row.balance != null ? (
-                <span className="item-card-balance whitespace-nowrap">
-                  Balance{" "}
-                  <Money
-                    amount={row.balance}
-                    currency={row.currency ?? ""}
-                    className="font-medium text-foreground tabular-nums"
-                  />
-                </span>
-              ) : null}
-            </div>
-          ) : null}
+          <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+            {row.open != null || row.balance != null ? (
+              <div className="item-card-meta flex flex-wrap items-baseline gap-x-3 gap-y-1 text-muted-foreground">
+                {row.open != null ? (
+                  <span className="whitespace-nowrap">
+                    Open{" "}
+                    <Money
+                      amount={row.open}
+                      currency={row.currency ?? ""}
+                      className="font-medium text-foreground tabular-nums"
+                    />
+                  </span>
+                ) : null}
+                {row.balance != null ? (
+                  <span className="item-card-balance whitespace-nowrap">
+                    Balance{" "}
+                    <Money
+                      amount={row.balance}
+                      currency={row.currency ?? ""}
+                      className="font-medium text-foreground tabular-nums"
+                    />
+                  </span>
+                ) : null}
+              </div>
+            ) : null}
+            {row.actions ? (
+              <div
+                className="flex shrink-0 items-center gap-1.5"
+                onClick={stopBubble}
+                onPointerDown={stopBubble}
+              >
+                {row.actions}
+              </div>
+            ) : null}
+          </div>
         </div>
       ) : null}
     </div>

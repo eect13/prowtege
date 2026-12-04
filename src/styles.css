@@ -208,12 +208,6 @@
     grid-template-columns: 1fr 1fr;
   }
 
-  .desk-split {
-    display: grid;
-    gap: 1rem;
-    grid-template-columns: 1fr;
-  }
-
   .desk-trio {
     display: grid;
     gap: 1rem;
@@ -395,8 +389,18 @@
     overflow-y: auto;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
-    padding-bottom: 0.75rem;
-    mask-image: linear-gradient(to bottom, #000 calc(100% - 14px), transparent 100%);
+    padding-bottom: 0.5rem;
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in oklab, var(--color-foreground) 22%, transparent) transparent;
+  }
+  .sidebar-scroll[data-scroll-top="true"]:not([data-scroll-bottom="true"]) {
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 14px, #000 100%);
+  }
+  .sidebar-scroll[data-scroll-bottom="true"]:not([data-scroll-top="true"]) {
+    mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 14px), transparent 100%);
+  }
+  .sidebar-scroll[data-scroll-top="true"][data-scroll-bottom="true"] {
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
   }
 
   .app-header-bar {
@@ -748,23 +752,6 @@
   .list-grid tbody td:last-child,
   .register-matrix tbody td:last-child {
     box-shadow: none;
-  }
-
-  .hide-check col.col-check,
-  .hide-check th.col-check,
-  .hide-check td.col-check {
-    display: none !important;
-    border: 0 !important;
-    width: 0 !important;
-    min-width: 0 !important;
-    max-width: 0 !important;
-    padding: 0 !important;
-    overflow: hidden !important;
-  }
-
-  .hide-check th.col-check + th,
-  .hide-check td.col-check + td {
-    padding-left: 1.25rem;
   }
 
   tr[data-selected="true"] td {
@@ -1122,16 +1109,6 @@
     white-space: nowrap;
   }
 
-  .register-view {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.75rem;
-    border-radius: var(--radius-2xl);
-    background: var(--color-card);
-    box-shadow: var(--shadow-elevation);
-  }
-
   .register-chrome {
     display: flex;
     flex-direction: column;
@@ -1163,94 +1140,13 @@
     display: none;
   }
 
-  .register-post-well {
-    padding: 0.5rem 0.75rem 0.75rem;
-    border-radius: var(--radius-2xl);
-    background: color-mix(in oklab, var(--color-foreground) 9%, var(--color-muted));
-    color: var(--color-foreground);
-  }
-
-  .register-post-grid {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.5rem 0.75rem;
-    align-items: stretch;
-  }
-
-  .register-post-context,
-  .register-post-vars {
-    display: grid;
-    gap: 0.5rem;
-    align-items: center;
-  }
-
-  .register-post-context {
-    flex: 1 1 16rem;
-    grid-template-columns: minmax(9.5rem, 11rem) minmax(7rem, 1fr);
-    padding: 0.25rem;
-    border-radius: var(--radius-lg);
-    background: color-mix(in oklab, var(--color-card) 58%, transparent);
-  }
-
-  .register-post-vars {
-    flex: 2 1 20rem;
-    grid-template-columns: minmax(8rem, 1fr) 7.25rem 7.25rem;
-    min-width: 0;
-  }
-
-  .register-post-well,
-  .register-post-grid {
-    min-width: 0;
-    max-width: 100%;
-  }
-
-  @media (max-width: 639px) {
-    .register-post-context {
-      flex: 1 1 100%;
-      grid-template-columns: 1fr;
-    }
-
-    .register-post-vars {
-      flex: 1 1 100%;
-      grid-template-columns: 1fr;
-    }
-
-    .register-post-amount {
-      text-align: left;
-    }
-  }
-
-  .register-post-submit {
-    flex: 1 1 100%;
-  }
-
-  .register-post-amount {
-    text-align: right;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .register-view-grid {
-    display: grid;
-    gap: 0.5rem;
-    grid-template-columns: 1fr;
-  }
-
   @container workspace (min-width: 20rem) {
     .desk-stats {
-      grid-template-columns: 1fr 1fr;
-    }
-
-    .register-view-grid {
       grid-template-columns: 1fr 1fr;
     }
   }
 
   @container workspace (min-width: 36rem) {
-    .register-post-submit {
-      flex: 0 0 5.75rem;
-      align-self: center;
-    }
-
     .item-cards {
       grid-template-columns: 1fr 1fr;
     }
@@ -1275,10 +1171,6 @@
   }
 
   @container workspace (min-width: 48rem) {
-    .desk-split {
-      grid-template-columns: 3fr 2fr;
-    }
-
     .workspace-split {
       grid-template-columns: 1fr 1fr;
     }
@@ -1314,10 +1206,6 @@
 
     .party-center[data-has-selection="true"] .party-dir-cards {
       grid-template-columns: 1fr;
-    }
-
-    .register-view-grid {
-      grid-template-columns: repeat(4, minmax(0, 1fr));
     }
 
     .register-toolbar {
@@ -2024,53 +1912,6 @@
     }
   }
 
-  .print-preview-dialog {
-    max-height: min(92dvh, 56rem);
-  }
-
-  .print-pdf-stage {
-    flex: 1 1 auto;
-    min-height: 12rem;
-    max-height: none;
-    overflow: auto;
-    display: flex;
-    justify-content: center;
-    align-items: flex-start;
-    border-radius: var(--radius-2xl);
-    background: var(--color-muted);
-    padding: 0.75rem 0.75rem 1rem;
-  }
-
-  .print-preview-figure {
-    margin: 0;
-    width: min(100%, 40rem);
-    flex: 0 0 auto;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-  }
-
-  .print-preview-figure:has(.print-sheet[data-orient="landscape"]) {
-    width: min(100%, 58rem);
-  }
-
-  .print-preview-figure:last-child {
-    margin-bottom: 0;
-  }
-
-  .print-preview-figure[data-current="true"] .print-sheet {
-    box-shadow:
-      0 0 0 1px rgb(26 25 22 / 0.08),
-      0 12px 28px rgb(26 25 22 / 0.14);
-  }
-
-  .print-preview-caption {
-    margin-top: 0.5rem;
-    text-align: center;
-    font-size: 0.75rem;
-    color: var(--color-muted-foreground);
-  }
-
   .print-sheet {
     --color-card: #ffffff;
     --color-card-foreground: #1a1916;
@@ -2090,25 +1931,6 @@
     box-shadow:
       0 0 0 1px rgb(26 25 22 / 0.06),
       0 8px 20px rgb(26 25 22 / 0.1);
-  }
-
-  .print-pdf-stage .print-sheet[data-orient="portrait"] {
-    width: 100%;
-    aspect-ratio: 8.5 / 11;
-    overflow: hidden;
-    flex-shrink: 0;
-  }
-
-  .print-pdf-stage .print-sheet[data-orient="landscape"] {
-    width: 100%;
-    aspect-ratio: 11 / 8.5;
-    overflow: hidden;
-    flex-shrink: 0;
-  }
-
-  .print-pdf-stage .print-sheet .register-print-table th,
-  .print-pdf-stage .print-sheet .register-print-table td {
-    padding: 0.28rem 0.45rem;
   }
 
   .print-letterhead {
@@ -2154,31 +1976,6 @@
 
   .print-letterhead-email {
     display: block;
-  }
-
-  .print-sheet .register-print-head {
-    text-align: center;
-    margin-bottom: 0.85rem;
-  }
-
-  .print-sheet .register-print-head h1 {
-    font-family: var(--font-display);
-    font-size: 1.35rem;
-    font-weight: 500;
-    margin: 0.1rem 0;
-    color: var(--color-card-foreground);
-    white-space: nowrap;
-  }
-
-  .print-sheet .register-print-head p {
-    margin: 0;
-    font-size: 0.75rem;
-    color: var(--color-muted-foreground);
-  }
-
-  .print-sheet .register-print-head p.print-company {
-    font-weight: 600;
-    color: var(--color-card-foreground);
   }
 
   .print-sheet .register-print-table {
@@ -2260,24 +2057,11 @@
     border-bottom: 0;
   }
 
-  .print-sheet-memo {
-    display: block;
-    font-size: 0.75rem;
-    font-weight: 400;
-    color: var(--color-muted-foreground);
-  }
-
   .print-sheet-empty {
     padding: 2rem 0;
     text-align: center;
     font-size: 0.875rem;
     color: var(--color-muted-foreground);
-  }
-
-  @media (min-width: 640px) {
-    .print-pdf-stage {
-      padding: 1rem 1.25rem 1.25rem;
-    }
   }
 }
 
@@ -2554,7 +2338,6 @@ body:not([data-print-scale="fit"]) .print-sheet .register-print-table .col-memo 
   margin-bottom: 0.45em;
 }
 
-.print-sheet .register-print-head h1,
 .print-sheet .print-letterhead-what h1 {
   font-size: 1.35em;
 }
@@ -2566,8 +2349,6 @@ body:not([data-print-scale="fit"]) .print-sheet .register-print-table .col-memo 
 .print-sheet .print-letterhead-what p,
 .print-sheet .print-letterhead-meta,
 .print-sheet .print-letterhead-email,
-.print-sheet .register-print-head p,
-.print-sheet-memo,
 .print-sheet-empty {
   font-size: 0.82em;
 }
@@ -2606,9 +2387,7 @@ body[data-print-paper="a5"] .print-sheet {
 }
 
 body[data-print-paper="statement"] .print-letterhead,
-body[data-print-paper="a5"] .print-letterhead,
-body[data-print-paper="statement"] .register-print-head,
-body[data-print-paper="a5"] .register-print-head {
+body[data-print-paper="a5"] .print-letterhead {
   margin-bottom: 0.4rem;
 }
 
@@ -2721,21 +2500,6 @@ body[data-print-paper="a5"] .register-print-head {
     display: table-footer-group;
   }
 
-  .register-print-head {
-    text-align: center;
-    margin-bottom: 0.45rem;
-  }
-
-  .register-print-head h1 {
-    font-size: 1.45em;
-    margin: 0.1rem 0;
-  }
-
-  .register-print-head p {
-    margin: 0;
-    font-size: 0.82em;
-  }
-
   @page {
     /* size + margin come from #print-page-size so paper and orient stick */
     margin: 0.5in;
@@ -2817,13 +2581,6 @@ body[data-print-paper="a5"] .register-print-head {
     page-break-after: auto;
   }
 
-  body.printing .print-sheet .register-print-head h1 {
-    color: black;
-    font-size: 1.45em;
-  }
-
-  body.printing .print-sheet .register-print-head p,
-  body.printing .print-sheet-memo,
   body.printing .print-sheet-empty {
     color: #444;
   }
@@ -3895,11 +3652,6 @@ html.tauri-android .app-header-inner {
   }
 }
 
-/* Phone Grid | List denser rows */
-.register-phone-row,
-.recon-phone-row {
-  box-shadow: var(--shadow-elevation);
-}
 .phone-layout-toggle button {
   -webkit-tap-highlight-color: transparent;
 }
@@ -4025,19 +3777,6 @@ html.tauri-android .app-header-inner {
     border-radius: 0.75rem;
     overflow: hidden;
     background: var(--color-card);
-  }
-  .register-phone-list.is-list li + li .register-phone-row,
-  .recon-phone-list.is-list li + li .recon-phone-row {
-    border-top: 1px solid color-mix(in oklab, var(--color-border) 80%, transparent);
-  }
-  .register-phone-list.is-list .register-phone-row,
-  .recon-phone-list.is-list .recon-phone-row {
-    border: 0;
-    border-radius: 0;
-    box-shadow: none;
-    background: transparent;
-    padding: 0.45rem 0.55rem;
-    min-height: 2.75rem;
   }
 }
 
@@ -4528,10 +4267,6 @@ body.is-phone-move-dragging {
   justify-content: center;
   min-height: 0.95rem;
 }
-.col-opts-trigger {
-  margin-inline: 0;
-  margin-inline-start: 0;
-}
 
 /* SortHeader hit target follows --list-* */
 .sort-header-main {
@@ -4831,12 +4566,6 @@ body.is-phone-move-dragging {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* Hide obsolete header ⋮ trigger styles (row Actions ⋯ unchanged) */
-.list-grid .col-opts-trigger,
-.register-matrix .col-opts-trigger {
-  display: none !important;
 }
 
 /* =============================================================================
@@ -5467,12 +5196,6 @@ body.is-phone-move-dragging {
   box-shadow: 1px 0 0 color-mix(in oklab, var(--color-border) 80%, transparent);
 }
 
-.hide-check .col-date,
-.register-matrix.hide-check thead th.col-date,
-.register-matrix.hide-check tbody td.col-date {
-  left: 0 !important;
-}
-
 .register-matrix tbody tr[data-selected="true"] td.col-date,
 .recon-table-card tbody tr[data-selected="true"] td[data-col="date"],
 .register-matrix tbody tr[data-focused="true"] td.col-date,
@@ -5566,12 +5289,6 @@ body.is-phone-move-dragging {
   z-index: auto;
   background: transparent;
   background-color: transparent;
-}
-
-.hide-check .col-date,
-.register-matrix.hide-check thead th.col-date,
-.register-matrix.hide-check tbody td.col-date {
-  left: auto !important;
 }
 
 /* Tick stays left-sticky + opaque so sideways scroll cannot paint Date over it.
@@ -7677,8 +7394,7 @@ textarea:focus-visible:not([class*="focus-visible:ring-"]) {
   [data-card-more-btn],
   [data-coach-btn],
   [data-period-mobile-trigger],
-  [data-phone-layout-btn],
-  .col-move-grip {
+  [data-phone-layout-btn] {
     min-width: 44px;
     min-height: 44px;
   }

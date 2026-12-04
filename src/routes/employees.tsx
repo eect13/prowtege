@@ -415,7 +415,7 @@ function EmployeesPage() {
         <>
           <CsvButton
             filename="employees.csv"
-            rows={() => employeeRows({ ...data, employees: sort.sorted })}
+            rows={() => employeeRows(data, { list: sort.sorted, preserveOrder: true })}
             visible={vis.on}
           />
           <Button variant="outline" onClick={requestPrint}>
@@ -507,18 +507,30 @@ function EmployeesPage() {
           {(e) => {
             const bank = e.bankId ? idx.banksById.get(e.bankId) : undefined;
             return (
-              <div className="item-card text-left" onContextMenu={(ev) => employeeContextMenu(ev, e)}>
+              <div
+                className="item-card cursor-pointer text-left"
+                role="button"
+                tabIndex={0}
+                onClick={() => openEdit(e)}
+                onKeyDown={(ev) => {
+                  if (ev.key === "Enter" && ev.currentTarget === ev.target) {
+                    ev.preventDefault();
+                    openEdit(e);
+                  }
+                }}
+                onContextMenu={(ev) => employeeContextMenu(ev, e)}
+              >
                 <div className="flex items-start justify-between gap-2">
-                  <button type="button" className="item-card-title block min-w-0 flex-1 break-words text-left font-medium hover:underline" onClick={() => openEdit(e)}>
+                  <span className="item-card-title block min-w-0 flex-1 break-words text-left font-medium">
                     {e.name}
-                  </button>
-                  <div className="flex shrink-0 items-center gap-1">
+                  </span>
+                  <div className="flex shrink-0 items-center gap-1" onClick={stopOpen} onPointerDown={stopOpen}>
                     <Badge variant={e.active ? "default" : "voided"}>{e.active ? "Active" : "Inactive"}</Badge>
-                    {phone ? <CardMoreButton onMenu={(ev) => employeeContextMenu(ev, e)} label={`Actions for ${e.name}`} /> : null}
+                    <CardMoreButton onMenu={(ev) => employeeContextMenu(ev, e)} label={`Actions for ${e.name}`} />
                   </div>
                 </div>
                 <span className="item-card-meta block break-words text-muted-foreground">
-                  {[e.title, e.payType === "hourly" ? "Hourly" : "Salary", bank?.nickname].filter(Boolean).join(" · ")}
+                  {[e.title, e.payType === "hourly" ? "Hourly" : "Salary", bank?.nickname, e.email].filter(Boolean).join(" · ")}
                 </span>
                 <div className="item-card-footer mt-auto flex items-baseline justify-between gap-3 border-t border-border/50 pt-2">
                   <span className="inline-flex items-baseline gap-1">
@@ -684,13 +696,15 @@ function EmployeesPage() {
           { key: "bank", label: "Bank" },
           { key: "status", label: "Status" },
         ]}
-        rows={sort.sorted.map((e) => ({
-          name: e.name,
-          title: e.title || "—",
-          rate: `${formatMoney(e.rate, data.settings.currency)} ${e.payType === "hourly" ? "/ hr" : "/ mo"}`,
-          bank: (e.bankId ? idx.banksById.get(e.bankId)?.nickname : undefined) ?? "—",
-          status: e.active ? "Active" : "Inactive",
-        }))}
+        rows={() =>
+          sort.sorted.map((e) => ({
+            name: e.name,
+            title: e.title || "—",
+            rate: `${formatMoney(e.rate, data.settings.currency)} ${e.payType === "hourly" ? "/ hr" : "/ mo"}`,
+            bank: (e.bankId ? idx.banksById.get(e.bankId)?.nickname : undefined) ?? "—",
+            status: e.active ? "Active" : "Inactive",
+          }))
+        }
       />
 
       <Dialog open={dialogOpen} onOpenChange={(on) => (!on ? closeDialog() : undefined)}>

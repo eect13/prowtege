@@ -80,18 +80,6 @@ export function alignClass(align: ColAlign) {
   return "text-left";
 }
 
-/** Body cell class + data-align so CSS/right-click align prefs actually stick. */
-export function cellAlign(align?: ColAlign) {
-  const a: ColAlign = align ?? "left";
-  return { className: alignClass(a), "data-align": a } as const;
-}
-
-export function headerJustify(align: ColAlign) {
-  if (align === "right") return "justify-end";
-  if (align === "center") return "justify-center";
-  return "justify-start";
-}
-
 export function useColAligns<K extends string>(
   storageKey: string,
   columnIds: readonly K[],

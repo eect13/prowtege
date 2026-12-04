@@ -21,6 +21,7 @@ import { requestPrint } from "@/components/print-preview";
 import { CardMoreButton } from "@/components/card-actions";
 import { RowActions } from "@/components/row-actions";
 import { StatCard, StatStrip } from "@/components/stat-strip";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -381,14 +382,6 @@ function BanksPage() {
       fit(id, BANK_CHIPS.find((c) => c.id === id)?.label ?? "Actions");
     });
   }
-  const printRows = sorted.map((b) => ({
-    nickname: b.nickname,
-    name: b.name,
-    number: b.accountNumber,
-    book: formatMoney(books[b.id] ?? 0, settings.currency),
-    pending: formatMoney(pendingMap[b.id] ?? 0, settings.currency),
-    status: b.archived ? "Closed" : "Active",
-  }));
 
   return (
     <AppShell
@@ -397,7 +390,7 @@ function BanksPage() {
       wide
       actions={
         <>
-          <CsvButton filename="banks.csv" rows={bankRows({ ...data, banks: sorted })} visible={vis.on} />
+          <CsvButton filename="banks.csv" rows={() => bankRows(data, { asOf: today, list: sorted })} visible={vis.on} />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -482,19 +475,24 @@ function BanksPage() {
                 onContextMenu={(e) => bankContextMenu(e, bank)}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="item-card-title block min-w-0 flex-1 break-words font-medium">{bank.name}</span>
+                  <span className="item-card-title block min-w-0 flex-1 break-words font-medium">
+                    <span>{bank.nickname}</span>
+                    {bank.name && bank.name !== bank.nickname ? (
+                      <span className="font-normal text-muted-foreground"> · {bank.name}</span>
+                    ) : null}
+                  </span>
                   <span className="flex shrink-0 items-center gap-1">
                     {bank.isSafekeeping ? (
                       <span className="item-card-chip rounded-full bg-primary/12 font-semibold text-primary">SK</span>
                     ) : null}
-                    <span className="item-card-chip rounded-full bg-muted font-medium text-muted-foreground">
+                    <Badge variant={bank.archived ? "voided" : "cleared"}>
                       {bank.archived ? "Closed" : "Active"}
-                    </span>
+                    </Badge>
                     <CardMoreButton onMenu={(e) => bankContextMenu(e, bank)} label={`Actions for ${bank.nickname}`} />
                   </span>
                 </div>
                 <span className="item-card-meta block break-words text-muted-foreground">
-                  {bank.nickname} · {bank.accountNumber}
+                  {bank.accountNumber || "—"}
                   {bank.isSafekeeping && bank.parentBankId
                     ? ` · Deposits → ${banks.find((p) => p.id === bank.parentBankId)?.nickname ?? "parent"}`
                     : ""}
@@ -596,13 +594,24 @@ function BanksPage() {
                           </td>
                         ) : null}
                         {vis.on.name !== false ? (
-                          <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{bank.name}</td>
+                          <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>
+                            <span>{bank.name}</span>
+                            {bank.isSafekeeping && bank.parentBankId ? (
+                              <span className="block text-[11px] text-muted-foreground/80">
+                                Deposits → {banks.find((p) => p.id === bank.parentBankId)?.nickname ?? "parent"}
+                              </span>
+                            ) : null}
+                          </td>
                         ) : null}
                         {vis.on.number !== false ? (
                           <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{bank.accountNumber}</td>
                         ) : null}
                         {vis.on.status !== false ? (
-                          <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>{bank.archived ? "Closed" : "Active"}</td>
+                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
+                            <Badge variant={bank.archived ? "voided" : "cleared"}>
+                              {bank.archived ? "Closed" : "Active"}
+                            </Badge>
+                          </td>
                         ) : null}
                         {vis.on.book !== false ? (
                           <td className={cn("px-4 py-3", alignClass(colAligns.aligns.book ?? "center"))} data-col="book" data-align={colAligns.aligns.book ?? "center"}><Money amount={book} currency={settings.currency} /></td>
@@ -675,7 +684,16 @@ function BanksPage() {
           { key: "book", label: "Book", align: "right" },
           { key: "pending", label: "Pending", align: "right" },
         ]}
-        rows={printRows}
+        rows={() =>
+          sorted.map((b) => ({
+            nickname: b.nickname,
+            name: b.name,
+            number: b.accountNumber,
+            book: formatMoney(books[b.id] ?? 0, settings.currency),
+            pending: formatMoney(pendingMap[b.id] ?? 0, settings.currency),
+            status: b.archived ? "Closed" : "Active",
+          }))
+        }
       />
 
       <Dialog open={dialog === "bank"} onOpenChange={(o) => !o && setDialog(null)}>

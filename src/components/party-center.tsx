@@ -55,7 +55,7 @@ import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
 import { useColAligns, alignClass } from "@/components/use-col-aligns";
 import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/column-chips";
 import { ListToolbar } from "@/components/filter-pills";
-import { ListFilters, applySortValue, useListPeriod, type FilterSelect } from "@/components/list-filters";
+import { ListFilters, applySortValue, useLocalListPeriod, type FilterSelect } from "@/components/list-filters";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { CardGrid, DocCards } from "@/components/doc-cards";
@@ -124,7 +124,7 @@ export function PartyTxnTable({
   const tapOpens = useTapOpens();
   const [view, setView] = useListView("party-txn");
   const [query, setQuery] = useState("");
-  const period = useListPeriod("all");
+  const period = useLocalListPeriod("all");
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows.filter((row) => {
@@ -752,7 +752,6 @@ function dirChipsFor(kindLabel: string) {
 
 function PartyDirectoryTable({
   kindLabel,
-  list,
   selectedId,
   onSelect,
   onOpen,
@@ -765,7 +764,6 @@ function PartyDirectoryTable({
   registerReset,
 }: {
   kindLabel: string;
-  list: PartyDirRow[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onOpen: (id: string) => void;
@@ -950,6 +948,8 @@ function PartyDirectoryCards({
             ...copyMoneyEntries(item.balance, currency, "open balance"),
             ...copyMoneyEntries(item.total, currency, totalLabel.toLowerCase()),
             { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.title, "name") },
+            ...(item.email ? [{ label: "Copy email", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.email!, "email") }] : []),
+            ...(item.phone ? [{ label: "Copy phone", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.phone!, "phone") }] : []),
           ]);
         };
         return (
@@ -974,7 +974,11 @@ function PartyDirectoryCards({
               <span className="item-card-title block min-w-0 flex-1 truncate font-medium">{item.title}</span>
               <CardMoreButton onMenu={openCardMenu} label={`Actions for ${item.title}`} />
             </div>
-            <span className="item-card-meta mt-1 block truncate text-muted-foreground">{item.subtitle}</span>
+            <span className="item-card-meta mt-1 block truncate text-muted-foreground">
+              {item.phone && !item.subtitle.includes(item.phone)
+                ? [item.subtitle, item.phone].filter(Boolean).join(" · ")
+                : item.subtitle}
+            </span>
             <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs tabular-nums">
               <span className="text-muted-foreground">
                 Open <Money amount={item.balance} currency={currency} className="font-medium text-foreground" />
@@ -1183,7 +1187,6 @@ function PartySplit({
           ) : (
             <PartyDirectoryTable
               kindLabel={kindLabel}
-              list={visible}
               sort={dirSort}
               selectedId={selectedId}
               onSelect={pick}
@@ -1280,7 +1283,7 @@ function PartyDetail({
           {exportFilename ? (
             <CsvButton
               filename={exportFilename}
-              rows={partyHistoryRows(exportState?.rows ?? history)}
+              rows={() => partyHistoryRows(exportState?.rows ?? history)}
               visible={exportState?.visible}
             />
           ) : null}

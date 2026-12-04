@@ -204,12 +204,20 @@ export function budgetItemCovered(data: FinanceData, item: BudgetItem, month: st
 export function cashForecast(data: FinanceData, days = 90, asOf = forecastAsOf(data)): ForecastPoint[] {
   const dayCount = Math.max(1, Math.min(1825, Math.round(Number.isFinite(days) ? days : 90)));
   const start = asOf;
+  const end = addDaysIso(start, dayCount - 1);
   const thisMonth = start.slice(0, 7);
   const activeBanks = new Set(data.banks.filter((b) => !b.archived && !b.isSafekeeping).map((b) => b.id));
+  const activeBankAcctIds = new Set(
+    data.accounts
+      .filter((a) => a.bankId && activeBanks.has(a.bankId))
+      .map((a) => a.id),
+  );
+  const pendingCheckJournalIds = new Set<string>();
   let futurePending = 0;
   for (const chk of data.checks) {
     if (chk.status !== "pending") continue;
     if (!activeBanks.has(chk.bankId)) continue;
+    if (chk.journalId) pendingCheckJournalIds.add(chk.journalId);
     if (chk.issueDate < start && (chk.postDate || chk.issueDate) >= start) futurePending += chk.amount;
   }
   let cash = spendableCash(data, addDaysIso(start, -1)) + futurePending;
@@ -217,6 +225,22 @@ export function cashForecast(data: FinanceData, days = 90, asOf = forecastAsOf(d
   const inByDate = new Map<string, number>();
   const outByDate = new Map<string, number>();
   const covered = coverByMonth(data, thisMonth);
+
+  // Include posted operating-bank cash activity dated within [start, end] (e.g., today's cash sales,
+  // invoice/bill payments, deposits, expenses, cleared checks, and -SK transfers into operating banks),
+  // excluding pending checks which are scheduled below on their postDate/issueDate.
+  for (const j of data.journals ?? []) {
+    if (!j.date || j.date < start || j.date > end) continue;
+    if (pendingCheckJournalIds.has(j.id)) continue;
+    let delta = 0;
+    for (const line of j.lines) {
+      if (activeBankAcctIds.has(line.accountId)) {
+        delta += line.debit - line.credit;
+      }
+    }
+    if (delta > 0) bump(inByDate, j.date, delta);
+    else if (delta < 0) bump(outByDate, j.date, -delta);
+  }
 
   for (const inv of data.invoices) {
     if (inv.status !== "sent" && inv.status !== "partial") continue;

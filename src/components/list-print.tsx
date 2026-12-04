@@ -80,6 +80,8 @@ function ListPrintSheet({
   );
 }
 
+const EMPTY_PRINT_ROWS: Array<Record<string, string>> = [];
+
 export function ListPrint({
   title,
   subtitle,
@@ -90,14 +92,18 @@ export function ListPrint({
   title: string;
   subtitle?: string;
   columns: PrintCol[];
-  rows: Array<Record<string, string>>;
+  rows: Array<Record<string, string>> | (() => Array<Record<string, string>>);
   visible?: Record<string, boolean>;
 }) {
   const data = useFinanceData();
   const layout = usePrintLayout();
   const previewOpen = usePrintPreviewOpen();
   const [mounted, setMounted] = useState(false);
-  const [chunks, setChunks] = useState<Array<Array<Record<string, string>>>>([rows]);
+  const resolvedRows = useMemo(
+    () => (previewOpen ? (typeof rows === "function" ? rows() : rows) : EMPTY_PRINT_ROWS),
+    [previewOpen, rows],
+  );
+  const [chunks, setChunks] = useState<Array<Array<Record<string, string>>>>([EMPTY_PRINT_ROWS]);
   const measureRef = useRef<HTMLDivElement>(null);
   const printCols = useMemo(() => visiblePrintCols(columns, visible), [columns, visible]);
   const fullSubtitle = `${subtitle ? `${subtitle} · ` : ""}${formatDate(todayIso())}`;
@@ -108,9 +114,10 @@ export function ListPrint({
   }, []);
 
   const sample = useMemo(() => {
-    if (rows.length <= 16) return rows;
+    if (!previewOpen) return EMPTY_PRINT_ROWS;
+    if (resolvedRows.length <= 16) return resolvedRows;
     // Measure first 8 rows + 8 longest rows so wrapped cells never cause page overflow.
-    const scored = rows.map((row, idx) => ({
+    const scored = resolvedRows.map((row, idx) => ({
       row,
       idx,
       len: printCols.reduce((sum, c) => sum + String(row[c.key] ?? "").length, 0),
@@ -124,12 +131,12 @@ export function ListPrint({
       out.push(item.row);
     }
     return out;
-  }, [rows, printCols]);
+  }, [previewOpen, resolvedRows, printCols]);
 
   useLayoutEffect(() => {
     if (!mounted || !previewOpen) return;
-    if (layout.scale === "fit-page" || rows.length === 0) {
-      setChunks([rows]);
+    if (layout.scale === "fit-page" || resolvedRows.length === 0) {
+      setChunks([resolvedRows]);
       return;
     }
     const root = measureRef.current;
@@ -149,11 +156,11 @@ export function ListPrint({
     const usable = Math.max(rowH, innerH - chrome);
     const per = Math.max(1, Math.floor(usable / rowH));
     const next: Array<Array<Record<string, string>>> = [];
-    for (let i = 0; i < rows.length; i += per) {
-      next.push(rows.slice(i, i + per));
+    for (let i = 0; i < resolvedRows.length; i += per) {
+      next.push(resolvedRows.slice(i, i + per));
     }
     setChunks(next.length > 0 ? next : [[]]);
-  }, [mounted, previewOpen, rows, printCols, layout.orient, layout.paper, layout.scale]);
+  }, [mounted, previewOpen, resolvedRows, printCols, layout.orient, layout.paper, layout.scale]);
 
   if (!mounted || !previewOpen) return null;
 

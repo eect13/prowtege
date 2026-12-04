@@ -37,18 +37,23 @@ export function useColWidths<K extends string>(
 ) {
   const min = opts?.min ?? 56;
   const max = opts?.max ?? 420;
-  const initial = readStoredColWidths(storageKey, defaults, min, max);
-  const [widths, setWidths] = useState<Record<K, number>>(initial.widths);
-  const autoFittedRef = useRef(initial.hasSaved);
-  const defaultsRef = useRef(defaults);
-  defaultsRef.current = defaults;
-
-  useEffect(() => {
+  const autoFittedRef = useRef(false);
+  const [widths, setWidths] = useState<Record<K, number>>(() => {
     const loaded = readStoredColWidths(storageKey, defaults, min, max);
     autoFittedRef.current = loaded.hasSaved;
+    return loaded.widths;
+  });
+  const defaultsRef = useRef(defaults);
+  defaultsRef.current = defaults;
+  const prevKeyRef = useRef(`${storageKey}|${min}|${max}`);
+
+  useEffect(() => {
+    const sig = `${storageKey}|${min}|${max}`;
+    if (prevKeyRef.current === sig) return;
+    prevKeyRef.current = sig;
+    const loaded = readStoredColWidths(storageKey, defaultsRef.current, min, max);
+    autoFittedRef.current = loaded.hasSaved;
     setWidths(loaded.widths);
-    // Reload when the storage key changes (party dir customer vs vendor).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [storageKey, min, max]);
 
   const tableRef = useCallback(

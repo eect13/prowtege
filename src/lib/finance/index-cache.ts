@@ -35,6 +35,7 @@ export class FinanceIndex {
   readonly invoicesById = new Map<string, Invoice>();
 
   private _accountTotals: Map<string, AccountTotals> | null = null;
+  private _scopedAccountTotals = new Map<string, Map<string, AccountTotals>>();
   private _invoiceTotals: Map<string, number> | null = null;
   private _reversalDates: Map<string, string> | null = null;
   private _openARByCustomer: Map<string, number> | null = null;
@@ -64,6 +65,16 @@ export class FinanceIndex {
     if (this._accountTotals) return this._accountTotals;
     const map = scanAccountTotals(this.data.journals ?? []);
     this._accountTotals = map;
+    return map;
+  }
+
+  scopedAccountTotals(asOf?: string, from?: string, excludeClosing = false): Map<string, AccountTotals> {
+    if (!asOf && !from && !excludeClosing) return this.accountTotals();
+    const key = `${asOf ?? ""}|${from ?? ""}|${excludeClosing ? 1 : 0}`;
+    const hit = this._scopedAccountTotals.get(key);
+    if (hit) return hit;
+    const map = scanAccountTotals(this.data.journals ?? [], asOf, from, excludeClosing);
+    this._scopedAccountTotals.set(key, map);
     return map;
   }
 
@@ -284,16 +295,14 @@ function scanAccountTotals(journals: JournalEntry[], asOf?: string, from?: strin
   return map;
 }
 
-/** Single-pass account totals over `journals`; hits WeakMap cache when unfiltered. */
+/** Single-pass account totals over `journals`; hits WeakMap-backed FinanceIndex cache for both unfiltered and date-scoped queries. */
 export function computeAccountTotals(
   data: FinanceData,
   asOf?: string,
   from?: string,
   opts?: { excludeClosing?: boolean },
 ): Map<string, AccountTotals> {
-  const excludeClosing = Boolean(opts?.excludeClosing);
-  if (!asOf && !from && !excludeClosing) return getFinanceIndex(data).accountTotals();
-  return scanAccountTotals(data.journals ?? [], asOf, from, excludeClosing);
+  return getFinanceIndex(data).scopedAccountTotals(asOf, from, Boolean(opts?.excludeClosing));
 }
 
 export function balanceForAccount(account: Account | undefined, totals: Map<string, AccountTotals>): number {
