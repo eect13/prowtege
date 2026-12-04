@@ -400,7 +400,7 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
           <Input value={edit.amount} inputMode="decimal" onChange={(e) => setEdit({ ...edit, amount: e.target.value })} />
         </Field>
         {data.settings.taxEnabled || (bill.taxRate ?? 0) > 0 ? (
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-[1fr_5.5rem] gap-2">
             <Field label="Tax mode">
               <Select value={edit.taxMode} onValueChange={(v) => setEdit({ ...edit, taxMode: v as TaxMode })}>
                 <SelectTrigger>
@@ -723,7 +723,7 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
           This check is voided/bounced. Save keeps its reversal balanced, or click Restore &amp; Save to mark Pending again.
         </div>
       ) : null}
-      <div className="txn-context grid grid-cols-2 gap-2 sm:gap-3">
+      <div className="txn-context grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
         <Field label="Date">
           <DateInput
             disabled={isReconciled}
@@ -803,7 +803,7 @@ function CheckBody({ id, onClose }: { id: string; onClose: () => void }) {
             disabled={isReconciled}
           />
         ) : null}
-        <div className="grid grid-cols-2 gap-2 sm:gap-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
           <Field label="Check number">
             <Input
               disabled={isReconciled}
@@ -1293,7 +1293,6 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
       onClose();
       return;
     }
-    const bankAccts = new Set(data.banks.map((b) => b.accountId));
     let bankId = "";
     let fromBankId = "";
     let toBankId = "";
@@ -1484,48 +1483,47 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
       ) : null}
       <JournalLineTable entry={entry} currency={data.settings.currency} />
       {canEdit ? (
-        <DialogFooter className="flex-wrap gap-2 sm:justify-between">
+        <DialogFooter className="flex-wrap gap-2">
           <Button
             type="button"
             variant="ghost"
+            className="sm:mr-auto"
             disabled={isReconciled}
             title={isReconciled ? "Undo reconciliation in Reconcile first" : undefined}
             onClick={() => setDeleting(true)}
           >
             Delete
           </Button>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" onClick={onClose}>
-              Close
-            </Button>
-            <Button
-              onClick={() => {
-                if (!isMultiLine && (!parsedJournalAmt?.ok || (nextAmount ?? -1) <= 0)) {
-                  toast.error(parsedJournalAmt?.ok === false ? parsedJournalAmt.error : "Enter a valid positive amount.");
-                  return;
-                }
-                try {
-                  updateJournalEntry(entry.id, {
-                    date: form.date,
-                    description: form.description,
-                    memo: form.memo,
-                    ...(isMultiLine ? {} : { amount: nextAmount }),
-                    ...(entry.sourceType === "transfer"
-                      ? { fromBankId: form.fromBankId || undefined, toBankId: form.toBankId || undefined }
-                      : { bankId: form.bankId || undefined, accountId: form.accountId || undefined }),
-                    ...(entry.sourceType === "expense" && !isMultiLine ? { taxRate: nextExpTaxRate } : {}),
-                    allowReconciled: isReconciled && isMemoOnly,
-                  });
-                  toast.success(isReconciled ? "Description saved." : "Entry updated.");
-                  onClose();
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not save.");
-                }
-              }}
-            >
-              Save
-            </Button>
-          </div>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Close
+          </Button>
+          <Button
+            onClick={() => {
+              if (!isMultiLine && (!parsedJournalAmt?.ok || (nextAmount ?? -1) <= 0)) {
+                toast.error(parsedJournalAmt?.ok === false ? parsedJournalAmt.error : "Enter a valid positive amount.");
+                return;
+              }
+              try {
+                updateJournalEntry(entry.id, {
+                  date: form.date,
+                  description: form.description,
+                  memo: form.memo,
+                  ...(isMultiLine ? {} : { amount: nextAmount }),
+                  ...(entry.sourceType === "transfer"
+                    ? { fromBankId: form.fromBankId || undefined, toBankId: form.toBankId || undefined }
+                    : { bankId: form.bankId || undefined, accountId: form.accountId || undefined }),
+                  ...(entry.sourceType === "expense" && !isMultiLine ? { taxRate: nextExpTaxRate } : {}),
+                  allowReconciled: isReconciled && isMemoOnly,
+                });
+                toast.success(isReconciled ? "Description saved." : "Entry updated.");
+                onClose();
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not save.");
+              }
+            }}
+          >
+            Save
+          </Button>
         </DialogFooter>
       ) : null}
       <ConfirmDelete

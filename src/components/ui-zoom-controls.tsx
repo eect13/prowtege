@@ -72,7 +72,7 @@ export function DisplayZoomSettings() {
             Shrink to see wide screens like Customers on a phone. Pinch zoom also works.
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="ml-auto flex shrink-0 items-center gap-1">
           <Button type="button" variant="outline" size="icon" aria-label="Zoom out" disabled={!canZoomOut} onClick={zoomOut}>
             <Minus className="size-4" />
           </Button>
@@ -114,7 +114,7 @@ export function ListTypeSettings() {
             Body text in every register and list. Default 12px. Same slider as Register / Reconcile View.
           </p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="ml-auto flex items-center gap-1.5">
           <Button
             type="button"
             variant="outline"
@@ -169,7 +169,7 @@ export function DateFormatSettings() {
           Applies to lists, Desk, Close, print, and date entry.
         </p>
       </div>
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Date format">
+      <div className="flex flex-wrap justify-center gap-2 sm:justify-start" role="group" aria-label="Date format">
         {DATE_FORMAT_OPTIONS.map((opt) => (
           <Button
             key={opt.id}

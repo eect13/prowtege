@@ -194,9 +194,14 @@ function ForecastPage() {
     writeStoragePref(MATRIX_DAYS_KEY, String(matrixDays));
   }, [matrixDays]);
 
-  useEffect(() => {
-    writeStoragePref(MATRIX_START_KEY, matrixStartDate);
-  }, [matrixStartDate]);
+  function setCustomMatrixStartDate(next: string) {
+    setMatrixStartDate(next);
+    if (next && next !== defaultMatrixStart) {
+      writeStoragePref(MATRIX_START_KEY, next);
+    } else {
+      writeStoragePref(MATRIX_START_KEY, "");
+    }
+  }
 
   const points = useMemo(
     () => (forecastTab === "path" ? cashForecast(data, days, defaultMatrixStart) : []),
@@ -351,11 +356,12 @@ function ForecastPage() {
   function applyQuickPreset(preset: "past30" | "today" | "next30" | "next90" | "next365") {
     const today = todayIso();
     if (preset === "past30") {
-      setMatrixStartDate(addDaysIso(today, -30));
+      setCustomMatrixStartDate(addDaysIso(today, -30));
       applyMatrixDays(30);
       return;
     }
     setMatrixStartDate(preset === "today" ? defaultMatrixStart : today);
+    writeStoragePref(MATRIX_START_KEY, "");
     if (preset === "next30") applyMatrixDays(30);
     else if (preset === "next90") applyMatrixDays(90);
     else if (preset === "next365") applyMatrixDays(365);
@@ -559,7 +565,7 @@ function ForecastPage() {
       }
     >
       <Tabs value={forecastTab} onValueChange={(v) => setForecastTab(v as "matrix" | "path")} className="min-w-0 max-w-full">
-        <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="no-print mb-3 flex flex-col items-center gap-2 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
           <TabsList>
             <TabsTrigger value="matrix">Daily bank balances</TabsTrigger>
             <TabsTrigger value="path">Cash path &amp; budget</TabsTrigger>
@@ -573,12 +579,12 @@ function ForecastPage() {
 
         <TabsContent value="matrix" className="min-w-0 space-y-3">
           <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-card/80 px-3 py-2.5">
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto sm:justify-start">
               <div className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span>Start</span>
                 <DateInput
                   value={matrixStartDate}
-                  onChange={setMatrixStartDate}
+                  onChange={setCustomMatrixStartDate}
                   aria-label="Forecast start date"
                   className="w-40"
                 />
@@ -1017,7 +1023,7 @@ function ForecastPage() {
       </StatStrip>
       <Card className="mt-3">
         <CardContent className="p-4 sm:p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-col items-center gap-2 sm:flex-row sm:items-center sm:justify-between">
             <p className="eyebrow">{days}-day path</p>
             <FilterPills
               value={String(days)}

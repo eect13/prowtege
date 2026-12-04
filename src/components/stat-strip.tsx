@@ -31,7 +31,7 @@ export function StatStrip({
   return (
     <dl
       className={cn(
-        "mb-4 grid gap-2.5 sm:gap-3",
+        "stat-strip mb-4 grid gap-2.5 sm:gap-3",
         gridClass,
         columns === 3 && !compactMobile && "[&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1",
         className,
@@ -60,7 +60,7 @@ export function StatCard({
   return (
     <div
       className={cn(
-        "flex min-w-0 flex-col justify-between rounded-2xl border border-border/70 bg-card px-3.5 py-3 sm:px-4",
+        "flex min-w-0 flex-col justify-between rounded-2xl border border-border/70 bg-card px-3 py-3 sm:px-4",
         className,
       )}
     >

@@ -105,7 +105,7 @@ export const SYSTEM_ACCOUNTS: Account[] = [
 
 export const SAMPLE_COMPANY_ID = "co-pacific-harbor";
 
-/** v5.4 realistic 5-year Philippine Pacific Harbor thresholds (5 PH banks + 5 -SK, 100 customers, 50 vendors, 30 staff, 4 closed years). */
+/** v5.8.7 realistic 5-year Philippine Pacific Harbor thresholds (5 PH banks + 5 -SK, 100 customers, 50 vendors, 30 staff, reconciled & closed through Nov 2026 with live Dec 2026 activity). */
 export function isOutdatedPacificHarborSample(data: {
   customers: unknown[];
   vendors: unknown[];
@@ -114,6 +114,7 @@ export function isOutdatedPacificHarborSample(data: {
   bills: unknown[];
   receipts: unknown[];
   checks: unknown[];
+  settings?: { closedThrough?: string };
   banks?: Array<{ id?: string; isSafekeeping?: boolean }>;
   journals?: Array<{ date?: string }>;
   closeHistory?: unknown[];
@@ -126,7 +127,8 @@ export function isOutdatedPacificHarborSample(data: {
   const hasFiveYearSpan = data.journals
     ? data.journals.some((j) => typeof j.date === "string" && j.date <= "2022-06-01")
     : true;
-  const closeCount = data.closeHistory ? data.closeHistory.length : 4;
+  const closeCount = data.closeHistory ? data.closeHistory.length : 15;
+  const staleClose = data.settings ? (data.settings.closedThrough ?? "") < "2026-11-30" : false;
   return (
     data.customers.length < 95 ||
     data.vendors.length < 48 ||
@@ -135,7 +137,8 @@ export function isOutdatedPacificHarborSample(data: {
     legacySafe ||
     skCount < 5 ||
     !hasFiveYearSpan ||
-    closeCount < 4
+    closeCount < 15 ||
+    staleClose
   );
 }
 
@@ -359,15 +362,16 @@ const STAFF_SPECS: Array<{
  * - 100 PH customers, 50 PH vendors, 30 mixed monthly/semi-monthly/hourly employees
  * - 5 years of VAT invoices, cash sales, bills, checks/PDCs, -SK deposits, PH statutory payroll
  * - Statutory BIR/SSS/PhilHealth/Pag-IBIG & VAT remittances paid through Oct 2026 (Nov 2026 live open)
- * - 4 full years (2022–2025) reconciled & closed (closedThrough = "2025-12-31")
+ * - 4 full fiscal years (2022–2025) + 11 monthly 2026 closes reconciled & closed through "2026-11-30"
+ * - Live Dec 1–4, 2026 activity (invoices, grouped multi-invoice receipt, held -SK checks, bills, checks/PDCs)
  */
 export function createSeed(): FinanceData {
   const bankSpecs = [
-    { id: IDS.bdo, skId: IDS.bdoSk, acct: IDS.cashBdo, skAcct: IDS.cashBdoSk, name: "BDO Unibank", nick: "BDO", num: "•••• 4821", skNum: "•••• 4821-SK", opening: P(1_850_000) },
-    { id: IDS.ub, skId: IDS.ubSk, acct: IDS.cashUb, skAcct: IDS.cashUbSk, name: "UnionBank of the Philippines", nick: "UB", num: "•••• 7782", skNum: "•••• 7782-SK", opening: P(1_420_000) },
-    { id: IDS.pnb, skId: IDS.pnbSk, acct: IDS.cashPnb, skAcct: IDS.cashPnbSk, name: "Philippine National Bank", nick: "PNB", num: "•••• 3190", skNum: "•••• 3190-SK", opening: P(1_180_000) },
-    { id: IDS.rcbc, skId: IDS.rcbcSk, acct: IDS.cashRcbc, skAcct: IDS.cashRcbcSk, name: "Rizal Commercial Banking Corp", nick: "RCBC", num: "•••• 6640", skNum: "•••• 6640-SK", opening: P(1_260_000) },
-    { id: IDS.bpi, skId: IDS.bpiSk, acct: IDS.cashBpi, skAcct: IDS.cashBpiSk, name: "Bank of the Philippine Islands", nick: "BPI", num: "•••• 9014", skNum: "•••• 9014-SK", opening: P(1_540_000) },
+    { id: IDS.bdo, skId: IDS.bdoSk, acct: IDS.cashBdo, skAcct: IDS.cashBdoSk, name: "BDO Unibank", nick: "BDO", num: "•••• 4821", skNum: "•••• 4821-SK", opening: P(2_250_000) },
+    { id: IDS.ub, skId: IDS.ubSk, acct: IDS.cashUb, skAcct: IDS.cashUbSk, name: "UnionBank of the Philippines", nick: "UB", num: "•••• 7782", skNum: "•••• 7782-SK", opening: P(1_680_000) },
+    { id: IDS.pnb, skId: IDS.pnbSk, acct: IDS.cashPnb, skAcct: IDS.cashPnbSk, name: "Philippine National Bank", nick: "PNB", num: "•••• 3190", skNum: "•••• 3190-SK", opening: P(1_520_000) },
+    { id: IDS.rcbc, skId: IDS.rcbcSk, acct: IDS.cashRcbc, skAcct: IDS.cashRcbcSk, name: "Rizal Commercial Banking Corp", nick: "RCBC", num: "•••• 6640", skNum: "•••• 6640-SK", opening: P(1_580_000) },
+    { id: IDS.bpi, skId: IDS.bpiSk, acct: IDS.cashBpi, skAcct: IDS.cashBpiSk, name: "Bank of the Philippine Islands", nick: "BPI", num: "•••• 9014", skNum: "•••• 9014-SK", opening: P(1_740_000) },
   ];
 
   const banks: Bank[] = [];
@@ -382,7 +386,7 @@ export function createSeed(): FinanceData {
       openingBalance: s.opening,
       accountId: s.acct,
       archived: false,
-      lastStatementDate: "2025-12-31",
+      lastStatementDate: "2026-11-30",
     });
     banks.push({
       id: s.skId,
@@ -394,7 +398,7 @@ export function createSeed(): FinanceData {
       archived: false,
       isSafekeeping: true,
       parentBankId: s.id,
-      lastStatementDate: "2025-12-31",
+      lastStatementDate: "2026-11-30",
     });
     bankAcct.set(s.id, s.acct);
     bankAcct.set(s.skId, s.skAcct);
@@ -417,7 +421,7 @@ export function createSeed(): FinanceData {
       email: `ap.${String(i + 1).padStart(3, "0")}@client-ph.example`,
       phone: `+63 917 ${String(200 + (i * 7) % 700).padStart(3, "0")} ${String(1000 + i * 13).slice(0, 4)}`,
       address: `Unit ${i + 101}, ${city}, Philippines`,
-      terms: i % 3 === 0 ? "Net 30" : i % 3 === 1 ? "Net 15" : "COD / 7 Days",
+      terms: i % 4 === 0 ? "Net 30" : i % 4 === 1 ? "Net 15" : i % 4 === 2 ? "Net 7" : "COD",
       notes: "",
       sortOrder: i,
     });
@@ -430,28 +434,34 @@ export function createSeed(): FinanceData {
     email: `billing@${name.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 14)}.ph.example`,
     phone: `+63 2 88${pad2(10 + i)} ${String(4000 + i * 17).slice(0, 4)}`,
     address: `Bldg ${i + 1}, ${PH_CITIES[(i + 5) % PH_CITIES.length]}, Philippines`,
-    terms: "Net 30",
+    terms: i % 4 === 0 ? "Net 30" : i % 4 === 1 ? "Net 15" : i % 4 === 2 ? "Net 7" : "EOM",
     accountNumber: `VND-${2022 + (i % 5)}-${String(i + 100)}`,
     notes: "",
     sortOrder: i,
   }));
 
-  const employees: Employee[] = STAFF_SPECS.map((s, i) => ({
-    id: `emp-${String(i + 1).padStart(2, "0")}`,
-    name: s.name,
-    title: s.title,
-    email: `${s.name.toLowerCase().replace(/[^a-z]+/g, ".")}@pacificharbor.ph`,
-    phone: `+63 918 555 ${String(1010 + i * 7)}`,
-    payType: s.payType,
-    rate: s.rate,
-    payPeriod: s.payPeriod,
-    bankId: bankSpecs[i % bankSpecs.length].id,
-    hireDate: s.hireDate,
-    active: s.active,
-    statutory: true,
-    notes: "PH statutory (SSS / PhilHealth / Pag-IBIG / TRAIN)",
-    sortOrder: i,
-  }));
+  // Snake-order bank assignment distributes executive & staff payroll evenly across all 5 operating banks.
+  const employees: Employee[] = STAFF_SPECS.map((s, i) => {
+    const row = Math.floor(i / bankSpecs.length);
+    const col = i % bankSpecs.length;
+    const bankIdx = row % 2 === 0 ? col : bankSpecs.length - 1 - col;
+    return {
+      id: `emp-${String(i + 1).padStart(2, "0")}`,
+      name: s.name,
+      title: s.title,
+      email: `${s.name.toLowerCase().replace(/[^a-z]+/g, ".")}@pacificharbor.ph`,
+      phone: `+63 918 555 ${String(1010 + i * 7)}`,
+      payType: s.payType,
+      rate: s.rate,
+      payPeriod: s.payPeriod,
+      bankId: bankSpecs[bankIdx].id,
+      hireDate: s.hireDate,
+      active: s.active,
+      statutory: true,
+      notes: "PH statutory (SSS / PhilHealth / Pag-IBIG / TRAIN)",
+      sortOrder: i,
+    };
+  });
 
   const journals: JournalEntry[] = [];
   const invoices: Invoice[] = [];
@@ -462,17 +472,17 @@ export function createSeed(): FinanceData {
   const closeHistory: CloseSnapshot[] = [];
   const audit: AuditEvent[] = [];
 
-  // Running per-bank stats for fast O(1) year-end reconciliation & close snapshots.
+  // Running per-bank stats for fast O(1) reconciliation & close snapshots.
   const bankCashBal = new Map<string, number>(bankOpening);
-  const yearLinesByBank = new Map<
+  const periodLinesByBank = new Map<
     string,
     Array<{ kind: string; sourceId: string; deposit: number; payment: number }>
   >();
-  const resetYearLines = () => {
-    yearLinesByBank.clear();
-    for (const b of banks) yearLinesByBank.set(b.id, []);
+  const resetPeriodLines = () => {
+    periodLinesByBank.clear();
+    for (const b of banks) periodLinesByBank.set(b.id, []);
   };
-  resetYearLines();
+  resetPeriodLines();
 
   let seq = 1;
   let invNo = 1001;
@@ -537,23 +547,25 @@ export function createSeed(): FinanceData {
     sourceId: string,
     deposit: number,
     payment: number,
-    year: number,
+    reconciled: boolean,
   ) => {
     bankCashBal.set(bankId, (bankCashBal.get(bankId) ?? 0) + deposit - payment);
-    if (year <= 2025) {
-      yearLinesByBank.get(bankId)?.push({ kind, sourceId, deposit, payment });
+    if (reconciled) {
+      periodLinesByBank.get(bankId)?.push({ kind, sourceId, deposit, payment });
     }
   };
 
-  const reconFor = (year: number, date: string): ReconStatus => {
-    if (year <= 2025) return "reconciled";
-    return date <= "2026-11-20" ? "cleared" : "pending";
+  const reconFor = (_year: number, date: string): ReconStatus => {
+    if (date <= "2026-11-30") return "reconciled";
+    return date <= "2026-12-02" ? "cleared" : "pending";
   };
 
-  const checkStatusFor = (year: number, date: string): CheckStatus => {
-    if (year <= 2025) return "cleared";
-    return date <= "2026-11-20" ? "cleared" : "pending";
+  const checkStatusFor = (_year: number, date: string): CheckStatus => {
+    if (date <= "2026-11-30") return "cleared";
+    return date <= "2026-12-02" ? "cleared" : "pending";
   };
+
+  let novDueDec1InvId = "";
 
   const years = [2022, 2023, 2024, 2025, 2026];
   const prevEndingByBank = new Map<string, number>(bankOpening);
@@ -651,7 +663,7 @@ export function createSeed(): FinanceData {
             sortOrder: receipts.length,
             createdAt: createdTick,
           });
-          trackBankLine(payBankId, "payment", rcptId, payAmt, 0, y);
+          trackBankLine(payBankId, "payment", rcptId, payAmt, 0, payRecon === "reconciled");
           status = partial ? "partial" : "paid";
 
           // Deposit -SK checks to parent operating bank (leave Nov 2026 k=1 held in -SK so safekeepingCash > 0!)
@@ -674,9 +686,13 @@ export function createSeed(): FinanceData {
               },
               { recon: xferRecon, reconByBank: { [bSpec.id]: xferRecon, [bSpec.skId]: xferRecon } },
             );
-            trackBankLine(bSpec.skId, "transfer", xferId, 0, payAmt, y);
-            trackBankLine(bSpec.id, "transfer", xferId, payAmt, 0, y);
+            trackBankLine(bSpec.skId, "transfer", xferId, 0, payAmt, xferRecon === "reconciled");
+            trackBankLine(bSpec.id, "transfer", xferId, payAmt, 0, xferRecon === "reconciled");
           }
+        }
+
+        if (y === 2026 && m === 11 && k === 3) {
+          novDueDec1InvId = invId;
         }
 
         invoices.push({
@@ -741,7 +757,7 @@ export function createSeed(): FinanceData {
           sortOrder: receipts.length,
           createdAt: createdTick,
         });
-        trackBankLine(bSpec.id, "receipt", rcptId, gross, 0, y);
+        trackBankLine(bSpec.id, "receipt", rcptId, gross, 0, saleRecon === "reconciled");
       }
 
       // 3) 4 Vendor Bills per month (12% Input VAT) paid across all 5 banks
@@ -799,7 +815,7 @@ export function createSeed(): FinanceData {
             journalId: jrnBpId,
             recon: bpRecon,
           });
-          trackBankLine(bSpec.id, "bill-payment", bpId, 0, total, y);
+          trackBankLine(bSpec.id, "bill-payment", bpId, 0, total, bpRecon === "reconciled");
         }
 
         bills.push({
@@ -820,12 +836,11 @@ export function createSeed(): FinanceData {
         });
       }
 
-      // 4) 2 Direct Vendor Expense Checks per month (+ Nov/Dec 2026 pending PDCs)
+      // 4) 2 Direct Vendor Expense Checks per month
       for (let c = 0; c < 2; c += 1) {
         const bSpec = bankSpecs[(baseBankIdx + c + 3) % bankSpecs.length];
         const vend = vendors[(m * 9 + c * 17 + y * 3) % vendors.length];
-        const chkDate =
-          y === 2026 && m === 11 && c === 1 ? "2026-12-01" : iso(y, m, 11 + c * 11);
+        const chkDate = iso(y, m, 11 + c * 11);
         const amt = Math.round(P(14_500 + c * 6_500) * growth);
         const chkId = `chk-${seq++}`;
         const jrnChkId = `jrn-${chkId}`;
@@ -859,7 +874,7 @@ export function createSeed(): FinanceData {
           journalId: jrnChkId,
           createdAt: createdTick,
         });
-        trackBankLine(bSpec.id, "check", chkId, 0, amt, y);
+        trackBankLine(bSpec.id, "check", chkId, 0, amt, cRecon === "reconciled");
       }
 
       // 5) Monthly PH Statutory Payroll for all active hired employees (15th & 25th cutoffs for semimonthly, 25th for monthly & hourly)
@@ -915,7 +930,7 @@ export function createSeed(): FinanceData {
           journalId: jrnId,
           createdAt: createdTick,
         });
-        trackBankLine(bSpec.id, "check", chkId, 0, parts.net, y);
+        trackBankLine(bSpec.id, "check", chkId, 0, parts.net, cRecon === "reconciled");
       };
 
       for (const emp of employees) {
@@ -936,8 +951,8 @@ export function createSeed(): FinanceData {
         }
       }
 
-      // 6) Monthly BIR / SSS / PhilHealth / Pag-IBIG & Net VAT Remittance paid on the 10th of the following month
-      // (So 2022–2025 + Jan–Oct 2026 are fully remitted, while Nov 2026 stays live open for Dec 2026 remittance!)
+      // 6) Monthly BIR / SSS / PhilHealth / Pag-IBIG & Net VAT Remittance posted at month-end
+      // (2022–2025 + Jan–Oct 2026 remitted; Nov 2026 statutory + Oct–Nov Q4 VAT stay live open for Dec 2026 remittance!)
       if (!(y === 2026 && m === 11)) {
         const remDate = monthEnd;
         const remRecon = reconFor(y, remDate);
@@ -962,7 +977,7 @@ export function createSeed(): FinanceData {
             },
             { recon: remRecon, reconByBank: { [remBank.id]: remRecon } },
           );
-          trackBankLine(remBank.id, "expense", jRemId, 0, totalStat, y);
+          trackBankLine(remBank.id, "expense", jRemId, 0, totalStat, remRecon === "reconciled");
           sssOwed = 0;
           phicOwed = 0;
           hdmfOwed = 0;
@@ -987,23 +1002,27 @@ export function createSeed(): FinanceData {
             },
             { recon: remRecon, reconByBank: { [remBank.id]: remRecon } },
           );
-          trackBankLine(remBank.id, "expense", jVatId, 0, netVat, y);
+          trackBankLine(remBank.id, "expense", jVatId, 0, netVat, remRecon === "reconciled");
           outputVatBal = 0;
           inputVatBal = 0;
         }
       }
 
-      // 7) End of each of the first 4 years (2022–2025): Record finished Reconciliations + Close Snapshot!
-      if (y <= 2025 && m === 12) {
+      // 7) Reconcile & Close: annual FY closes for 2022–2025, plus monthly closes for Jan–Nov 2026!
+      const isFyClose = y <= 2025 && m === 12;
+      const isMonthly2026Close = y === 2026 && m <= 11;
+      if (isFyClose || isMonthly2026Close) {
         const closeBanks: CloseSnapshot["banks"] = [];
+        const periodTag = isFyClose ? String(y) : `${y}-${pad2(m)}`;
+        const finishedMs = Date.UTC(y, m - 1, Number(monthEnd.slice(8, 10)), 18, 0, 0);
         for (const b of banks) {
-          const yLines = yearLinesByBank.get(b.id) ?? [];
+          const pLines = periodLinesByBank.get(b.id) ?? [];
           const beg = prevEndingByBank.get(b.id) ?? b.openingBalance;
-          const clearedIn = yLines.reduce((s, l) => s + l.deposit, 0);
-          const clearedOut = yLines.reduce((s, l) => s + l.payment, 0);
+          const clearedIn = pLines.reduce((s, l) => s + l.deposit, 0);
+          const clearedOut = pLines.reduce((s, l) => s + l.payment, 0);
           const endBal = bankCashBal.get(b.id) ?? beg;
           reconHistory.push({
-            id: `rec-${y}-${b.id}`,
+            id: `rec-${periodTag}-${b.id}`,
             bankId: b.id,
             statementDate: monthEnd,
             statementEnding: endBal,
@@ -1014,8 +1033,8 @@ export function createSeed(): FinanceData {
             outstanding: 0,
             depositsInTransit: 0,
             explained: 0,
-            finishedAt: Date.UTC(y, 11, 31, 18, 0, 0),
-            lines: yLines.map((l) => ({ kind: l.kind, sourceId: l.sourceId })),
+            finishedAt: finishedMs,
+            lines: pLines.map((l) => ({ kind: l.kind, sourceId: l.sourceId })),
             outstandingLines: [],
             ditLines: [],
             adjustmentLines: [],
@@ -1032,35 +1051,36 @@ export function createSeed(): FinanceData {
           });
         }
 
-        const plAccounts = new Map(
-          accounts.filter((a) => a.type === "income" || a.type === "expense").map((a) => [a.id, a]),
-        );
-        const plNetById = new Map<string, number>();
-        for (const j of journals) {
-          if (j.date > monthEnd) continue;
-          for (const l of j.lines) {
-            const acct = plAccounts.get(l.accountId);
-            if (!acct) continue;
-            // Credit-normal positive for income, negative for expense (credit - debit = net contribution to Retained Earnings)
-            const delta = l.credit - l.debit;
-            if (delta !== 0) plNetById.set(acct.id, (plNetById.get(acct.id) ?? 0) + delta);
-          }
-        }
         const closeLines: Array<{ accountId: string; debit: number; credit: number; memo?: string }> = [];
-        let fyNetIncome = 0;
-        for (const [acctId, netCr] of plNetById) {
-          if (netCr === 0) continue;
-          fyNetIncome += netCr;
-          if (netCr > 0) {
-            closeLines.push({ accountId: acctId, debit: netCr, credit: 0, memo: `Close FY ${y} P&L` });
-          } else {
-            closeLines.push({ accountId: acctId, debit: 0, credit: -netCr, memo: `Close FY ${y} P&L` });
+        if (isFyClose) {
+          const plAccounts = new Map(
+            accounts.filter((a) => a.type === "income" || a.type === "expense").map((a) => [a.id, a]),
+          );
+          const plNetById = new Map<string, number>();
+          for (const j of journals) {
+            if (j.date > monthEnd) continue;
+            for (const l of j.lines) {
+              const acct = plAccounts.get(l.accountId);
+              if (!acct) continue;
+              const delta = l.credit - l.debit;
+              if (delta !== 0) plNetById.set(acct.id, (plNetById.get(acct.id) ?? 0) + delta);
+            }
           }
-        }
-        if (fyNetIncome > 0) {
-          closeLines.push({ accountId: IDS.retained, debit: 0, credit: fyNetIncome, memo: `FY ${y} net income to Retained Earnings` });
-        } else if (fyNetIncome < 0) {
-          closeLines.push({ accountId: IDS.retained, debit: -fyNetIncome, credit: 0, memo: `FY ${y} net loss to Retained Earnings` });
+          let fyNetIncome = 0;
+          for (const [acctId, netCr] of plNetById) {
+            if (netCr === 0) continue;
+            fyNetIncome += netCr;
+            if (netCr > 0) {
+              closeLines.push({ accountId: acctId, debit: netCr, credit: 0, memo: `Close FY ${y} P&L` });
+            } else {
+              closeLines.push({ accountId: acctId, debit: 0, credit: -netCr, memo: `Close FY ${y} P&L` });
+            }
+          }
+          if (fyNetIncome > 0) {
+            closeLines.push({ accountId: IDS.retained, debit: 0, credit: fyNetIncome, memo: `FY ${y} net income to Retained Earnings` });
+          } else if (fyNetIncome < 0) {
+            closeLines.push({ accountId: IDS.retained, debit: -fyNetIncome, credit: 0, memo: `FY ${y} net loss to Retained Earnings` });
+          }
         }
         if (closeLines.length === 0) {
           closeLines.push(
@@ -1073,15 +1093,14 @@ export function createSeed(): FinanceData {
           );
         }
 
-        const jCloseId = `jrn-close-${y}`;
+        const jCloseId = `jrn-close-${periodTag}`;
         pushJournal(jCloseId, {
           date: monthEnd,
-          description: `Fiscal year-end close through ${monthEnd}`,
+          description: isFyClose ? `Fiscal year-end close through ${monthEnd}` : `Close through ${monthEnd}`,
           sourceType: "close",
           lines: closeLines,
         });
 
-        // Compute exact TB totals as of year-end
         const partialData: FinanceData = {
           settings: { ...DEFAULT_SETTINGS, companyName: "Pacific Harbor Trading" },
           banks,
@@ -1103,38 +1122,494 @@ export function createSeed(): FinanceData {
           nextNumbers: { invoice: invNo, check: { ...checkSeqByBank }, receipt: rcptNo, bill: billNo },
         };
         const tb = trialBalance(partialData, monthEnd);
+        const arRow = tb.find((r) => r.account.id === IDS.ar);
+        const apRow = tb.find((r) => r.account.id === IDS.ap);
+        const snapAr = arRow ? Math.max(0, arRow.debit - arRow.credit) : 0;
+        const snapAp = apRow ? Math.max(0, apRow.credit - apRow.debit) : 0;
+        const prevThrough = closeHistory.at(-1)?.through ?? "";
         closeHistory.push({
           through: monthEnd,
-          closedAt: Date.UTC(y, 11, 31, 19, 0, 0),
+          closedAt: finishedMs + 3_600_000,
           journalId: jCloseId,
           packetPrinted: true,
-          fiscalYearClosed: true,
+          ...(isFyClose ? { fiscalYearClosed: true } : {}),
           banks: closeBanks,
-          ar: 0,
-          ap: 0,
+          ar: snapAr,
+          ap: snapAp,
           tbDebit: tb.reduce((s, r) => s + r.debit, 0),
           tbCredit: tb.reduce((s, r) => s + r.credit, 0),
         });
         audit.push({
-          id: `aud-close-${y}`,
-          at: Date.UTC(y, 11, 31, 19, 0, 0),
+          id: `aud-close-${periodTag}`,
+          at: finishedMs + 3_600_000,
           who: "Seed",
           action: "close",
-          detail: `Closed FY ${y} through ${monthEnd} (all 10 banks reconciled).`,
-          old: y > 2022 ? `${y - 1}-12-31` : "",
+          detail: isFyClose
+            ? `Closed FY ${y} through ${monthEnd} (all 10 banks reconciled).`
+            : `Closed period through ${monthEnd} (all 10 banks reconciled).`,
+          old: prevThrough,
           new: monthEnd,
         });
-        resetYearLines();
+        resetPeriodLines();
       }
     }
   }
 
+  // 8) Live December 2026 activity (Dec 1 – Dec 4, 2026 — open period across all 5 banks + 3 -SK vaults)
+  {
+    const custA = customers[0]!;
+    const custB = customers[1]!;
+
+    // 8a) Two Dec invoices for Customer A settled together by 1 grouped multi-invoice check into BDO-SK (held in safekeeping)
+    const decInv1Id = `inv-${seq++}`;
+    const decInv1Num = `INV-${invNo++}`;
+    const decInv1Sub = P(185_000);
+    const decInv1Vat = Math.round(decInv1Sub * 0.12);
+    const decInv1Tot = decInv1Sub + decInv1Vat;
+    const jrnDecInv1 = `jrn-${decInv1Id}`;
+    pushJournal(jrnDecInv1, {
+      date: "2026-12-01",
+      description: `Invoice ${decInv1Num} — ${custA.name}`,
+      sourceType: "invoice",
+      sourceId: decInv1Id,
+      lines: [
+        { accountId: IDS.ar, debit: decInv1Tot, credit: 0, memo: custA.name },
+        { accountId: IDS.sales, debit: 0, credit: decInv1Sub, memo: decInv1Num },
+        { accountId: IDS.outputVat, debit: 0, credit: decInv1Vat, memo: "12% Output VAT" },
+      ],
+    });
+
+    const decInv2Id = `inv-${seq++}`;
+    const decInv2Num = `INV-${invNo++}`;
+    const decInv2Sub = P(112_500);
+    const decInv2Vat = Math.round(decInv2Sub * 0.12);
+    const decInv2Tot = decInv2Sub + decInv2Vat;
+    const jrnDecInv2 = `jrn-${decInv2Id}`;
+    pushJournal(jrnDecInv2, {
+      date: "2026-12-02",
+      description: `Invoice ${decInv2Num} — ${custA.name}`,
+      sourceType: "invoice",
+      sourceId: decInv2Id,
+      lines: [
+        { accountId: IDS.ar, debit: decInv2Tot, credit: 0, memo: custA.name },
+        { accountId: IDS.sales, debit: 0, credit: decInv2Sub, memo: decInv2Num },
+        { accountId: IDS.outputVat, debit: 0, credit: decInv2Vat, memo: "12% Output VAT" },
+      ],
+    });
+
+    const grpRcptId = `rcpt-${seq++}`;
+    const grpJrnId = `jrn-${grpRcptId}`;
+    const grpRNum = `OR-${rcptNo++}`;
+    const grpPay1Id = `ipay-${seq++}`;
+    const grpPay2Id = `ipay-${seq++}`;
+    const grpTotal = decInv1Tot + decInv2Tot;
+    pushJournal(grpJrnId, {
+      date: "2026-12-03",
+      description: `Check CHK-202612-GRP Payment ${decInv1Num}, ${decInv2Num} — ${custA.name}`,
+      sourceType: "payment",
+      sourceId: grpRcptId,
+      lines: [
+        { accountId: IDS.cashBdoSk, debit: grpTotal, credit: 0, memo: `${decInv1Num}, ${decInv2Num}` },
+        { accountId: IDS.ar, debit: 0, credit: grpTotal, memo: custA.name },
+      ],
+    });
+    receipts.push({
+      id: grpRcptId,
+      number: grpRNum,
+      kind: "payment",
+      date: "2026-12-03",
+      postDate: "2026-12-03",
+      bankId: IDS.bdoSk,
+      customerId: custA.id,
+      receivedFrom: custA.name,
+      invoiceId: decInv1Id,
+      paymentId: grpPay1Id,
+      applications: [
+        { invoiceId: decInv1Id, paymentId: grpPay1Id, amount: decInv1Tot },
+        { invoiceId: decInv2Id, paymentId: grpPay2Id, amount: decInv2Tot },
+      ],
+      amount: grpTotal,
+      taxRate: 0,
+      lines: [],
+      method: "check",
+      checkNumber: "CHK-202612-GRP",
+      status: "posted",
+      recon: "pending",
+      memo: `Grouped check payment for ${decInv1Num}, ${decInv2Num}`,
+      journalId: grpJrnId,
+      sortOrder: receipts.length,
+      createdAt: createdTick,
+    });
+    invoices.push(
+      {
+        id: decInv1Id,
+        number: decInv1Num,
+        customerId: custA.id,
+        date: "2026-12-01",
+        dueDate: "2026-12-16",
+        status: "paid",
+        taxRate: 12,
+        notes: "PH VAT trade invoice (2026-12)",
+        journalId: jrnDecInv1,
+        lines: [
+          { id: `${decInv1Id}-l1`, description: "Marine valve & rigging assembly", quantity: 2, unitPrice: P(82_500) },
+          { id: `${decInv1Id}-l2`, description: "Port delivery & cranage", quantity: 1, unitPrice: P(20_000) },
+        ],
+        payments: [{ id: grpPay1Id, date: "2026-12-03", amount: decInv1Tot, bankId: IDS.bdoSk, journalId: grpJrnId }],
+      },
+      {
+        id: decInv2Id,
+        number: decInv2Num,
+        customerId: custA.id,
+        date: "2026-12-02",
+        dueDate: "2026-12-17",
+        status: "paid",
+        taxRate: 12,
+        notes: "PH VAT trade invoice (2026-12)",
+        journalId: jrnDecInv2,
+        lines: [
+          { id: `${decInv2Id}-l1`, description: "Galvanized deck hardware lot", quantity: 3, unitPrice: P(37_500) },
+        ],
+        payments: [{ id: grpPay2Id, date: "2026-12-03", amount: decInv2Tot, bankId: IDS.bdoSk, journalId: grpJrnId }],
+      },
+    );
+
+    // 8b) Open Dec 3 VAT invoice (Current AR)
+    const decInv3Id = `inv-${seq++}`;
+    const decInv3Num = `INV-${invNo++}`;
+    const decInv3Sub = P(210_000);
+    const decInv3Vat = Math.round(decInv3Sub * 0.12);
+    const decInv3Tot = decInv3Sub + decInv3Vat;
+    const jrnDecInv3 = `jrn-${decInv3Id}`;
+    pushJournal(jrnDecInv3, {
+      date: "2026-12-03",
+      description: `Invoice ${decInv3Num} — ${custB.name}`,
+      sourceType: "invoice",
+      sourceId: decInv3Id,
+      lines: [
+        { accountId: IDS.ar, debit: decInv3Tot, credit: 0, memo: custB.name },
+        { accountId: IDS.sales, debit: 0, credit: decInv3Sub, memo: decInv3Num },
+        { accountId: IDS.outputVat, debit: 0, credit: decInv3Vat, memo: "12% Output VAT" },
+      ],
+    });
+    invoices.push({
+      id: decInv3Id,
+      number: decInv3Num,
+      customerId: custB.id,
+      date: "2026-12-03",
+      dueDate: "2026-12-18",
+      status: "sent",
+      taxRate: 12,
+      notes: "PH VAT trade invoice (2026-12)",
+      journalId: jrnDecInv3,
+      lines: [
+        { id: `${decInv3Id}-l1`, description: "Heavy-duty marine chain & shackles", quantity: 2, unitPrice: P(95_000) },
+        { id: `${decInv3Id}-l2`, description: "Regional freight & insurance", quantity: 1, unitPrice: P(20_000) },
+      ],
+      payments: [],
+    });
+
+    // 8c) Dec 2 partial customer check on late-Nov invoice (due Dec 1) held in UB-SK (3rd active -SK vault)
+    const novInv = invoices.find((i) => i.id === novDueDec1InvId);
+    if (novInv) {
+      const novCust = customers.find((c) => c.id === novInv.customerId) ?? custB;
+      const novSub = novInv.lines.reduce((s, l) => s + Math.round(l.quantity * l.unitPrice), 0);
+      const novTot = novSub + Math.round(novSub * (novInv.taxRate / 100));
+      const partAmt = Math.round(novTot * 0.5);
+      const partRcptId = `rcpt-${seq++}`;
+      const partJrnId = `jrn-${partRcptId}`;
+      const partPayId = `ipay-${seq++}`;
+      const partRNum = `OR-${rcptNo++}`;
+      pushJournal(partJrnId, {
+        date: "2026-12-02",
+        description: `Payment ${partRNum} — ${novCust.name}`,
+        sourceType: "payment",
+        sourceId: partRcptId,
+        lines: [
+          { accountId: IDS.cashUbSk, debit: partAmt, credit: 0, memo: novInv.number },
+          { accountId: IDS.ar, debit: 0, credit: partAmt, memo: novCust.name },
+        ],
+      });
+      novInv.payments.push({ id: partPayId, date: "2026-12-02", amount: partAmt, bankId: IDS.ubSk, journalId: partJrnId });
+      novInv.status = "partial";
+      receipts.push({
+        id: partRcptId,
+        number: partRNum,
+        kind: "payment",
+        date: "2026-12-02",
+        postDate: "2026-12-02",
+        bankId: IDS.ubSk,
+        customerId: novCust.id,
+        receivedFrom: novCust.name,
+        invoiceId: novInv.id,
+        paymentId: partPayId,
+        amount: partAmt,
+        taxRate: 0,
+        lines: [],
+        method: "check",
+        checkNumber: "CHK-202612-UB",
+        status: "posted",
+        recon: "pending",
+        memo: `Partial check payment for ${novInv.number}`,
+        journalId: partJrnId,
+        sortOrder: receipts.length,
+        createdAt: createdTick,
+      });
+    }
+
+    // 8d) Two Dec cash/card sales (PNB & RCBC) with 12% Output VAT
+    const decSales = [
+      { date: "2026-12-01", bankId: IDS.pnb, acctId: IDS.cashPnb, cust: customers[2]!, sub: P(64_000), method: "card" as ReceiptMethod, ref: "POS-1201", recon: "cleared" as ReconStatus },
+      { date: "2026-12-03", bankId: IDS.rcbc, acctId: IDS.cashRcbc, cust: customers[3]!, sub: P(52_000), method: "cash" as ReceiptMethod, ref: "", recon: "pending" as ReconStatus },
+    ];
+    for (const s of decSales) {
+      const vat = Math.round(s.sub * 0.12);
+      const gross = s.sub + vat;
+      const rcptId = `rcpt-${seq++}`;
+      const jrnId = `jrn-${rcptId}`;
+      const rNum = `OR-${rcptNo++}`;
+      pushJournal(jrnId, {
+        date: s.date,
+        description: `Cash sale ${rNum} — ${s.cust.name}`,
+        sourceType: "receipt",
+        sourceId: rcptId,
+        lines: [
+          { accountId: s.acctId, debit: gross, credit: 0, memo: rNum },
+          { accountId: IDS.sales, debit: 0, credit: s.sub, memo: "Counter trade sale" },
+          { accountId: IDS.outputVat, debit: 0, credit: vat, memo: "12% Output VAT" },
+        ],
+      });
+      receipts.push({
+        id: rcptId,
+        number: rNum,
+        kind: "cash-sale",
+        date: s.date,
+        postDate: s.date,
+        bankId: s.bankId,
+        customerId: s.cust.id,
+        receivedFrom: s.cust.name,
+        amount: gross,
+        taxRate: 12,
+        lines: [{ id: `${rcptId}-l1`, description: "Counter hardware & marine supply sale", quantity: 1, unitPrice: s.sub }],
+        method: s.method,
+        checkNumber: s.ref,
+        status: "posted",
+        recon: s.recon,
+        memo: "Counter hardware & marine supply sale",
+        journalId: jrnId,
+        sortOrder: receipts.length,
+        createdAt: createdTick,
+      });
+    }
+
+    // 8e) Two Dec vendor bills (12% Input VAT): Dec 1 paid from UB, Dec 3 open AP
+    const decBill1Id = `bill-${seq++}`;
+    const decBill1Num = `BILL-${billNo++}`;
+    const decBill1Base = P(68_000);
+    const decBill1Vat = Math.round(decBill1Base * 0.12);
+    const decBill1Tot = decBill1Base + decBill1Vat;
+    const jrnDecBill1 = `jrn-${decBill1Id}`;
+    const vendFleet = vendors[6]!;
+    pushJournal(jrnDecBill1, {
+      date: "2026-12-01",
+      description: `Bill ${decBill1Num} — ${vendFleet.name}`,
+      sourceType: "bill",
+      sourceId: decBill1Id,
+      lines: [
+        { accountId: IDS.opex, debit: decBill1Base, credit: 0, memo: vendFleet.name },
+        { accountId: IDS.inputVat, debit: decBill1Vat, credit: 0, memo: "12% Input VAT" },
+        { accountId: IDS.ap, debit: 0, credit: decBill1Tot, memo: decBill1Num },
+      ],
+    });
+    const decBpId = `bpay-${seq++}`;
+    const jrnDecBp = `jrn-${decBpId}`;
+    pushJournal(jrnDecBp, {
+      date: "2026-12-02",
+      description: `Pay ${decBill1Num} — ${vendFleet.name}`,
+      sourceType: "bill-payment",
+      sourceId: decBpId,
+      lines: [
+        { accountId: IDS.ap, debit: decBill1Tot, credit: 0, memo: decBill1Num },
+        { accountId: IDS.cashUb, debit: 0, credit: decBill1Tot, memo: "UB" },
+      ],
+    });
+    bills.push({
+      id: decBill1Id,
+      number: decBill1Num,
+      vendorId: vendFleet.id,
+      date: "2026-12-01",
+      dueDate: "2026-12-16",
+      amount: decBill1Tot,
+      accountId: IDS.opex,
+      status: "paid",
+      memo: `${vendFleet.name} (2026-12)`,
+      reference: "SI-202612-1",
+      taxRate: 12,
+      payments: [{ id: decBpId, date: "2026-12-02", amount: decBill1Tot, bankId: IDS.ub, journalId: jrnDecBp, recon: "cleared" }],
+      journalId: jrnDecBill1,
+      sortOrder: bills.length,
+    });
+
+    const decBill2Id = `bill-${seq++}`;
+    const decBill2Num = `BILL-${billNo++}`;
+    const decBill2Base = P(44_000);
+    const decBill2Vat = Math.round(decBill2Base * 0.12);
+    const decBill2Tot = decBill2Base + decBill2Vat;
+    const jrnDecBill2 = `jrn-${decBill2Id}`;
+    const vendFreight = vendors[8]!;
+    pushJournal(jrnDecBill2, {
+      date: "2026-12-03",
+      description: `Bill ${decBill2Num} — ${vendFreight.name}`,
+      sourceType: "bill",
+      sourceId: decBill2Id,
+      lines: [
+        { accountId: IDS.opex, debit: decBill2Base, credit: 0, memo: vendFreight.name },
+        { accountId: IDS.inputVat, debit: decBill2Vat, credit: 0, memo: "12% Input VAT" },
+        { accountId: IDS.ap, debit: 0, credit: decBill2Tot, memo: decBill2Num },
+      ],
+    });
+    bills.push({
+      id: decBill2Id,
+      number: decBill2Num,
+      vendorId: vendFreight.id,
+      date: "2026-12-03",
+      dueDate: "2026-12-18",
+      amount: decBill2Tot,
+      accountId: IDS.opex,
+      status: "open",
+      memo: `${vendFreight.name} (2026-12)`,
+      reference: "SI-202612-2",
+      taxRate: 12,
+      payments: [],
+      journalId: jrnDecBill2,
+      sortOrder: bills.length,
+    });
+
+    // 8f) Three Dec vendor checks (Dec 1 pending w/ 12% Input VAT on UB, Dec 2 cleared on BDO, Dec 4 PDC on RCBC)
+    const decChk1Id = `chk-${seq++}`;
+    const decChk1Num = nextCheckNum(IDS.ub);
+    const jrnDecChk1 = `jrn-${decChk1Id}`;
+    const vendHvac = vendors[44]!;
+    const decChk1Net = P(24_750);
+    const decChk1Vat = P(2_970);
+    const decChk1Tot = decChk1Net + decChk1Vat;
+    pushJournal(jrnDecChk1, {
+      date: "2026-12-01",
+      description: `Check #${decChk1Num} — ${vendHvac.name}`,
+      sourceType: "check",
+      sourceId: decChk1Id,
+      lines: [
+        { accountId: IDS.opex, debit: decChk1Net, credit: 0, memo: vendHvac.name },
+        { accountId: IDS.inputVat, debit: decChk1Vat, credit: 0, memo: "12% Input VAT" },
+        { accountId: IDS.cashUb, debit: 0, credit: decChk1Tot, memo: `Check #${decChk1Num}` },
+      ],
+    });
+    checks.push({
+      id: decChk1Id,
+      bankId: IDS.ub,
+      checkNumber: decChk1Num,
+      payee: vendHvac.name,
+      vendorId: vendHvac.id,
+      issueDate: "2026-12-01",
+      postDate: "2026-12-01",
+      amount: decChk1Tot,
+      status: "pending",
+      recon: "pending",
+      taxRate: 12,
+      memo: "Warehouse HVAC preventive maintenance",
+      accountId: IDS.opex,
+      journalId: jrnDecChk1,
+      createdAt: createdTick,
+    });
+
+    const decChk2Id = `chk-${seq++}`;
+    const decChk2Num = nextCheckNum(IDS.bdo);
+    const jrnDecChk2 = `jrn-${decChk2Id}`;
+    const vendSteel = vendors[10]!;
+    const decChk2Amt = P(38_500);
+    pushJournal(jrnDecChk2, {
+      date: "2026-12-02",
+      description: `Check #${decChk2Num} — ${vendSteel.name}`,
+      sourceType: "check",
+      sourceId: decChk2Id,
+      lines: [
+        { accountId: IDS.opex, debit: decChk2Amt, credit: 0, memo: vendSteel.name },
+        { accountId: IDS.cashBdo, debit: 0, credit: decChk2Amt, memo: `Check #${decChk2Num}` },
+      ],
+    });
+    checks.push({
+      id: decChk2Id,
+      bankId: IDS.bdo,
+      checkNumber: decChk2Num,
+      payee: vendSteel.name,
+      vendorId: vendSteel.id,
+      issueDate: "2026-12-02",
+      postDate: "2026-12-02",
+      amount: decChk2Amt,
+      status: "cleared",
+      recon: "cleared",
+      memo: "Steel fabrication consumables",
+      accountId: IDS.opex,
+      journalId: jrnDecChk2,
+      createdAt: createdTick,
+    });
+
+    const decChk3Id = `chk-${seq++}`;
+    const decChk3Num = nextCheckNum(IDS.rcbc);
+    const jrnDecChk3 = `jrn-${decChk3Id}`;
+    const vendSec = vendors[28]!;
+    const decChk3Amt = P(32_000);
+    pushJournal(jrnDecChk3, {
+      date: "2026-12-04",
+      description: `Check #${decChk3Num} — ${vendSec.name}`,
+      sourceType: "check",
+      sourceId: decChk3Id,
+      lines: [
+        { accountId: IDS.opex, debit: decChk3Amt, credit: 0, memo: vendSec.name },
+        { accountId: IDS.cashRcbc, debit: 0, credit: decChk3Amt, memo: `Check #${decChk3Num}` },
+      ],
+    });
+    checks.push({
+      id: decChk3Id,
+      bankId: IDS.rcbc,
+      checkNumber: decChk3Num,
+      payee: vendSec.name,
+      vendorId: vendSec.id,
+      issueDate: "2026-12-04",
+      postDate: "2026-12-12",
+      amount: decChk3Amt,
+      status: "pending",
+      recon: "pending",
+      memo: "Pier 14 security retainer (PDC)",
+      accountId: IDS.opex,
+      journalId: jrnDecChk3,
+      createdAt: createdTick,
+    });
+
+    // 8g) Direct Dec 3 bank expense on BPI so all 5 operating banks have live Dec activity
+    const decExpId = `jrn-exp-dec-${seq++}`;
+    pushJournal(
+      decExpId,
+      {
+        date: "2026-12-03",
+        description: "Manila Harbor Port Services — Port handling & arrastre",
+        sourceType: "expense",
+        sourceId: decExpId,
+        lines: [
+          { accountId: IDS.opex, debit: P(14_500), credit: 0, memo: "Port handling & arrastre" },
+          { accountId: IDS.cashBpi, debit: 0, credit: P(14_500), memo: "BPI online payment" },
+        ],
+      },
+      { recon: "pending", reconByBank: { [IDS.bpi]: "pending" } },
+    );
+  }
+
   const budgetItems: BudgetItem[] = [
-    { id: "bud-sales", name: "Wholesale trade collections", kind: "inflow", amount: P(1_450_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.sales },
-    { id: "bud-pay", name: "Monthly & semi-monthly staff payroll", kind: "outflow", amount: P(920_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.payroll },
+    { id: "bud-sales", name: "Wholesale trade collections", kind: "inflow", amount: P(1_650_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.sales },
+    { id: "bud-pay", name: "Monthly & semi-monthly staff payroll", kind: "outflow", amount: P(1_180_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.payroll },
     { id: "bud-rent", name: "Warehouse & office rent", kind: "outflow", amount: P(55_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.rent },
     { id: "bud-util", name: "Power, water & fiber", kind: "outflow", amount: P(32_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.utilities },
-    { id: "bud-tax", name: "BIR VAT & statutory remittances", kind: "outflow", amount: P(210_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.birWht },
+    { id: "bud-tax", name: "BIR VAT & statutory remittances", kind: "outflow", amount: P(280_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.birWht },
   ];
 
   const recurrences: RecurringItem[] = [
@@ -1148,7 +1623,8 @@ export function createSeed(): FinanceData {
       bankId: IDS.bdo,
       accountId: IDS.rent,
       amount: P(55_000),
-      memo: "Monthly warehouse lease",
+      taxRate: 12,
+      memo: "Monthly warehouse lease (VATable)",
       active: true,
     },
     {
@@ -1161,7 +1637,22 @@ export function createSeed(): FinanceData {
       bankId: IDS.ub,
       accountId: IDS.utilities,
       amount: P(28_000),
-      memo: "Monthly warehouse power",
+      taxRate: 12,
+      memo: "Monthly warehouse power (VATable)",
+      active: true,
+    },
+    {
+      id: "rec-security",
+      name: "Harbor Security Agency Retainer",
+      kind: "check",
+      dayOfMonth: 31,
+      nextDate: "2026-12-31",
+      vendorId: vendors[28].id,
+      bankId: IDS.pnb,
+      accountId: IDS.opex,
+      amount: P(42_000),
+      taxRate: 12,
+      memo: "End-of-month port security retainer",
       active: true,
     },
   ];
@@ -1179,7 +1670,7 @@ export function createSeed(): FinanceData {
       modulePhPayroll: true,
       modulePhBirExports: true,
       modulePh13thMonth: true,
-      closedThrough: "2025-12-31",
+      closedThrough: "2026-11-30",
       registerColumns: { ...DEFAULT_SETTINGS.registerColumns },
       modules: { ...DEFAULT_SETTINGS.modules },
       fxRates: [],

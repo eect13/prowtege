@@ -211,8 +211,8 @@ describe("v5.8.5 audit fixes: mobile downloads, modular VAT toggles & accounting
       bankId,
       checkNumber: "9901",
       payee: "Legacy Check",
-      issueDate: "2026-05-01",
-      postDate: "2026-05-01",
+      issueDate: "2026-12-02",
+      postDate: "2026-12-02",
       amount: 11_200,
       memo: "orig chk",
       accountId: expId,
@@ -230,7 +230,7 @@ describe("v5.8.5 audit fixes: mobile downloads, modular VAT toggles & accounting
 
     data = addExpense(data, {
       bankId,
-      date: "2026-05-02",
+      date: "2026-12-03",
       amount: 11_200,
       accountId: expId,
       description: "Legacy Exp",
@@ -273,8 +273,8 @@ describe("v5.8.5 audit fixes: mobile downloads, modular VAT toggles & accounting
     expect(pro).toContain("MainActivity$ProwtegeAndroidBridge");
     expect(pack).toContain("@android.webkit.JavascriptInterface");
     expect(pack).toContain("MainActivity$ProwtegeAndroidBridge");
-    expect(pack).toContain("prowtege-android-activity-v8");
-    expect(kt).toContain("prowtege-android-activity-v8");
+    expect(pack).toContain("prowtege-android-activity-v9");
+    expect(kt).toContain("prowtege-android-activity-v9");
     expect(kt).toContain("MediaStore.Downloads");
   });
 });

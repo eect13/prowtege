@@ -966,7 +966,7 @@ function ensureAndroidProguardRules() {
  * DownloadListener, and chunked native Android SAF ("Save As") + Downloads fallback + PrintManager JS bridge.
  */
 function patchAndroidMainActivity() {
-  const marker = "prowtege-android-activity-v8";
+  const marker = "prowtege-android-activity-v9";
   const appSrc = join(GEN, "app", "src", "main");
   if (!existsSync(appSrc)) {
     console.log("  Skipping MainActivity patch (gen/android missing).");
@@ -1004,33 +1004,83 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Environment
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
 import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
 import android.print.PrintManager
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.util.Base64
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
+import android.webkit.MimeTypeMap
 import android.webkit.URLUtil
 import android.webkit.WebView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicReference
 import org.json.JSONObject
 
 class MainActivity : TauriActivity() {
+  private data class PendingSave(
+    val webView: WebView,
+    val filename: String,
+    val mime: String,
+    val bytes: ByteArray,
+    val callbackId: String,
+  )
+
   private var activeWebView: WebView? = null
   private val chunkBuffers = ConcurrentHashMap<String, StringBuilder>()
+  private val pendingSave = AtomicReference<PendingSave?>(null)
+
+  private val createDocumentLauncher =
+    registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+      val req = pendingSave.getAndSet(null) ?: return@registerForActivityResult
+      val uri = if (res.resultCode == Activity.RESULT_OK) res.data?.data else null
+      if (uri == null) {
+        dispatchSaveResult(req.webView, req.callbackId, "aborted", "")
+        return@registerForActivityResult
+      }
+      Thread {
+        try {
+          writeBytesToSafUri(uri, req.bytes)
+          dispatchSaveResult(req.webView, req.callbackId, "saved", "")
+        } catch (_: Throwable) {
+          try {
+            DocumentsContract.deleteDocument(contentResolver, uri)
+          } catch (_: Throwable) {
+          }
+          try {
+            val location = saveToDownloadsFallback(req.filename, req.mime, req.bytes)
+            dispatchSaveResult(req.webView, req.callbackId, "saved:$location", "")
+          } catch (fallbackErr: Throwable) {
+            dispatchSaveResult(req.webView, req.callbackId, "error", fallbackErr.message ?: "Failed saving file")
+          }
+        }
+      }.start()
+    }
 
   override fun onCreate(savedInstanceState: Bundle?) {
     super.onCreate(savedInstanceState)
     // ${marker}
     enableProwtegeWebViewZoom()
     applyProwtegeSystemBarInsets()
+  }
+
+  override fun onDestroy() {
+    chunkBuffers.clear()
+    pendingSave.getAndSet(null)
+    super.onDestroy()
   }
 
   override fun onWebViewCreate(webView: WebView) {
@@ -1049,6 +1099,43 @@ class MainActivity : TauriActivity() {
     runOnUiThread {
       webView.evaluateJavascript(js, null)
     }
+  }
+
+  private fun dispatchPrintFinished(webView: WebView) {
+    val js = "window.__prowtegeAndroidPrintFinished && window.__prowtegeAndroidPrintFinished();"
+    runOnUiThread {
+      webView.evaluateJavascript(js, null)
+    }
+  }
+
+  private fun resolveAndroidMime(filename: String, mime: String): String {
+    val clean = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
+    if (clean.equals("text/csv", ignoreCase = true) && Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+      return MimeTypeMap.getSingleton().getMimeTypeFromExtension("csv")?.takeIf { it.isNotBlank() } ?: "text/csv"
+    }
+    if (clean == "application/octet-stream") {
+      val ext = filename.substringAfterLast('.', "").lowercase()
+      if (ext.isNotBlank()) {
+        val guessed = MimeTypeMap.getSingleton().getMimeTypeFromExtension(ext)
+        if (!guessed.isNullOrBlank()) return guessed
+      }
+    }
+    return clean
+  }
+
+  private fun writeBytesToSafUri(uri: Uri, bytes: ByteArray) {
+    var stream = try {
+      contentResolver.openOutputStream(uri, "wt")
+    } catch (_: Throwable) {
+      null
+    }
+    if (stream == null) {
+      stream = contentResolver.openOutputStream(uri, "w")
+    }
+    stream?.use { out ->
+      out.write(bytes)
+      out.flush()
+    } ?: throw IllegalStateException("Could not open target document stream")
   }
 
   private fun uniqueDownloadFile(dir: File, filename: String): File {
@@ -1078,7 +1165,7 @@ class MainActivity : TauriActivity() {
   }
 
   private fun saveToDownloadsFallback(filename: String, mime: String, bytes: ByteArray): String {
-    val safeName = filename.ifBlank { "prowtege-export" }.replace(Regex("[/\\\\:*?\\"<>|]"), "_")
+    val safeName = filename.ifBlank { "prowtege-export" }.replace(Regex("""[/\\\\:*?"<>|]"""), "_")
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
       val values = ContentValues().apply {
         put(MediaStore.Downloads.DISPLAY_NAME, safeName)
@@ -1120,8 +1207,8 @@ class MainActivity : TauriActivity() {
   }
 
   private fun performSaveBytes(webView: WebView, filename: String, mime: String, bytes: ByteArray, callbackId: String) {
-    val cleanMime = mime.substringBefore(';').trim().ifBlank { "application/octet-stream" }
     val cleanName = filename.ifBlank { "prowtege-export" }
+    val cleanMime = resolveAndroidMime(cleanName, mime)
     val fallbackSave = {
       Thread {
         try {
@@ -1133,37 +1220,56 @@ class MainActivity : TauriActivity() {
       }.start()
     }
     runOnUiThread {
+      val prev = pendingSave.getAndSet(PendingSave(webView, cleanName, cleanMime, bytes, callbackId))
+      if (prev != null) {
+        dispatchSaveResult(prev.webView, prev.callbackId, "aborted", "")
+      }
       try {
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
           addCategory(Intent.CATEGORY_OPENABLE)
           type = cleanMime
           putExtra(Intent.EXTRA_TITLE, cleanName)
         }
-        launchActivityForResult(intent) { res ->
-          val uri = if (res?.resultCode == Activity.RESULT_OK) res.data?.data else null
-          if (uri == null) {
-            dispatchSaveResult(webView, callbackId, "aborted", "")
-            return@launchActivityForResult
-          }
-          Thread {
-            try {
-              contentResolver.openOutputStream(uri, "wt")?.use { out ->
-                out.write(bytes)
-                out.flush()
-              } ?: throw IllegalStateException("Could not open target document stream")
-              dispatchSaveResult(webView, callbackId, "saved", "")
-            } catch (_: Throwable) {
-              try {
-                val location = saveToDownloadsFallback(cleanName, cleanMime, bytes)
-                dispatchSaveResult(webView, callbackId, "saved:$location", "")
-              } catch (fallbackErr: Throwable) {
-                dispatchSaveResult(webView, callbackId, "error", fallbackErr.message ?: "Failed saving file")
-              }
-            }
-          }.start()
-        }
+        createDocumentLauncher.launch(intent)
       } catch (_: Throwable) {
+        pendingSave.getAndSet(null)
         fallbackSave()
+      }
+    }
+  }
+
+  private class CallbackPrintDocumentAdapter(
+    private val delegate: PrintDocumentAdapter,
+    private val onDone: () -> Unit,
+  ) : PrintDocumentAdapter() {
+    override fun onStart() {
+      delegate.onStart()
+    }
+
+    override fun onLayout(
+      oldAttributes: PrintAttributes?,
+      newAttributes: PrintAttributes,
+      cancellationSignal: CancellationSignal?,
+      callback: LayoutResultCallback,
+      extras: Bundle?,
+    ) {
+      delegate.onLayout(oldAttributes, newAttributes, cancellationSignal, callback, extras)
+    }
+
+    override fun onWrite(
+      pages: Array<out PageRange>?,
+      destination: ParcelFileDescriptor?,
+      cancellationSignal: CancellationSignal?,
+      callback: WriteResultCallback,
+    ) {
+      delegate.onWrite(pages, destination, cancellationSignal, callback)
+    }
+
+    override fun onFinish() {
+      try {
+        delegate.onFinish()
+      } finally {
+        onDone()
       }
     }
   }
@@ -1186,8 +1292,12 @@ class MainActivity : TauriActivity() {
 
     @JavascriptInterface
     fun finishSave(transferId: String, filename: String, mime: String, callbackId: String) {
-      val content = chunkBuffers.remove(transferId)?.toString() ?: ""
-      performSaveBytes(webView, filename, mime, content.toByteArray(Charsets.UTF_8), callbackId)
+      val buffer = chunkBuffers.remove(transferId)
+      if (buffer == null) {
+        dispatchSaveResult(webView, callbackId, "error", "Transfer buffer missing — please retry export.")
+        return
+      }
+      performSaveBytes(webView, filename, mime, buffer.toString().toByteArray(Charsets.UTF_8), callbackId)
     }
 
     @JavascriptInterface
@@ -1198,12 +1308,20 @@ class MainActivity : TauriActivity() {
     @JavascriptInterface
     fun printWebView(jobName: String) {
       runOnUiThread {
+        val wv = activeWebView ?: webView
         try {
-          val wv = activeWebView ?: webView
-          val pm = getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return@runOnUiThread
+          val pm = getSystemService(Context.PRINT_SERVICE) as? PrintManager
+          if (pm == null) {
+            dispatchPrintFinished(wv)
+            return@runOnUiThread
+          }
           val safeJob = jobName.ifBlank { "Prowtege" }
-          pm.print(safeJob, wv.createPrintDocumentAdapter(safeJob), PrintAttributes.Builder().build())
+          val adapter = CallbackPrintDocumentAdapter(wv.createPrintDocumentAdapter(safeJob)) {
+            dispatchPrintFinished(wv)
+          }
+          pm.print(safeJob, adapter, PrintAttributes.Builder().build())
         } catch (_: Throwable) {
+          dispatchPrintFinished(wv)
         }
       }
     }

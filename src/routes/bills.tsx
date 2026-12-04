@@ -641,7 +641,7 @@ function BillsPage() {
                 <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" placeholder="0.00" />
               </Field>
               {data.settings.taxEnabled ? (
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-[1fr_5.5rem] gap-2">
                   <Field label="Tax mode">
                     <Select value={form.taxMode} onValueChange={(v) => setForm({ ...form, taxMode: v as "exclusive" | "inclusive" })}>
                       <SelectTrigger>

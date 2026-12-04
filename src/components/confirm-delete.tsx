@@ -16,6 +16,7 @@ export function ConfirmDelete({
   body,
   confirmLabel = "Delete",
   requirePhrase,
+  busy = false,
   onClose,
   onConfirm,
 }: {
@@ -24,6 +25,7 @@ export function ConfirmDelete({
   body: string;
   confirmLabel?: string;
   requirePhrase?: string;
+  busy?: boolean;
   onClose: () => void;
   onConfirm: () => void | Promise<void>;
 }) {
@@ -31,14 +33,14 @@ export function ConfirmDelete({
   useEffect(() => {
     if (open) setPhrase("");
   }, [open]);
-  const ready = !requirePhrase || phrase.trim() === requirePhrase;
+  const ready = !busy && (!requirePhrase || phrase.trim() === requirePhrase);
 
   function blockDismiss(event: { preventDefault: () => void }) {
-    if (requirePhrase) event.preventDefault();
+    if (requirePhrase || busy) event.preventDefault();
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && onClose()}>
       <DialogContent
         className="confirm-delete-sheet"
         overlayClassName="confirm-delete-overlay"
@@ -57,6 +59,7 @@ export function ConfirmDelete({
             </p>
             <Input
               value={phrase}
+              disabled={busy}
               onChange={(e) => setPhrase(e.target.value)}
               placeholder={`Type ${requirePhrase}`}
               autoComplete="off"
@@ -71,7 +74,7 @@ export function ConfirmDelete({
           </div>
         ) : null}
         <DialogFooter>
-          <Button variant="outline" onClick={onClose}>
+          <Button variant="outline" disabled={busy} onClick={onClose}>
             Cancel
           </Button>
           <Button variant="destructive" disabled={!ready} onClick={onConfirm}>

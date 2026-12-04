@@ -519,7 +519,10 @@ function ReconcilePage() {
           finished={printLast && Boolean(latest)}
         />
       ) : null}
-      <ScrollableTabStrip className="no-print mb-3">
+      <ScrollableTabStrip
+        className="register-bank-strip no-print mb-3 mx-auto w-fit max-w-full rounded-full bg-muted sm:mx-0"
+        listClassName="p-0"
+      >
         <div className="register-bank-tabs" role="tablist" aria-label="Bank">
           {live.map((b, idx) => {
             const active = effectiveBankId === b.id;
@@ -830,7 +833,7 @@ function ReconcilePage() {
         vis={vis}
       />
 
-      <div className="mt-4 no-print">
+      <div className="mt-4 flex flex-col items-center sm:items-start no-print">
         <Button
           type="button"
           size="sm"
@@ -865,7 +868,7 @@ function ReconcilePage() {
       </div>
 
       <div className={cn("mt-4 flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/30 p-3 recon-finish-bar", phoneUi && "phone-safe-bar")}>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
           <Button onClick={finish} disabled={!effectiveBankId} className="phone-press">
             Finish statement
           </Button>
@@ -894,7 +897,7 @@ function ReconcilePage() {
                 <strong className="font-medium text-foreground">Jump to {formatDate(nextOpenDate)}</strong> or click{" "}
                 <strong className="font-medium text-foreground">Finish statement</strong> for options.
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-start">
                 <Button
                   type="button"
                   size="sm"
@@ -911,7 +914,7 @@ function ReconcilePage() {
               <p className="text-muted-foreground">
                 Books are closed through {formatDate(closedThrough)} — jump to {formatDate(nextOpenDate)} or edit close settings.
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-start">
                 <Button
                   type="button"
                   size="sm"
@@ -934,7 +937,7 @@ function ReconcilePage() {
                 Enter your <strong className="font-medium text-foreground">Statement ending</strong> balance above, or click{" "}
                 <strong className="font-medium text-foreground">Fill from Cleared</strong> to match ticked items ({formatMoney(clearedEnding, data.settings.currency)}).
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-start">
                 {untickedRegisterCleared.length > 0 ? (
                   <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={tickRegisterCleared}>
                     Tick cleared ({untickedRegisterCleared.length})
@@ -977,7 +980,7 @@ function ReconcilePage() {
                 )}{" "}
                 — tick more lines or click <strong className="font-medium text-foreground">Finish statement</strong> to auto-post an adjustment.
               </p>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-start">
                 {untickedRegisterCleared.length > 0 ? (
                   <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={tickRegisterCleared}>
                     Tick cleared ({untickedRegisterCleared.length})

@@ -287,7 +287,7 @@ export function CashCalendar() {
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="cal-toolbar flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-between">
           <div className="flex min-w-0 items-center gap-1">
             <Button
               variant="outline"
@@ -315,7 +315,7 @@ export function CashCalendar() {
             </Tip>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
             <div className="inline-flex h-11 items-center rounded-xl bg-muted p-1" role="group" aria-label="Calendar view mode">
               {(["month", "week", "agenda"] as const).map((m) => (
                 <button

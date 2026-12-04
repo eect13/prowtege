@@ -14,6 +14,7 @@ import {
   billRows,
   cashRegisterRows,
   checkRegisterRows,
+  consumeLastAndroidSaveLocation,
   customerRows,
   employeeRows,
   exportCsvWithOutcome,
@@ -47,10 +48,14 @@ function stamp() {
   return new Date().toISOString().slice(0, 10);
 }
 
+let exportInFlight = false;
+
 async function saveCsv(
   filename: string,
   rowsOrBuild: Array<Record<string, string | number>> | (() => Array<Record<string, string | number>>),
 ) {
+  if (exportInFlight) return;
+  exportInFlight = true;
   try {
     const outcome = await withBusyStatus(
       "Preparing CSV…",
@@ -62,11 +67,16 @@ async function saveCsv(
       },
       { initialProgress: 10, yieldFirst: !isMobileOrAndroid() },
     );
-    if (outcome === "saved") toast.success(`Saved ${filename}.`);
-    else if (outcome === "shared") toast.success(`Shared ${filename}.`);
+    const androidLoc = consumeLastAndroidSaveLocation();
+    if (outcome === "saved") {
+      toast.success(androidLoc ? `Saved to ${androidLoc}.` : `Saved ${filename}.`);
+    } else if (outcome === "shared") toast.success(`Shared ${filename}.`);
     else if (outcome === "downloaded") toast.success(`Downloaded ${filename}.`);
   } catch (err) {
+    if (err instanceof DOMException && err.name === "AbortError") return;
     toast.error(err instanceof Error ? err.message : "Could not export CSV.");
+  } finally {
+    exportInFlight = false;
   }
 }
 
@@ -213,7 +223,12 @@ export function ExportMenu({ data }: { data?: FinanceData }) {
       <DropdownMenuContent align="end">
         <DropdownMenuLabel>Spreadsheets</DropdownMenuLabel>
         {actions.map((a) => (
-          <DropdownMenuItem key={a.filename} onClick={() => saveCsv(a.filename, () => a.build(data ?? getActiveBooks()))}>
+          <DropdownMenuItem
+            key={a.filename}
+            onSelect={() => {
+              void saveCsv(a.filename, () => a.build(data ?? getActiveBooks()));
+            }}
+          >
             {a.label}
           </DropdownMenuItem>
         ))}

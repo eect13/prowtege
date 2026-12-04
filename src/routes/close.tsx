@@ -129,7 +129,7 @@ function ClosePage() {
           </Button>
           <CsvButton
             filename={`audit-${new Date().toISOString().slice(0, 10)}.csv`}
-            rows={auditRows(data)}
+            rows={() => auditRows(data)}
             label="Export audit"
           />
           {closed ? (

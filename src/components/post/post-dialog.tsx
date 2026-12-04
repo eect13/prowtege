@@ -1152,7 +1152,7 @@ function PostDialog({
           ) : null}
 
           {tab === "out" && !editing ? (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/45 px-3 py-1.5 text-xs">
+            <div className="mt-2 flex flex-col items-center gap-2 rounded-xl border border-border/70 bg-muted/45 px-3 py-2 text-center text-xs sm:flex-row sm:items-center sm:justify-between sm:py-1.5 sm:text-left">
               <span className="text-muted-foreground">
                 {outMode === "check"
                   ? "Issued bank check (auto-numbered if blank)"
@@ -1160,7 +1160,7 @@ function PostDialog({
                     ? "Pay an open vendor bill"
                     : "Direct bank expense or card purchase"}
               </span>
-              <div className="inline-flex rounded-full border border-border/60 bg-background p-1 shadow-xs" role="group" aria-label="Out transaction mode">
+              <div className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-border/60 bg-background p-1 shadow-xs" role="group" aria-label="Out transaction mode">
                 {(
                   [
                     { id: "check", label: "Check" },
@@ -1185,7 +1185,7 @@ function PostDialog({
                         }
                       }}
                       className={cn(
-                        "min-h-8 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+                        "min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
                         active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                       )}
                     >
@@ -1198,16 +1198,17 @@ function PostDialog({
           ) : null}
 
           {tab === "in" && !editing ? (
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-1.5 text-xs">
+            <div className="mt-2 flex flex-col items-center gap-2 rounded-xl border border-border/70 bg-muted/45 px-3 py-2 text-center text-xs sm:flex-row sm:items-center sm:justify-between sm:py-1.5 sm:text-left">
               <span className="text-muted-foreground">
                 {inArMode ? "Apply customer payment to open invoices" : "Cash sale, customer check, or bank deposit"}
               </span>
-              <div className="inline-flex flex-wrap gap-1 rounded-full bg-background p-0.5 shadow-xs">
+              <div className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-border/60 bg-background p-1 shadow-xs" role="group" aria-label="In transaction mode">
                 <button
                   type="button"
+                  aria-pressed={!inArMode}
                   onClick={() => setInArMode(false)}
                   className={cn(
-                    "min-h-9 rounded-full px-3 py-1 text-xs font-medium",
+                    "min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
                     !inArMode ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -1215,9 +1216,10 @@ function PostDialog({
                 </button>
                 <button
                   type="button"
+                  aria-pressed={inArMode}
                   onClick={() => setInArMode(true)}
                   className={cn(
-                    "min-h-9 rounded-full px-3 py-1 text-xs font-medium",
+                    "min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
                     inArMode ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -1332,7 +1334,7 @@ function PostDialog({
                   {/* Tab order step 1 & 2: Date -> Bank */}
                   {tab === "transfer" ? (
                     <>
-                      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
                         <Field label="Date" error={errors.date}>
                           <DateInput
                             disabled={isReconciled}
@@ -1361,7 +1363,7 @@ function PostDialog({
                           />
                         </Field>
                       </div>
-                      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
                         <Field label="From bank" error={errors.bank}>
                           <BankCombo
                             disabled={isReconciled}
@@ -1396,7 +1398,7 @@ function PostDialog({
                     </>
                   ) : (
                     <>
-                      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
                         <Field label="Date" error={errors.date}>
                           <DateInput
                             disabled={isReconciled}
@@ -1421,7 +1423,7 @@ function PostDialog({
                       </div>
 
                       {/* Tab order step 3 & 4: Payee / From -> Amount */}
-                      <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
                         <Field label={tab === "out" ? "Payee" : "Received from"} error={errors.payee}>
                           <PartyCombo
                             disabled={isReconciled}
@@ -1549,7 +1551,7 @@ function PostDialog({
 
                       {/* Tab order step 5 & 6: Ref/Check # (Check only) + Account (Out) */}
                       {tab === "out" && !billId && outMode !== "bill-pay" ? (
-                        <div className={cn("grid gap-2 sm:gap-3", (editing ? edit?.kind === "check" : outMode === "check") && "grid-cols-2")}>
+                        <div className={cn("grid grid-cols-1 gap-2 sm:gap-3", (editing ? edit?.kind === "check" : outMode === "check") && "sm:grid-cols-2")}>
                           {(editing ? edit?.kind === "check" : outMode === "check") ? (
                             <Field label="Check #">
                               <Input
@@ -1614,7 +1616,7 @@ function PostDialog({
                               />
                             </Field>
                           ) : null}
-                          <div className="grid grid-cols-2 gap-2 sm:gap-3">
+                          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
                             <Field label="Method">
                               <div className="flex flex-wrap gap-1" role="group" aria-label="Payment method">
                                 {PAYMENT_METHODS.filter((m) => m.value !== "other").map((m) => {

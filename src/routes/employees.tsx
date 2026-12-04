@@ -162,6 +162,11 @@ function EmployeesPage() {
   const payEmployee = useFinanceStore((s) => s.payEmployee);
   const payEmployees = useFinanceStore((s) => s.payEmployees);
   const banks = data.banks.filter((b) => !b.archived);
+  const defaultPayrollBankId =
+    banks.find((b) => !b.isSafekeeping && b.nickname === "Payroll")?.id ??
+    banks.find((b) => !b.isSafekeeping)?.id ??
+    banks[0]?.id ??
+    "";
   const today = todayIso();
   const lumpPayroll = useMemo(() => staffPayrollLumpCovers(data, today), [data, today]);
   const paidToday = useMemo(() => salariedPayAlreadyPosted(data, today), [data, today]);
@@ -250,7 +255,7 @@ function EmployeesPage() {
   function openNew() {
     setEditId(null);
     setCreating(true);
-    const bankId = banks.find((b) => b.nickname === "Payroll")?.id ?? banks[0]?.id ?? "";
+    const bankId = defaultPayrollBankId;
     const enabled = regime !== "none";
     setForm({
       ...toForm(null),
@@ -334,7 +339,7 @@ function EmployeesPage() {
   function openPay(e: Employee) {
     setPayId(e.id);
     setPayDate(todayIso());
-    setPayBankId(e.bankId || banks[0]?.id || "");
+    setPayBankId(e.bankId || defaultPayrollBankId);
     setPayHours("");
     setPayWithholding("");
     setPayStatutoryItems(
@@ -421,7 +426,7 @@ function EmployeesPage() {
             variant="outline"
             onClick={() => {
               setRunDate(todayIso());
-              setRunBankId(banks.find((b) => b.nickname === "Payroll")?.id ?? banks[0]?.id ?? "");
+              setRunBankId(defaultPayrollBankId);
               setRunOpen(true);
             }}
             disabled={salariedActiveCount === 0}

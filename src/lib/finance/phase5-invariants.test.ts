@@ -91,14 +91,16 @@ describe("Phase 5 property-based accounting invariants", () => {
     const cents = (minDollars = 10, maxDollars = 2500) =>
       (minDollars + Math.floor(rand() * (maxDollars - minDollars + 1))) * 100;
     const futureDate = (dayOffset: number) => {
-      const month = 10 + Math.floor(dayOffset / 28);
+      const mOffset = Math.floor(dayOffset / 28);
+      const year = 2026 + (mOffset >= 1 ? 1 : 0);
+      const month = mOffset === 0 ? 12 : mOffset;
       const day = 1 + (dayOffset % 28);
-      return `2026-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+      return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
     };
 
     let data = createSeed();
     const closedThrough = data.settings.closedThrough;
-    assert.ok(!closedThrough || closedThrough < "2026-10-01");
+    assert.ok(!closedThrough || closedThrough < "2026-12-01");
 
     const liveBanks = data.banks.filter((b) => !b.archived);
     const expenseAccounts = data.accounts.filter((a) => a.type === "expense");
@@ -126,7 +128,7 @@ describe("Phase 5 property-based accounting invariants", () => {
         applied += 1;
       } else if (op === 2) {
         const openInv = data.invoices.find(
-          (i) => i.date >= "2026-10-01" && (i.status === "sent" || i.status === "partial"),
+          (i) => i.date >= "2026-12-01" && (i.status === "sent" || i.status === "partial"),
         );
         if (openInv) {
           data = recordInvoicePayment(data, {
@@ -140,7 +142,7 @@ describe("Phase 5 property-based accounting invariants", () => {
         }
       } else if (op === 3) {
         const voidableInv = data.invoices.find(
-          (i) => i.date >= "2026-10-01" && i.status !== "void" && i.payments.length === 0,
+          (i) => i.date >= "2026-12-01" && i.status !== "void" && i.payments.length === 0,
         );
         if (voidableInv) {
           data = voidInvoice(data, voidableInv.id, date);
@@ -158,7 +160,7 @@ describe("Phase 5 property-based accounting invariants", () => {
         applied += 1;
       } else if (op === 5) {
         const openBill = data.bills.find(
-          (b) => b.date >= "2026-10-01" && (b.status === "open" || b.status === "partial"),
+          (b) => b.date >= "2026-12-01" && (b.status === "open" || b.status === "partial"),
         );
         if (openBill) {
           data = payBill(data, {
@@ -171,7 +173,7 @@ describe("Phase 5 property-based accounting invariants", () => {
         }
       } else if (op === 6) {
         const voidableBill = data.bills.find(
-          (b) => b.date >= "2026-10-01" && b.status !== "void" && b.payments.length === 0,
+          (b) => b.date >= "2026-12-01" && b.status !== "void" && b.payments.length === 0,
         );
         if (voidableBill) {
           data = voidBill(data, voidableBill.id, date);
@@ -188,7 +190,7 @@ describe("Phase 5 property-based accounting invariants", () => {
         applied += 1;
       } else if (op === 8) {
         const voidableRcp = data.receipts.find(
-          (r) => r.date >= "2026-10-01" && r.status !== "void" && r.recon !== "reconciled",
+          (r) => r.date >= "2026-12-01" && r.status !== "void" && r.recon !== "reconciled",
         );
         if (voidableRcp) {
           data = voidReceipt(data, voidableRcp.id, date);
@@ -207,7 +209,7 @@ describe("Phase 5 property-based accounting invariants", () => {
         applied += 1;
       } else if (op === 10) {
         const chk = data.checks.find(
-          (c) => c.issueDate >= "2026-10-01" && c.status === "pending" && c.recon !== "reconciled",
+          (c) => c.issueDate >= "2026-12-01" && c.status === "pending" && c.recon !== "reconciled",
         );
         if (chk) {
           data = setCheckStatus(data, chk.id, step % 2 === 0 ? "cleared" : "voided", date);

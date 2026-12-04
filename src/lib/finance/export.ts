@@ -65,7 +65,14 @@ const pendingAndroidSaves = new Map<
   { resolve: (v: "saved" | "aborted") => void; reject: (err: Error) => void }
 >();
 let androidSaveSeq = 0;
+let lastAndroidSaveLocation: string | null = null;
 const ANDROID_BRIDGE_CHUNK_SIZE = 200_000;
+
+export function consumeLastAndroidSaveLocation(): string | null {
+  const loc = lastAndroidSaveLocation;
+  lastAndroidSaveLocation = null;
+  return loc;
+}
 
 export function hasAndroidBridge(): boolean {
   if (typeof window === "undefined") return false;
@@ -87,12 +94,12 @@ export function saveViaAndroidBridge(
   if (typeof window === "undefined") return Promise.reject(new Error("Android bridge unavailable."));
   const w = window as AndroidBridgeWindow;
   const bridge = w.__PROWTEGE_ANDROID__;
-  const saveFn = bridge?.saveDocument;
+  const hasDirect = typeof bridge?.saveDocument === "function";
   const hasChunked =
     typeof bridge?.beginSave === "function" &&
     typeof bridge?.appendSaveChunk === "function" &&
     typeof bridge?.finishSave === "function";
-  if (typeof saveFn !== "function" && !hasChunked) {
+  if (!bridge || (!hasDirect && !hasChunked)) {
     return Promise.reject(new Error("Android save bridge unavailable."));
   }
   if (!w.__prowtegeAndroidSaveResult) {
@@ -100,34 +107,56 @@ export function saveViaAndroidBridge(
       const entry = pendingAndroidSaves.get(callbackId);
       if (!entry) return;
       pendingAndroidSaves.delete(callbackId);
-      if (status === "saved" || status.startsWith("saved:")) entry.resolve("saved");
-      else if (status === "aborted") entry.resolve("aborted");
-      else entry.reject(new Error(errorMsg || "Could not save file on Android."));
+      if (status === "saved") {
+        lastAndroidSaveLocation = null;
+        entry.resolve("saved");
+      } else if (status.startsWith("saved:")) {
+        lastAndroidSaveLocation = status.slice("saved:".length) || null;
+        entry.resolve("saved");
+      } else if (status === "aborted") {
+        lastAndroidSaveLocation = null;
+        entry.resolve("aborted");
+      } else {
+        lastAndroidSaveLocation = null;
+        entry.reject(new Error(errorMsg || "Could not save file on Android."));
+      }
     };
   }
   const cleanMime = mime.split(";")[0]?.trim() || "application/octet-stream";
   const id = `android-save-${++androidSaveSeq}`;
+  lastAndroidSaveLocation = null;
   return new Promise<"saved" | "aborted">((resolve, reject) => {
     pendingAndroidSaves.set(id, { resolve, reject });
     try {
-      if (hasChunked && (content.length > ANDROID_BRIDGE_CHUNK_SIZE || typeof saveFn !== "function")) {
+      // IMPORTANT: Android WebView's Gin Java Bridge requires calling @JavascriptInterface
+      // methods directly as properties of `bridge` (`this === bridge`), never detached.
+      if (hasChunked && (content.length > ANDROID_BRIDGE_CHUNK_SIZE || !hasDirect)) {
         const transferId = `tx-${id}`;
         try {
-          bridge!.beginSave!(transferId);
-          for (let offset = 0; offset < content.length; offset += ANDROID_BRIDGE_CHUNK_SIZE) {
-            bridge!.appendSaveChunk!(transferId, content.slice(offset, offset + ANDROID_BRIDGE_CHUNK_SIZE));
+          bridge.beginSave!(transferId);
+          for (let offset = 0; offset < content.length; ) {
+            let end = Math.min(offset + ANDROID_BRIDGE_CHUNK_SIZE, content.length);
+            if (end < content.length) {
+              const code = content.charCodeAt(end - 1);
+              // Avoid splitting a UTF-16 surrogate pair across chunk boundaries.
+              if (code >= 0xd800 && code <= 0xdbff && end > offset + 1) {
+                end -= 1;
+              }
+            }
+            bridge.appendSaveChunk!(transferId, content.slice(offset, end));
+            offset = end;
           }
-          bridge!.finishSave!(transferId, filename, cleanMime, id);
+          bridge.finishSave!(transferId, filename, cleanMime, id);
         } catch (chunkErr) {
           try {
-            bridge!.cancelSave?.(transferId);
+            bridge.cancelSave?.(transferId);
           } catch {
             /* ignore cleanup error */
           }
           throw chunkErr;
         }
       } else {
-        saveFn!(filename, cleanMime, content, id);
+        bridge.saveDocument!(filename, cleanMime, content, id);
       }
     } catch (err) {
       pendingAndroidSaves.delete(id);
@@ -150,7 +179,11 @@ export async function downloadTextWithOutcome(
       import("@tauri-apps/plugin-dialog"),
       import("@tauri-apps/plugin-fs"),
     ]);
-    const picked = await save({ defaultPath: filename });
+    const isCsv = filename.toLowerCase().endsWith(".csv");
+    const picked = await save({
+      defaultPath: filename,
+      ...(isCsv ? { filters: [{ name: "CSV spreadsheet", extensions: ["csv"] }] } : {}),
+    });
     if (!picked) return false;
     await writeTextFile(picked, content);
     return "saved";
@@ -794,7 +827,13 @@ export function mergeBooks(local: FinanceData, incoming: FinanceData): { data: F
   const localReceiptIds = new Set((local.receipts ?? []).map((r) => r.id));
   const orphanReceiptIds = new Set<string>();
   for (const r of incoming.receipts ?? []) {
-    if ((r.invoiceId && skippedInvoiceIds.has(r.invoiceId)) || localReceiptIds.has(r.id) || isClosedDoc(r.date)) {
+    const hasSkippedGroupedInvoice = (r.applications ?? []).some((a) => skippedInvoiceIds.has(a.invoiceId));
+    if (
+      (r.invoiceId && skippedInvoiceIds.has(r.invoiceId)) ||
+      hasSkippedGroupedInvoice ||
+      localReceiptIds.has(r.id) ||
+      isClosedDoc(r.date)
+    ) {
       orphanReceiptIds.add(r.id);
       markSkippedJournal(r.journalId);
       markSkippedJournal(r.reversalJournalId);
@@ -849,12 +888,15 @@ export function mergeBooks(local: FinanceData, incoming: FinanceData): { data: F
     (next as unknown as Record<string, unknown>)[table] = extra.length ? [...loc, ...extra] : loc;
   }
 
-  // Keep local closeHistory snapshots intact (incoming close snapshots are only valid for periods without local closed-through conflicts).
+  // Keep local closeHistory snapshots intact (skip duplicates, closed-date conflicts,
+  // snapshots past local closedThrough, and snapshots whose closing journal was dropped).
   const localClose = local.closeHistory ?? [];
   const closeThroughs = new Set(localClose.map((s) => s.through));
   const extraClose = [...localClose];
   for (const snap of incoming.closeHistory ?? []) {
-    if (closeThroughs.has(snap.through) || isClosedDoc(snap.through)) {
+    const droppedJournal = Boolean(snap.journalId && orphanJournalIds.has(snap.journalId));
+    const beyondLocalClose = Boolean(closedThrough && snap.through > closedThrough);
+    if (closeThroughs.has(snap.through) || isClosedDoc(snap.through) || droppedJournal || beyondLocalClose) {
       skipped += 1;
       continue;
     }

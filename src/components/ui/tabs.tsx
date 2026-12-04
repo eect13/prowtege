@@ -135,10 +135,10 @@ function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimi
         "mx-auto w-fit max-w-full rounded-full bg-secondary/75 sm:mx-0",
         className,
       )}
-      listClassName="p-1"
+      listClassName="p-0"
     >
       <TabsPrimitive.List
-        className="inline-flex w-max items-center justify-center gap-1 rounded-full text-muted-foreground"
+        className="inline-flex w-max shrink-0 items-center justify-center gap-1 rounded-full p-1 text-muted-foreground"
         {...props}
       />
     </ScrollableTabStrip>
@@ -149,7 +149,7 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
   return (
     <TabsPrimitive.Trigger
       className={cn(
-        "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-xs sm:min-h-8",
+        "inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-3.5 py-1.5 text-[13px] font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-primary data-[state=active]:text-primary-foreground data-[state=active]:shadow-xs sm:min-h-8",
         className,
       )}
       {...props}

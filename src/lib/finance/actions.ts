@@ -1070,6 +1070,9 @@ export function applyCustomerPayments(data: FinanceData, input: ApplyCustomerPay
       throw new Error(`Payment exceeds remaining invoice balance of ${formatMoney(due, data.settings.currency)}.`);
     }
     if (!primaryCustomerId) primaryCustomerId = inv.customerId;
+    else if (inv.customerId && inv.customerId !== primaryCustomerId) {
+      throw new Error("All invoices on one customer receipt must belong to the same customer.");
+    }
     const entry: ReceiptApplication = { invoiceId: inv.id, paymentId: newId(), amount: app.amount };
     builtApps.push(entry);
     appByInvoice.set(inv.id, entry);
@@ -3651,13 +3654,17 @@ export function finishRecon(
   const later = (data.reconHistory ?? []).find((r) => r.bankId === input.bankId && r.statementDate >= input.statementDate);
   if (later) throw new Error(`A statement is already finished on or after ${later.statementDate}. Undo it first.`);
   const uncleared = unclearedLines(data, input.bankId, input.statementDate);
-  const ticked = input.lines.map((sel) => {
+  const seenTicked = new Set<string>();
+  const ticked: typeof uncleared = [];
+  for (const sel of input.lines) {
     const line =
       (sel.id ? uncleared.find((l) => l.id === sel.id) : undefined) ??
       uncleared.find((l) => l.kind === sel.kind && l.sourceId === sel.sourceId);
     if (!line) throw new Error("A ticked line is not on this statement.");
-    return line;
-  });
+    if (seenTicked.has(line.id)) continue;
+    seenTicked.add(line.id);
+    ticked.push(line);
+  }
   const beginning = reconBeginning(data, input.bankId, input.statementDate);
   const diff = reconDifference(beginning, input.statementEnding, ticked);
   if (diff !== 0) throw new Error("Cleared difference must be zero — post a fee or interest, or tick the missing lines.");

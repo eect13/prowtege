@@ -271,7 +271,7 @@ function Desk() {
       <Card className="mt-3">
         <CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-end sm:gap-6 sm:p-5">
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col items-center gap-2 sm:flex-row sm:items-center sm:justify-between">
               <p className="eyebrow">{days}-day cash</p>
               <FilterPills
                 label="Forecast days"

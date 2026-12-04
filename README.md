@@ -1,8 +1,8 @@
-# Prowtege v5.8.6
+# Prowtege v5.8.7
 
 **Offline-first double-entry treasury & accounting ledger** built for desktop (Tauri 2), Android (APK), and local static web — with zero cloud dependency, accounts, or subscriptions.
 
-Pacific Harbor Trading is the built-in **5-year Philippine sample company** (**100 customers**, **50 vendors**, **30 mixed monthly/semi-monthly/hourly employees**, **5 Philippine operating banks `BDO`, `UB`, `PNB`, `RCBC`, `BPI` + 5 `-SK` safekeeping vaults**, **4 full years `2022–2025` reconciled & closed**, statutory & VAT remittances paid through Oct 2026, and live Nov 2026 open AR/AP/PDCs). Create additional companies from the header switcher or **Options → Company & sample**. On Desktop and Android, books live locally in an embedded **SQLite WAL database** with **delta-only IPC**, **incremental FTS5 full-text search**, clean-exit **WAL checkpointing**, and indexed **SQLite B-Tree journal & entity tables**; on Web, books use incremental per-company IndexedDB storage with `Ctrl+Z` / `Ctrl+Y` Undo/Redo and portable JSON backups.
+Pacific Harbor Trading is the built-in **5-year Philippine sample company** (**100 customers**, **50 vendors**, **30 mixed monthly/semi-monthly/hourly employees**, **5 Philippine operating banks `BDO`, `UB`, `PNB`, `RCBC`, `BPI` + 5 `-SK` safekeeping vaults**, **reconciled & closed through Nov 2026** across 4 FY closes `2022–2025` + 11 monthly 2026 closes with zero CPA warnings, statutory & VAT remittances paid through Oct 2026, and live Dec 2026 open AR/AP/PDCs, grouped check receipts, and VATable recurring schedules). Create additional companies from the header switcher or **Options → Company & sample**. On Desktop and Android, books live locally in an embedded **SQLite WAL database** with **delta-only IPC**, **incremental FTS5 full-text search**, clean-exit **WAL checkpointing**, and indexed **SQLite B-Tree journal & entity tables**; on Web, books use incremental per-company IndexedDB storage with `Ctrl+Z` / `Ctrl+Y` Undo/Redo and portable JSON backups.
 
 ## Highlights
 
@@ -28,8 +28,8 @@ Pacific Harbor Trading is the built-in **5-year Philippine sample company** (**1
 ## Download Latest Release
 
 Prebuilt offline installers are published on [GitHub Releases](https://github.com/eect13/prowtege/releases/latest):
-- **Windows:** `Prowtege_5.8.6_x64-setup.exe` (NSIS) or `Prowtege_5.8.6_x64_en-US.msi` (MSI)
-- **Android:** `prowtege-v5.8.6-arm64-release.apk`
+- **Windows:** `Prowtege_5.8.7_x64-setup.exe` (NSIS) or `Prowtege_5.8.7_x64_en-US.msi` (MSI)
+- **Android:** `prowtege-v5.8.7-arm64-release.apk`
 - **Web (Static):** Built via `npm run deploy:web` or `node scripts/pack-web.mjs` (`builds/web/`, serve with `node builds/web/serve.mjs`)
 
 ## Install & Build Output (`builds/`)

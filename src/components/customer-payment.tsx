@@ -706,8 +706,9 @@ export function CustomerPayment({
               aria-label="Search open invoices"
               className="max-w-md"
             />
-            <div className="flex items-center gap-2 sm:ml-auto">
+            <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:ml-auto sm:w-auto sm:justify-end">
               <FilterPills
+                className="mx-0"
                 value={invFilter}
                 onChange={setInvFilter}
                 label="Invoice filter"

@@ -44,7 +44,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { canPickBackupFolder, chooseBackupFolder, clearBackupFolder, getBackupFolderName, hydrateBackupFolder, saveCompanyFilePreferFolder, useBackupFolderName } from "@/lib/finance/backup-folder";
-import { backupPayload, isMobileOrAndroid, saveCompanyFile } from "@/lib/finance/export";
+import { backupPayload, consumeLastAndroidSaveLocation, hasAndroidBridge, isMobileOrAndroid, saveCompanyFile } from "@/lib/finance/export";
 import { listLocalBackups, readLocalBackup } from "@/lib/finance/local-backup";
 import { isOutdatedPacificHarborSample, SAMPLE_COMPANY_ID } from "@/lib/finance/seed";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
@@ -543,7 +543,7 @@ function SettingsPage() {
                       <a href="#opt-sample" className="font-medium text-foreground underline-offset-2 hover:underline">
                         Reload sample
                       </a>{" "}
-                      for the 5-year sample (2022–2026: 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK).
+                      for the 5-year sample (2022–2026: reconciled & closed through Nov 2026 with live Dec 2026 activity, 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK).
                     </p>
                   ) : null}
                 </CardContent>
@@ -576,7 +576,7 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Sample data</CardTitle>
                   <OptionsDescMore>
-                    Pacific Harbor Trading is the default sample (5 years: 2022–2026 with closed history, 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK safekeeping accounts, and live pending items). Reload sample replaces that file with the latest demo. Remove sample deletes that file locally — a blank company takes its place if it was the only one. Restore last local copy brings the last automatic snapshot back without Reload sample. Start blank clears the company you are in, not the others.
+                    Pacific Harbor Trading is the default sample (5 years: 2022–2026 reconciled & closed through Nov 2026 with live Dec 2026 activity, 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK safekeeping accounts, grouped check receipts, and VATable recurring schedules). Reload sample replaces that file with the latest demo. Remove sample deletes that file locally — a blank company takes its place if it was the only one. Restore last local copy brings the last automatic snapshot back without Reload sample. Start blank clears the company you are in, not the others.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-3">
@@ -1066,10 +1066,13 @@ function SettingsPage() {
                             { yieldFirst: !isMobileOrAndroid() },
                           );
                           const folder = getBackupFolderName();
+                          const androidLoc = consumeLastAndroidSaveLocation();
                           if (how === "fallback-saved" || how === "fallback-downloaded") {
                             toast.message(
                               how === "fallback-saved"
-                                ? "Couldn't write to Backup folder — used the save picker instead"
+                                ? androidLoc
+                                  ? `Couldn't write to Backup folder — saved to ${androidLoc} instead`
+                                  : "Couldn't write to Backup folder — used the save picker instead"
                                 : "Couldn't write to Backup folder — downloaded instead",
                             );
                           } else {
@@ -1077,7 +1080,9 @@ function SettingsPage() {
                               how === "folder"
                                 ? `Company file saved to ${folder ?? "the backup folder"}.`
                                 : how === "saved"
-                                  ? "Company file saved."
+                                  ? androidLoc
+                                    ? `Company file saved to ${androidLoc}.`
+                                    : "Company file saved."
                                   : "Company file downloaded.";
                             toast.success(msg);
                           }
@@ -1105,7 +1110,7 @@ function SettingsPage() {
                   <input
                     ref={fileRef}
                     type="file"
-                    accept="application/json"
+                    accept=".json,application/json,text/plain"
                     className="hidden"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
@@ -1129,7 +1134,7 @@ function SettingsPage() {
                   <input
                     ref={mergeRef}
                     type="file"
-                    accept="application/json"
+                    accept=".json,application/json,text/plain"
                     className="hidden"
                     onChange={async (e) => {
                       const file = e.target.files?.[0];
@@ -1199,7 +1204,7 @@ function SettingsPage() {
           booksConfirm?.kind === "blank"
             ? "Clears the open company. Banks and entries in this file go away. Other companies stay. Restore last local copy can bring it back."
             : booksConfirm?.kind === "reload"
-              ? "Replaces Pacific Harbor with the 5-year sample (2022–2026: 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK safekeeping). Other companies stay. Unsaved edits in the sample file are lost."
+              ? "Replaces Pacific Harbor with the 5-year sample (2022–2026 reconciled & closed through Nov 2026 with live Dec 2026 activity, 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK safekeeping). Other companies stay. Unsaved edits in the sample file are lost."
               : booksConfirm?.kind === "restore"
                 ? localStamp
                   ? `Replaces the open company with the snapshot from ${new Date(localStamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}. If you removed this company, it comes back. A downloaded JSON is not required.`
@@ -1543,8 +1548,8 @@ function RecurringCard() {
         <div className="min-w-0 flex-1 space-y-1.5">
           <CardTitle>Recurring</CardTitle>
           <OptionsDescMore>
-            Rent and payroll as documents you post, not seed rows. Post due writes a check (or bill) and rolls the next
-            date forward one month.
+            Scheduled templates for recurring rent, utilities, and expenses. Post due creates a real check or bill and
+            rolls the next date forward one month.
           </OptionsDescMore>
         </div>
         <div className="flex flex-wrap items-center gap-2 no-print">
@@ -2105,7 +2110,11 @@ function BackupFolderPanel() {
           ) : null}
         </div>
       ) : (
-        <p className="text-xs text-muted-foreground">Folder picker isn’t available on this device — use Save company file (download).</p>
+        <p className="text-xs text-muted-foreground">
+          {hasAndroidBridge()
+            ? "Android lets you choose a save folder each time you tap Save company file."
+            : "Folder picker isn’t available on this device — use Save company file (download)."}
+        </p>
       )}
     </div>
   );
@@ -2262,7 +2271,7 @@ function StoragePanel() {
         <input
           ref={yearFileRef}
           type="file"
-          accept="application/json,.json"
+          accept=".json,application/json,text/plain"
           className="hidden"
           onChange={async (event) => {
             const file = event.target.files?.[0];
@@ -2287,10 +2296,14 @@ function StoragePanel() {
         open={purging}
         title="Pack this closed year?"
         body={`Moves closed activity through ${through} out of this file and downloads a year file. Open items, budgets, and the roster stay. Balances stay the same. Restore that file to bring the year back.`}
-        confirmLabel="Pack year"
+        confirmLabel={packingYear ? "Packing…" : "Pack year"}
         requirePhrase="PACK"
-        onClose={() => setPurging(false)}
+        busy={packingYear}
+        onClose={() => {
+          if (!packingYear) setPurging(false);
+        }}
         onConfirm={() => {
+          if (packingYear) return;
           setPackingYear(true);
           void withBusyStatus(
             "Packing closed year archive…",
@@ -2301,6 +2314,7 @@ function StoragePanel() {
                 () => saveCompanyFile(yearArchiveFilename(preview.archive), yearArchivePayload(preview.archive)),
                 () => purgeClosedThrough(through),
               );
+              const androidLoc = consumeLastAndroidSaveLocation();
               if (!result.packed) {
                 toast.error("The year file downloaded, but the save could not be confirmed, so nothing was packed.");
                 setPurging(false);
@@ -2308,7 +2322,7 @@ function StoragePanel() {
               }
               const packed = result.packed;
               toast.success(
-                `Packed ${packed.removed} entries. This file ${formatBytes(packed.beforeBytes)} → ${formatBytes(packed.afterBytes)}.`,
+                `Packed ${packed.removed} entries${androidLoc ? ` (saved to ${androidLoc})` : ""}. This file ${formatBytes(packed.beforeBytes)} → ${formatBytes(packed.afterBytes)}.`,
               );
               setPurging(false);
             } catch (err) {

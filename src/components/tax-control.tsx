@@ -65,27 +65,28 @@ export function TaxControl({
 
   return (
     <div className={cn("grid gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2", className)}>
-      <label className="flex min-h-11 sm:min-h-9 cursor-pointer items-center justify-between gap-2 text-sm">
-        <span className="flex items-center gap-2.5 font-medium">
-          <Switch
-            checked={checked}
-            disabled={disabled}
-            onCheckedChange={(next) => {
-              onCheckedChange(next);
-              if (next && !(taxRate > 0) && displayDefault > 0) {
-                onTaxRateChange(displayDefault);
-              }
-            }}
-            aria-label={label}
-          />
+      <label className="flex min-h-11 sm:min-h-9 cursor-pointer items-center justify-between gap-3 text-sm">
+        <span className="flex min-w-0 items-center gap-2 font-medium">
           <span>
             {label}
             {!checked && displayDefault > 0 ? ` (${displayDefault}%)` : ""}
           </span>
+          {checked && activeRate > 0 ? (
+            <span className="tabular-nums text-xs font-normal text-muted-foreground">{activeRate}%</span>
+          ) : null}
         </span>
-        {checked && activeRate > 0 ? (
-          <span className="tabular-nums text-xs text-muted-foreground">{activeRate}%</span>
-        ) : null}
+        <Switch
+          className="shrink-0"
+          checked={checked}
+          disabled={disabled}
+          onCheckedChange={(next) => {
+            onCheckedChange(next);
+            if (next && !(taxRate > 0) && displayDefault > 0) {
+              onTaxRateChange(displayDefault);
+            }
+          }}
+          aria-label={label}
+        />
       </label>
 
       {checked ? (

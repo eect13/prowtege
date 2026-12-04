@@ -652,7 +652,7 @@ function ReceiptsPage() {
             <DialogDescription>Named or walk-in sale. Debits the bank, credits income.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Date">
                 <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
               </Field>
@@ -719,7 +719,7 @@ function ReceiptsPage() {
               onChange={(lines) => setForm({ ...form, lines })}
               dragEnabled={dragEnabled}
             />
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Tender">
                 <Select
                   value={form.method}

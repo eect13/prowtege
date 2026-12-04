@@ -152,21 +152,21 @@ describe("v5.8 production readiness invariants", () => {
     const ap = findAccount(data, "2000")!;
     const bankGl = data.accounts.find((a) => a.bankId === activeBank.id)!;
     expect(() =>
-      issueCheck(data, { bankId: activeBank.id, payee: "Test", accountId: ar.id, amount: 1000, issueDate: "2026-11-20" }),
-    ).toThrow();
+      issueCheck(data, { bankId: activeBank.id, payee: "Test", accountId: ar.id, amount: 1000, issueDate: "2026-12-04" }),
+    ).toThrow(/subledger|control|receivable/i);
     expect(() =>
-      addExpense(data, { date: "2026-11-20", bankId: activeBank.id, amount: 1000, accountId: ap.id }),
-    ).toThrow();
+      addExpense(data, { date: "2026-12-04", bankId: activeBank.id, amount: 1000, accountId: ap.id }),
+    ).toThrow(/subledger|control|payable/i);
     expect(() =>
-      addExpense(data, { date: "2026-11-20", bankId: activeBank.id, amount: 1000, accountId: bankGl.id }),
-    ).toThrow();
+      addExpense(data, { date: "2026-12-04", bankId: activeBank.id, amount: 1000, accountId: bankGl.id }),
+    ).toThrow(/bank|transfer/i);
   });
 
   it("preserves bank GL code uniqueness & closed-period lock on mergeBooks, multi-batch archive, and open-period audit", () => {
     const local = createSeed();
     let incoming = createSeed();
     // Create an extra bank on incoming so its bank GL code stays unique upon merge.
-    incoming = addBank(incoming, { id: "bank-extra-inc", name: "Branch Incoming", accountNumber: "999", openingBalance: 25000, date: "2026-11-15" });
+    incoming = addBank(incoming, { id: "bank-extra-inc", name: "Branch Incoming", accountNumber: "999", openingBalance: 25000, date: "2026-12-04" });
     const merged = mergeBooks(local, incoming);
     const bankAccts = merged.data.accounts.filter((a) => Boolean(a.bankId));
     const codes = new Set(bankAccts.map((a) => a.code));

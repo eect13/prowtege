@@ -281,7 +281,7 @@ function PartyCashSaleDialog({
             <DialogDescription>Debits the bank and credits income. Does not change the open balance.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Date">
                 <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
               </Field>
@@ -294,7 +294,7 @@ function PartyCashSaleDialog({
                 />
               </Field>
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Tender">
                 <Select value={form.method} onValueChange={(v) => setForm({ ...form, method: v as ReceiptMethod })}>
                   <SelectTrigger>
@@ -408,7 +408,7 @@ function PartyBillDialog({
           <DialogDescription>Posts expense and accounts payable when you save.</DialogDescription>
         </DialogHeader>
         <div className="grid gap-4">
-          <div className="grid grid-cols-2 gap-2 sm:gap-3">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
             <Field label="Bill date">
               <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
             </Field>
@@ -420,7 +420,7 @@ function PartyBillDialog({
             <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
           </Field>
           {data.settings.taxEnabled ? (
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-[1fr_5.5rem] gap-2">
               <Field label="Tax mode">
                 <Select value={form.taxMode} onValueChange={(v) => setForm({ ...form, taxMode: v as "exclusive" | "inclusive" })}>
                   <SelectTrigger>
@@ -625,7 +625,7 @@ function PartyCheckDialog({
                 placeholder="Type a bank"
               />
             </Field>
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Check number">
                 <Input
                   value={form.checkNumber}

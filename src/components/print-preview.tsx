@@ -13,6 +13,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ChevronLeft, ChevronRight, Columns2, FileText, Minus, Plus, Printer, Rows3, X } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -428,36 +429,52 @@ type AndroidPrintWindow = Window & {
   __PROWTEGE_ANDROID__?: {
     printWebView?: (jobName: string) => void;
   };
+  __prowtegeAndroidPrintFinished?: () => void;
 };
 
 export function triggerSystemPrint(jobName?: string, onRestore?: () => void) {
   let restored = false;
+  let fallbackTimer = 0;
+  const w = window as AndroidPrintWindow;
   const finish = () => {
     if (restored) return;
     restored = true;
+    if (fallbackTimer) window.clearTimeout(fallbackTimer);
     window.removeEventListener("afterprint", finish);
-    window.removeEventListener("focus", finish);
+    window.removeEventListener("focus", onFocus);
     document.removeEventListener("visibilitychange", onVis);
+    if (w.__prowtegeAndroidPrintFinished === finish) {
+      delete w.__prowtegeAndroidPrintFinished;
+    }
     onRestore?.();
   };
-  const onVis = () => {
-    if (document.visibilityState === "visible") window.setTimeout(finish, 120);
+  const onFocus = () => {
+    if (document.visibilityState === "visible") window.setTimeout(finish, 200);
   };
-  const androidPrint = (window as AndroidPrintWindow).__PROWTEGE_ANDROID__?.printWebView;
-  if (typeof androidPrint === "function") {
-    window.addEventListener("focus", finish);
+  const onVis = () => {
+    if (document.visibilityState === "visible") window.setTimeout(finish, 200);
+  };
+  const androidBridge = w.__PROWTEGE_ANDROID__;
+  if (androidBridge && typeof androidBridge.printWebView === "function") {
+    w.__prowtegeAndroidPrintFinished = finish;
+    window.addEventListener("focus", onFocus);
     document.addEventListener("visibilitychange", onVis);
-    window.setTimeout(finish, 1200);
+    // Only restore via fallback timer if the page is still visible (print spooler never took focus).
+    fallbackTimer = window.setTimeout(() => {
+      if (document.visibilityState === "visible") finish();
+    }, 15_000);
     try {
-      androidPrint(jobName || document.title || "Prowtege");
-    } catch {
+      // IMPORTANT: Call directly on androidBridge so `this === androidBridge` for Android Gin Java Bridge.
+      androidBridge.printWebView(jobName || document.title || "Prowtege");
+    } catch (err) {
       finish();
+      toast.error(err instanceof Error ? err.message : "Could not open Android print dialog.");
     }
     return;
   }
   window.addEventListener("afterprint", finish);
   // Safety fallback for mobile WebViews where window.print() is a silent no-op and never fires afterprint.
-  window.setTimeout(finish, 3000);
+  fallbackTimer = window.setTimeout(finish, 3000);
   try {
     window.print();
   } catch {

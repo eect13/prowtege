@@ -605,7 +605,7 @@ function ChecksPage() {
                 placeholder="Type a bank"
               />
             </Field>
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Check number">
                 <Input
                   value={form.checkNumber}
@@ -634,7 +634,7 @@ function ChecksPage() {
                 }}
               />
             </Field>
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Date">
                 <DateInput
                   value={form.issueDate}

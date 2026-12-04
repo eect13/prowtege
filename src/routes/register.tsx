@@ -730,7 +730,7 @@ function RegisterPage() {
             </div>
           );
         })() : null}
-      <section className="register-summary flex flex-wrap items-center justify-start gap-x-5 gap-y-1 text-left text-xs">
+      <section className="register-summary flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-center text-xs sm:justify-start sm:text-left">
         <span>
           In <Money amount={stats.inflow} currency={data.settings.currency} className="text-credit font-medium" />
         </span>
@@ -1037,7 +1037,10 @@ function RegisterBankTabs({
   }
 
   return (
-    <ScrollableTabStrip className="no-print mb-3">
+    <ScrollableTabStrip
+      className="register-bank-strip no-print mb-3 mx-auto w-fit max-w-full rounded-full bg-muted sm:mx-0"
+      listClassName="p-0"
+    >
       <div className="register-bank-tabs" role="tablist" aria-label="Bank">
         <button
           type="button"

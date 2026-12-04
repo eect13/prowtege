@@ -682,7 +682,9 @@ export function AppShell({
             className={cn(
               "app-page-head no-print flex flex-col gap-3",
               compact ? "mb-3" : "mb-4 sm:mb-6",
-              align === "center" ? "items-stretch text-left sm:items-center sm:text-center" : "sm:flex-row sm:items-end sm:justify-between",
+              align === "center"
+                ? "items-center text-center"
+                : "items-center text-center sm:flex-row sm:items-end sm:justify-between sm:text-left",
             )}
           >
             <div className="min-w-0 flex-1">
@@ -695,7 +697,12 @@ export function AppShell({
                 {title}
               </h1>
               {description ? (
-                <p className={cn("app-page-hint mt-1 text-sm text-muted-foreground", align === "center" ? "mx-auto max-w-2xl" : "max-w-2xl")}>
+                <p
+                  className={cn(
+                    "app-page-hint mt-1 text-sm text-muted-foreground",
+                    align === "center" ? "mx-auto max-w-2xl" : "mx-auto max-w-2xl sm:mx-0",
+                  )}
+                >
                   {description}
                 </p>
               ) : null}

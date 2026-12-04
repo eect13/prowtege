@@ -17,7 +17,7 @@ describe("v5.3.0 hardening: delta IPC, single-pass forecast, and reconcile snaps
       bankId: bank.id,
       checkNumber: "9901A",
       payee: "Delta Test Utility",
-      issueDate: "2026-11-20",
+      issueDate: "2026-12-04",
       amount: 12_500,
       accountId: exp.id,
       memo: "Minimal delta test",

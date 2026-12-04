@@ -785,7 +785,7 @@ function BanksPage() {
             <DialogDescription>Online transfers, cash deposits, and expenses that are not checks.</DialogDescription>
           </DialogHeader>
           <div className="grid gap-3">
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Bank">
                 <BankCombo
                   valueId={moneyForm.bankId}
@@ -808,7 +808,7 @@ function BanksPage() {
                 </Select>
               </Field>
             </div>
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Date">
                 <DateInput value={moneyForm.date} onChange={(date) => setMoneyForm({ ...moneyForm, date })} />
               </Field>

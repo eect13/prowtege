@@ -81,8 +81,8 @@ describe("Phase 3 index cache & cached formatters", () => {
     // Mutate books -> new FinanceData reference invalidates WeakMap entry automatically
     const next = createInvoice(seed, {
       customerId: seed.customers[0].id,
-      date: "2026-10-15",
-      dueDate: "2026-10-30",
+      date: "2026-12-03",
+      dueDate: "2026-12-18",
       lines: [{ id: "l1", description: "Phase 3 consulting", quantity: 2, unitPrice: 25_000 }],
       status: "sent",
     });

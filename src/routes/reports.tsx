@@ -86,6 +86,36 @@ const PL_CHIPS = [
 ] as const;
 const PL_VIS_IDS = PL_CHIPS.map((c) => c.id);
 
+const EMPTY_BS: BalanceSheetReport = {
+  assets: [],
+  liabilities: [],
+  equity: [],
+  totalAssets: 0,
+  totalLiabilities: 0,
+  totalEquity: 0,
+  currentEarnings: 0,
+  totalLiabilitiesAndEquity: 0,
+  balanced: true,
+};
+const EMPTY_CF: CashFlowReport = {
+  beginningCash: 0,
+  endingCash: 0,
+  netChange: 0,
+  operating: [],
+  investing: [],
+  financing: [],
+  netOperating: 0,
+  netInvesting: 0,
+  netFinancing: 0,
+  reconciled: true,
+};
+const EMPTY_PL: ReturnType<typeof incomeStatement> = {
+  income: 0,
+  expense: 0,
+  net: 0,
+  byAccount: [],
+};
+
 function ReportsPage() {
   const data = useFinanceData();
   const settings = data.settings;
@@ -145,35 +175,6 @@ function ReportsPage() {
   const [ageSortVal, setAgeSortVal] = useState("due:asc");
   const [tbSortVal, setTbSortVal] = useState("account:asc");
   const [plSortVal, setPlSortVal] = useState("account:asc");
-const EMPTY_BS: BalanceSheetReport = {
-  assets: [],
-  liabilities: [],
-  equity: [],
-  totalAssets: 0,
-  totalLiabilities: 0,
-  totalEquity: 0,
-  currentEarnings: 0,
-  totalLiabilitiesAndEquity: 0,
-  balanced: true,
-};
-const EMPTY_CF: CashFlowReport = {
-  beginningCash: 0,
-  endingCash: 0,
-  netChange: 0,
-  operating: [],
-  investing: [],
-  financing: [],
-  netOperating: 0,
-  netInvesting: 0,
-  netFinancing: 0,
-  reconciled: true,
-};
-const EMPTY_PL: ReturnType<typeof incomeStatement> = {
-  income: 0,
-  expense: 0,
-  net: 0,
-  byAccount: [],
-};
 
   const tb = useMemo(() => (tab === "tb" ? trialBalance(data, asOf) : []), [tab, data, asOf]);
   const plFrom = useMemo(() => {
@@ -370,7 +371,7 @@ const EMPTY_PL: ReturnType<typeof incomeStatement> = {
                                 Credit: r.credit / 100,
                               }))
             }
-            visible={tab === "tb" ? tbVis.on : tab === "pl" ? plVis.on : undefined}
+            visible={tab === "aging" ? ageVis.on : tab === "tb" ? tbVis.on : tab === "pl" ? plVis.on : undefined}
           />
           <Button asChild variant="outline">
             <Link to="/forecast">Daily bank balances</Link>
@@ -383,7 +384,7 @@ const EMPTY_PL: ReturnType<typeof incomeStatement> = {
       }
     >
       <CpaHealthCard data={data} asOf={asOf} className="mb-4" />
-      <div className="mb-4 max-w-xs">
+      <div className="mb-4 w-full sm:max-w-xs">
         <p className="mb-1 text-xs text-muted-foreground">As of</p>
         <DateInput value={asOf} onChange={setAsOf} />
       </div>
@@ -2095,7 +2096,7 @@ function VatPanel({ asOf, currency, birExports, genericVat }: { asOf: string; cu
         title="VAT summary"
         actions={
           birExports ? (
-            <CsvButton filename={`vat-summary-${asOf}.csv`} rows={vatSummaryRows(data, asOf)} label="Export VAT CSV" />
+            <CsvButton filename={`vat-summary-${asOf}.csv`} rows={() => vatSummaryRows(data, asOf)} label="Export VAT CSV" />
           ) : undefined
         }
         rows={vatRows}
@@ -2210,12 +2211,12 @@ function PayrollPanel({
             <>
               <CsvButton
                 filename={`1601c-withholding-${year}.csv`}
-                rows={withholding1601cRows(data, from, asOf)}
+                rows={() => withholding1601cRows(data, from, asOf)}
                 label="Export 1601-C CSV"
               />
               <CsvButton
                 filename={`1601c-monthly-${year}.csv`}
-                rows={monthly1601}
+                rows={() => monthly1601}
                 label="Export monthly WHT"
               />
             </>
@@ -2223,14 +2224,14 @@ function PayrollPanel({
           {show13th ? (
             <CsvButton
               filename={`13th-month-${year}.csv`}
-              rows={thirteenthMonthCsvRows(data, year, asOf)}
+              rows={() => thirteenthMonthCsvRows(data, year, asOf)}
               label="Export 13th month"
             />
           ) : null}
           {roster ? (
             <CsvButton
               filename={`payroll-roster-estimate-${year}.csv`}
-              rows={rosterStatutoryCsvRows(roster)}
+              rows={() => rosterStatutoryCsvRows(roster)}
               label="Export roster estimate"
             />
           ) : null}

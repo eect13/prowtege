@@ -13,7 +13,7 @@ describe("Pacific Harbor sample", () => {
   const data = createSeed();
   const docs = data.invoices.length + data.bills.length + data.receipts.length + data.checks.length;
 
-  it("is a 5-year Philippine trading house with 5 banks + 5 -SK vaults, 100 customers, 50 vendors, 30 staff, and 4 closed years", () => {
+  it("is a 5-year Philippine trading house with 5 banks + 5 -SK vaults, 100 customers, 50 vendors, 30 staff, reconciled & closed through Nov 2026", () => {
     assert.equal(data.settings.companyName, "Pacific Harbor Trading");
     assert.equal(data.customers.length, 100, `customers ${data.customers.length}`);
     assert.equal(data.vendors.length, 50, `vendors ${data.vendors.length}`);
@@ -21,9 +21,9 @@ describe("Pacific Harbor sample", () => {
     assert.ok(data.employees.some((e) => e.active === false), "one inactive employee");
     assert.ok(data.employees.filter((e) => e.payType === "hourly").length >= 5, "hourly mix");
     assert.ok(docs >= 2000, `documents ${docs}`);
-    assert.equal(data.settings.closedThrough, "2025-12-31");
-    assert.equal(data.closeHistory.length, 4);
-    assert.equal(data.reconHistory.length, 40);
+    assert.equal(data.settings.closedThrough, "2026-11-30");
+    assert.equal(data.closeHistory.length, 15);
+    assert.equal(data.reconHistory.length, 150);
     assert.equal(data.banks.length, 10);
     assert.equal(data.banks.filter((b) => !b.isSafekeeping).length, 5);
     assert.equal(data.banks.filter((b) => b.isSafekeeping).length, 5);

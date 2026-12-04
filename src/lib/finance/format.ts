@@ -267,7 +267,10 @@ export function dueDateFromTerms(issueDateIso: string, terms?: string): string {
     const m0 = Number(mIso[2]);
     return `${String(y0).padStart(4, "0")}-${String(m0).padStart(2, "0")}-${String(daysInMonth(y0, m0)).padStart(2, "0")}`;
   }
-  const netMatch = /net\s*(\d{1,3})/i.exec(raw) ?? /^\s*(\d{1,3})\s*(?:days?|d)?\s*$/i.exec(raw);
+  const netMatch =
+    /net\s*(\d{1,3})/i.exec(raw) ??
+    /^\s*(\d{1,3})\s*(?:days?|d)?\s*$/i.exec(raw) ??
+    /(\d{1,3})\s*days?\b/i.exec(raw);
   if (netMatch) {
     const days = Math.max(0, Math.min(3650, Number(netMatch[1]) || 0));
     return addDaysIso(issueDateIso, days);

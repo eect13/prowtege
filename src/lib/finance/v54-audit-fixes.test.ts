@@ -26,9 +26,11 @@ describe("v5.4.0 audit fixes: Reconcile after Close/Pack, closed-override sync, 
   it("Bug #1: reconcileSnapshot separates latest statement from prior statement on finished/close date", () => {
     const data = createSeed();
     const bdo = data.banks.find((b) => b.nickname === "BDO")!;
-    const snapOnClose = reconcileSnapshot(data, bdo.id, "2025-12-31");
-    expect(snapOnClose.latest?.statementDate).toBe("2025-12-31");
-    expect(snapOnClose.last?.statementDate).toBe("2024-12-31");
+    const snapOnClose = reconcileSnapshot(data, bdo.id, "2026-11-30");
+    expect(snapOnClose.latest?.statementDate).toBe("2026-11-30");
+    expect(snapOnClose.last?.statementDate).toBe("2026-10-31");
+    const snapOn2025 = reconcileSnapshot(data, bdo.id, "2025-12-31");
+    expect(snapOn2025.last?.statementDate).toBe("2024-12-31");
   });
 
   it("Bug #2: editing a closed-period transaction refreshes closeHistory snapshots so Register, Forecast, and GL stay exact", () => {

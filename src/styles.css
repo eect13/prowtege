@@ -422,15 +422,15 @@
     max-width: 100%;
     overflow-x: auto;
     overflow-y: clip;
-    padding-block: 4px;
-    margin-block: -4px;
-    padding-inline: 4px;
+    padding-block: 5px;
+    margin-block: -5px;
+    padding-inline: 5px;
     -webkit-overflow-scrolling: touch;
   }
 
   @media (min-width: 640px) {
     .page-scroll-x {
-      margin-inline: -4px;
+      margin-inline: -5px;
     }
   }
 
@@ -1392,11 +1392,15 @@
   }
 
   .scrollable-tabs-wrap .register-bank-tabs {
+    flex: 0 0 auto;
     width: max-content;
-    min-width: 100%;
+    min-width: 0;
     max-width: none;
     overflow: visible;
-    justify-content: safe center;
+    background: transparent;
+    border-radius: 0;
+    padding: 0.3125rem;
+    justify-content: flex-start;
   }
 
   .register-bank-tabs::-webkit-scrollbar {
@@ -1420,7 +1424,7 @@
 
   .register-bank-tabs button:focus-visible {
     outline: 2px solid var(--color-ring);
-    outline-offset: 2px;
+    outline-offset: -2px;
   }
 
   .register-bank-tabs button.is-on,
@@ -3124,9 +3128,27 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
   filter: brightness(0.97);
 }
 
-/* Sonner: keep toast host out of the lower-right on mobile (ghost square). */
+/* Sonner: keep toast host out of the lower-right on mobile (ghost square) and place close X cleanly inside top-right. */
 [data-sonner-toaster] {
   background: transparent !important;
+}
+[data-sonner-toast]:has([data-close-button]) {
+  padding-right: 2.5rem !important;
+}
+[data-sonner-toast] [data-close-button] {
+  left: auto !important;
+  right: 0.5rem !important;
+  top: 0.5rem !important;
+  transform: none !important;
+  width: 1.5rem !important;
+  height: 1.5rem !important;
+  border-color: var(--color-border) !important;
+  background: var(--color-card) !important;
+  color: var(--color-muted-foreground) !important;
+}
+[data-sonner-toast] [data-close-button]:hover {
+  background: var(--color-accent) !important;
+  color: var(--color-foreground) !important;
 }
 [data-sonner-toaster]:not(:has([data-sonner-toast])) {
   width: 0 !important;
@@ -3470,8 +3492,8 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
     min-width: 2.25rem !important;
   }
   .page-scroll-x {
-    margin-inline: -0.15rem;
-    padding-inline: 0.15rem;
+    margin-inline: -0.3125rem;
+    padding-inline: 0.3125rem;
   }
 }
 
@@ -7020,7 +7042,7 @@ button.party-card-row {
   }
   .dialog-header {
     margin: 0 -0.875rem 0.625rem !important;
-    padding: 0.75rem 3.25rem 0.625rem !important;
+    padding: 0.75rem 3rem 0.625rem !important;
   }
   .dialog-close-btn {
     top: 0.375rem !important;
@@ -7087,9 +7109,9 @@ button.party-card-row {
     display: none !important;
   }
   .register-toolbar-actions > .filter-pills {
-    flex: 1 0 100% !important;
-    max-width: max-content !important;
-    width: auto !important;
+    flex: 0 1 auto !important;
+    max-width: 100% !important;
+    width: fit-content !important;
     margin-inline: auto;
     justify-content: safe center;
     flex-wrap: nowrap !important;
@@ -7299,7 +7321,7 @@ html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
 .options-console {
   display: grid;
   gap: 1.25rem;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   align-items: start;
 }
 
@@ -7307,11 +7329,17 @@ html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
   display: flex;
   flex-wrap: nowrap;
   justify-content: safe center;
+  min-width: 0;
+  max-width: 100%;
   gap: 0.4rem;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   padding: 0.375rem;
   scrollbar-width: none;
+}
+.options-nav-mobile::after {
+  content: "";
+  flex: 0 0 0.375rem;
 }
 .options-nav-mobile::-webkit-scrollbar {
   display: none;
