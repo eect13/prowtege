@@ -222,7 +222,7 @@ export function PartyTxnTable({
           onPreset={period.applyPreset}
           onDateFrom={period.setDateFrom}
           onDateTo={period.setDateTo}
-          defaultPreset="month"
+          defaultPreset="all"
           selects={typeSelect ? [typeSelect] : []}
           sortValue={`${sort.key}:${sort.dir}`}
           sortOptions={TXN_SORT}
@@ -1222,6 +1222,9 @@ function PartySplit({
           </DialogHeader>
           {createFields}
           <DialogFooter>
+            <Button variant="outline" onClick={onCloseCreate}>
+              Cancel
+            </Button>
             <Button onClick={onSaveCreate}>Save</Button>
           </DialogFooter>
         </DialogContent>
@@ -1357,7 +1360,11 @@ function CustomerDetails({
           <Printer />
           Statement
         </Button>
-        <Button variant="ghost" onClick={() => setDeleting(true)}>
+        <Button
+          variant="ghost"
+          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+          onClick={() => setDeleting(true)}
+        >
           Delete
         </Button>
       </div>
@@ -1460,7 +1467,11 @@ function VendorDetails({
         >
           Save
         </Button>
-        <Button variant="ghost" onClick={() => setDeleting(true)}>
+        <Button
+          variant="ghost"
+          className="text-destructive hover:bg-destructive/10 hover:text-destructive"
+          onClick={() => setDeleting(true)}
+        >
           Delete
         </Button>
       </div>

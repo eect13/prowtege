@@ -319,7 +319,7 @@ export function CashCalendar() {
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
-            <div className="inline-flex h-11 items-center rounded-xl bg-muted p-1" role="group" aria-label="Calendar view mode">
+            <div className="inline-flex h-11 items-center rounded-full bg-muted p-1" role="group" aria-label="Calendar view mode">
               {(["month", "week", "agenda"] as const).map((m) => (
                 <button
                   key={m}
@@ -327,7 +327,7 @@ export function CashCalendar() {
                   aria-pressed={viewMode === m}
                   onClick={() => setViewMode(m)}
                   className={cn(
-                    "min-h-9 rounded-lg px-2.5 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                    "min-h-9 rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     viewMode === m ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
@@ -365,11 +365,11 @@ export function CashCalendar() {
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Filter payee"
               aria-label="Filter calendar"
-              className="h-9 min-h-9 pl-9"
+              className="h-11 min-h-11 pl-9 sm:h-9 sm:min-h-9"
             />
           </div>
           <Select value={type} onValueChange={(v) => setType(v as CashTypeFilter)}>
-            <SelectTrigger className="h-9 min-h-9" aria-label="Filter by type">
+            <SelectTrigger className="h-11 min-h-11 sm:h-9 sm:min-h-9" aria-label="Filter by type">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -381,7 +381,7 @@ export function CashCalendar() {
             </SelectContent>
           </Select>
           <Select value={effectiveBankId} onValueChange={setBankId}>
-            <SelectTrigger className="h-9 min-h-9" aria-label="Filter by bank">
+            <SelectTrigger className="h-11 min-h-11 sm:h-9 sm:min-h-9" aria-label="Filter by bank">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -476,7 +476,8 @@ export function CashCalendar() {
                                 type="button"
                                 size="icon"
                                 variant="ghost"
-                                className="size-8 shrink-0"
+                                data-row-action-btn
+                                className="size-11 shrink-0 sm:size-8"
                                 aria-label={`Move ${line.party} to date`}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -772,7 +773,7 @@ function DayPanel({
   const inflow = lines.reduce((s, l) => s + l.deposit, 0);
   const outflow = lines.reduce((s, l) => s + l.payment, 0);
   return (
-    <div className="rounded-2xl bg-card elevation lg:sticky lg:top-24">
+    <div className="rounded-2xl bg-card elevation lg:sticky lg:top-4">
       <div className="border-b border-border px-4 py-3">
         <p className="font-medium">{formatDate(date)}</p>
         <p className="mt-1 text-xs text-muted-foreground">
@@ -788,7 +789,7 @@ function DayPanel({
       {lines.length === 0 ? (
         <p className="px-4 py-5 text-center text-sm text-muted-foreground">No cash transactions on this day.</p>
       ) : (
-        <ul className="max-h-[calc(100vh-12rem)] overflow-y-auto">
+        <ul className="max-h-[calc(100dvh-8rem)] overflow-y-auto">
           {lines.map((line) => {
             const bank = banksById.get(line.bankId);
             const movable = canReschedule(line);

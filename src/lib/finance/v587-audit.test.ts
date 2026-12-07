@@ -275,7 +275,7 @@ describe("v5.8.7 audit suite: Android Gin bridge binding, Dec 2026 seed realism,
     ).toThrow(/same customer/i);
   });
 
-  it("keeps pack-android.mjs and MainActivity.kt in parity at prowtege-android-activity-v9", () => {
+  it("keeps pack-android.mjs and MainActivity.kt in parity at prowtege-android-activity-v10", () => {
     const pack = readFileSync(resolve(process.cwd(), "scripts", "pack-android.mjs"), "utf8");
     const kt = readFileSync(
       resolve(
@@ -296,7 +296,9 @@ describe("v5.8.7 audit suite: Android Gin bridge binding, Dec 2026 seed realism,
     );
 
     for (const token of [
-      "prowtege-android-activity-v9",
+      "prowtege-android-activity-v10",
+      "ByteArrayOutputStream",
+      "isDestroyed || isFinishing",
       "createDocumentLauncher",
       "writeBytesToSafUri",
       "DocumentsContract.deleteDocument",

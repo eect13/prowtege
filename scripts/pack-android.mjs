@@ -966,7 +966,7 @@ function ensureAndroidProguardRules() {
  * DownloadListener, and chunked native Android SAF ("Save As") + Downloads fallback + PrintManager JS bridge.
  */
 function patchAndroidMainActivity() {
-  const marker = "prowtege-android-activity-v9";
+  const marker = "prowtege-android-activity-v10";
   const appSrc = join(GEN, "app", "src", "main");
   if (!existsSync(appSrc)) {
     console.log("  Skipping MainActivity patch (gen/android missing).");
@@ -1025,6 +1025,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicReference
@@ -1040,7 +1041,7 @@ class MainActivity : TauriActivity() {
   )
 
   private var activeWebView: WebView? = null
-  private val chunkBuffers = ConcurrentHashMap<String, StringBuilder>()
+  private val chunkBuffers = ConcurrentHashMap<String, ByteArrayOutputStream>()
   private val pendingSave = AtomicReference<PendingSave?>(null)
 
   private val createDocumentLauncher =
@@ -1091,20 +1092,25 @@ class MainActivity : TauriActivity() {
   }
 
   private fun dispatchSaveResult(webView: WebView, callbackId: String, status: String, errorMsg: String) {
-    if (callbackId.isBlank()) return
+    if (callbackId.isBlank() || isDestroyed || isFinishing) return
     val js = "window.__prowtegeAndroidSaveResult && window.__prowtegeAndroidSaveResult(" +
       JSONObject.quote(callbackId) + ", " +
       JSONObject.quote(status) + ", " +
       JSONObject.quote(errorMsg) + ");"
     runOnUiThread {
-      webView.evaluateJavascript(js, null)
+      if (!isDestroyed && !isFinishing) {
+        webView.evaluateJavascript(js, null)
+      }
     }
   }
 
   private fun dispatchPrintFinished(webView: WebView) {
+    if (isDestroyed || isFinishing) return
     val js = "window.__prowtegeAndroidPrintFinished && window.__prowtegeAndroidPrintFinished();"
     runOnUiThread {
-      webView.evaluateJavascript(js, null)
+      if (!isDestroyed && !isFinishing) {
+        webView.evaluateJavascript(js, null)
+      }
     }
   }
 
@@ -1277,12 +1283,17 @@ class MainActivity : TauriActivity() {
   inner class ProwtegeAndroidBridge(private val webView: WebView) {
     @JavascriptInterface
     fun beginSave(transferId: String) {
-      if (transferId.isNotBlank()) chunkBuffers[transferId] = StringBuilder()
+      if (transferId.isNotBlank()) chunkBuffers[transferId] = ByteArrayOutputStream()
     }
 
     @JavascriptInterface
     fun appendSaveChunk(transferId: String, chunk: String) {
-      if (transferId.isNotBlank()) chunkBuffers[transferId]?.append(chunk)
+      if (transferId.isBlank()) return
+      val buf = chunkBuffers[transferId] ?: return
+      val encoded = chunk.toByteArray(Charsets.UTF_8)
+      synchronized(buf) {
+        buf.write(encoded)
+      }
     }
 
     @JavascriptInterface
@@ -1297,7 +1308,8 @@ class MainActivity : TauriActivity() {
         dispatchSaveResult(webView, callbackId, "error", "Transfer buffer missing — please retry export.")
         return
       }
-      performSaveBytes(webView, filename, mime, buffer.toString().toByteArray(Charsets.UTF_8), callbackId)
+      val bytes = synchronized(buffer) { buffer.toByteArray() }
+      performSaveBytes(webView, filename, mime, bytes, callbackId)
     }
 
     @JavascriptInterface

@@ -8,6 +8,7 @@ import {
   incomeStatement,
   openPayables,
   openReceivables,
+  pendingChecksTotal,
   spendableCash,
   trialBalance,
 } from "./ledger";
@@ -101,14 +102,15 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
 
   // 5. Bank Book Cash vs Reconcile Snapshot Book Balance
   const byBank = bookByBankId(data, asOf);
-  const driftBanks: string[] = [];
+  const bookErrors: string[] = [];
+  const driftWarnings: string[] = [];
   let lateTotalCount = 0;
   for (const bank of data.banks) {
     if (bank.archived && (byBank[bank.id] ?? 0) === 0) continue;
     const snap = reconcileSnapshot(data, bank.id, asOf);
     const glBal = byBank[bank.id] ?? 0;
     if (snap.book !== glBal) {
-      driftBanks.push(`${bank.nickname} (book vs GL ${formatMoney(Math.abs(snap.book - glBal), currency)})`);
+      bookErrors.push(`${bank.nickname} (book vs GL ${formatMoney(Math.abs(snap.book - glBal), currency)})`);
     }
     const latestThrough = recsForBank(data, bank.id).filter((r) => r.statementDate <= asOf).at(-1);
     const anchorEnding =
@@ -119,7 +121,7 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
           : null;
     const bankDrift = anchorEnding !== null ? anchorEnding - snap.reconBeg : snap.drift;
     if (bankDrift !== 0) {
-      driftBanks.push(`${bank.nickname} (begin drift ${formatMoney(bankDrift, currency)})`);
+      driftWarnings.push(`${bank.nickname} (begin drift ${formatMoney(bankDrift, currency)})`);
     }
     const staleCount = snap.uncleared.filter((l) => {
       if (!l.date) return false;
@@ -128,26 +130,30 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
     }).length;
     lateTotalCount += staleCount;
   }
+  const allBankIssues = [...bookErrors, ...driftWarnings];
   checks.push({
     id: "bank-recon",
-    status: driftBanks.length === 0 ? "ok" : "warn",
+    status: bookErrors.length > 0 ? "error" : driftWarnings.length > 0 ? "warn" : "ok",
     title: "Bank book & reconciliation proof",
     detail:
-      driftBanks.length === 0
+      allBankIssues.length === 0
         ? "Every bank's register and GL cash account agree cleanly."
-        : `Check ${driftBanks.join("; ")}.`,
+        : `Check ${allBankIssues.join("; ")}.`,
     href: "/reconcile",
   });
 
   // 6. Spendable cash / overdraft warning
   const spendable = spendableCash(data, asOf);
+  const pendingOut = spendable < 0 ? pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true, asOf }) : 0;
   checks.push({
     id: "spendable",
     status: spendable < 0 ? "warn" : "ok",
     title: "Spendable cash",
     detail:
       spendable < 0
-        ? `Operating spendable cash is negative (${formatMoney(spendable, currency)}). Issued pending checks exceed bank cash.`
+        ? pendingOut > 0
+          ? `Operating spendable cash is negative (${formatMoney(spendable, currency)}) with ${formatMoney(pendingOut, currency)} in pending checks.`
+          : `Operating spendable cash is negative (${formatMoney(spendable, currency)}). Review bank outflows and transfers in Register.`
         : `Operating spendable cash is ${formatMoney(spendable, currency)}.`,
     href: "/register",
   });
@@ -159,7 +165,7 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
   dPrior.setUTCDate(dPrior.getUTCDate() - 1);
   const prevFyEnd = Number.isFinite(dPrior.getTime()) ? dPrior.toISOString().slice(0, 10) : priorEnd;
   const priorPl = incomeStatement(data, prevFyEnd, undefined, { excludeClosing: false });
-  const hasPriorActivity = priorPl.income !== 0 || priorPl.expense !== 0;
+  const hasPriorActivity = priorPl.byAccount.length > 0 || priorPl.income !== 0 || priorPl.expense !== 0;
   checks.push({
     id: "fiscal-close",
     status: hasPriorActivity ? "warn" : "ok",
@@ -170,7 +176,73 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
     href: "/close",
   });
 
-  // 8. 90+ day uncleared items advisory
+  // 8. Individual journal & account reference integrity
+  const accountIds = new Set(data.accounts.map((a) => a.id));
+  const journalIds = new Set(data.journals.map((j) => j.id));
+  const seenCodes = new Map<string, string>();
+  const duplicateCodes: string[] = [];
+  for (const a of data.accounts) {
+    if (!a.code) continue;
+    const prev = seenCodes.get(a.code);
+    if (prev) duplicateCodes.push(a.code);
+    else seenCodes.set(a.code, a.id);
+  }
+  const seenBankAccts = new Set<string>();
+  let sharedBankAcctCount = 0;
+  for (const b of data.banks) {
+    if (!b.accountId) continue;
+    if (seenBankAccts.has(b.accountId)) sharedBankAcctCount += 1;
+    else seenBankAccts.add(b.accountId);
+  }
+  let unbalancedJournals = 0;
+  let orphanedAccountLines = 0;
+  for (const j of data.journals) {
+    if (asOf && j.date && j.date > asOf) continue;
+    let dSum = 0;
+    let cSum = 0;
+    for (const l of j.lines) {
+      if (!accountIds.has(l.accountId)) orphanedAccountLines += 1;
+      if (!Number.isSafeInteger(l.debit) || !Number.isSafeInteger(l.credit) || l.debit < 0 || l.credit < 0) {
+        unbalancedJournals += 1;
+        dSum = -1;
+        break;
+      }
+      dSum += l.debit;
+      cSum += l.credit;
+    }
+    if (dSum >= 0 && dSum !== cSum) unbalancedJournals += 1;
+  }
+  let missingDocJournals = 0;
+  for (const inv of data.invoices) {
+    if (inv.status !== "draft" && inv.journalId && !journalIds.has(inv.journalId)) missingDocJournals += 1;
+  }
+  for (const bill of data.bills) {
+    if (bill.journalId && !journalIds.has(bill.journalId)) missingDocJournals += 1;
+  }
+  for (const chk of data.checks) {
+    if (chk.journalId && !journalIds.has(chk.journalId)) missingDocJournals += 1;
+  }
+  for (const r of data.receipts) {
+    if (r.status !== "held" && r.journalId && !journalIds.has(r.journalId)) missingDocJournals += 1;
+  }
+  const integrityIssues: string[] = [];
+  if (unbalancedJournals > 0) integrityIssues.push(`${unbalancedJournals} unbalanced journal(s)`);
+  if (orphanedAccountLines > 0) integrityIssues.push(`${orphanedAccountLines} line(s) pointing to missing accounts`);
+  if (duplicateCodes.length > 0) integrityIssues.push(`duplicate account code(s): ${[...new Set(duplicateCodes)].join(", ")}`);
+  if (sharedBankAcctCount > 0) integrityIssues.push(`${sharedBankAcctCount} bank(s) sharing a GL cash account`);
+  if (missingDocJournals > 0) integrityIssues.push(`${missingDocJournals} posted document(s) missing a GL journal`);
+  checks.push({
+    id: "ledger-integrity",
+    status: integrityIssues.length === 0 ? "ok" : "error",
+    title: "Journal & chart integrity",
+    detail:
+      integrityIssues.length === 0
+        ? "All journals balance individually and every account/document link is intact."
+        : `Found ${integrityIssues.join("; ")}.`,
+    href: "/ledger",
+  });
+
+  // 9. 90+ day uncleared items advisory
   if (lateTotalCount > 0) {
     checks.push({
       id: "stale-recon",
@@ -178,6 +250,17 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
       title: "Aged uncleared bank items",
       detail: `${lateTotalCount} uncleared bank ${lateTotalCount === 1 ? "item is" : "items are"} older than 90 days as of ${formatDate(asOf)}. Review or void stale checks/deposits in Reconcile.`,
       href: "/reconcile",
+    });
+  }
+
+  // 10. Active closed-period override advisory
+  if (data.settings.closedThrough && data.settings.allowEditClosedPeriods) {
+    checks.push({
+      id: "closed-override",
+      status: "warn",
+      title: "Closed-period override active",
+      detail: `Editing dates on or before ${formatDate(data.settings.closedThrough)} is unlocked in Options. Re-lock when adjustments are complete.`,
+      href: "/settings",
     });
   }
 

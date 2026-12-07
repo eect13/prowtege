@@ -49,19 +49,24 @@ export function closeChecklist(
     const book = snap.book;
     const skipEmpty = nothing && book === (bank.openingBalance ?? 0);
     const ok = recd || skipEmpty;
+    const latestFinished = last >= stamped ? last : stamped;
     items.push({
       id: `bank-${bank.id}`,
       label: `${bank.nickname} statement`,
       ok,
       detail: recd
-        ? `Finished ${formatDate(last || stamped)}`
+        ? `Finished ${formatDate(latestFinished)}`
         : skipEmpty
           ? "No activity — nothing to rec"
           : last
-            ? `Last finished ${formatDate(last)}. ${uncleared.length} still uncleared.`
+            ? uncleared.length === 0
+              ? `No new entries since ${formatDate(last)} — confirm statement through ${formatDate(through)}.`
+              : `Last finished ${formatDate(last)}. ${uncleared.length} uncleared.`
             : stamped
               ? `Statements stop at ${formatDate(stamped)}. Finish one through ${formatDate(through)} to close.`
-              : `${uncleared.length} uncleared. Finish a statement through ${formatDate(through)}.`,
+              : uncleared.length === 0
+                ? `No uncleared items. Confirm a statement through ${formatDate(through)}.`
+                : `${uncleared.length} uncleared. Finish a statement through ${formatDate(through)}.`,
       href: "/reconcile",
     });
   }
@@ -86,7 +91,7 @@ export function closeChecklist(
     href: "/reports",
   });
 
-  const blockers = items.filter((i) => !i.ok).map((i) => i.detail);
+  const blockers = items.filter((i) => !i.ok).map((i) => `${i.label}: ${i.detail}`);
   return { items, ok: blockers.length === 0, blockers, due };
 }
 
@@ -102,12 +107,16 @@ export function deskCloseLine(through: string, blocker: string): string {
 
 export function closeTotals(data: FinanceData, through: string) {
   const banks = data.banks
-    .filter((b) => !b.archived)
     .map((b) => ({
+      bank: b,
+      balance: bookBalanceOn(data, b.id, through),
+    }))
+    .filter(({ bank, balance }) => !bank.archived || balance !== 0)
+    .map(({ bank: b, balance }) => ({
       bankId: b.id,
       nickname: b.nickname,
-      balance: bookBalanceOn(data, b.id, through),
-      lastStatementDate: lastReconForBank(data, b.id)?.statementDate ?? "",
+      balance,
+      lastStatementDate: lastReconForBank(data, b.id)?.statementDate ?? b.lastStatementDate ?? "",
     }));
   const tb = trialBalance(data, through);
   return {

@@ -62,11 +62,12 @@ type AndroidBridgeWindow = Window & {
 
 const pendingAndroidSaves = new Map<
   string,
-  { resolve: (v: "saved" | "aborted") => void; reject: (err: Error) => void }
+  { resolve: (v: "saved" | "aborted") => void; reject: (err: Error) => void; timer: ReturnType<typeof setTimeout> }
 >();
 let androidSaveSeq = 0;
 let lastAndroidSaveLocation: string | null = null;
 const ANDROID_BRIDGE_CHUNK_SIZE = 200_000;
+const ANDROID_SAVE_TIMEOUT_MS = 180_000;
 
 export function consumeLastAndroidSaveLocation(): string | null {
   const loc = lastAndroidSaveLocation;
@@ -106,6 +107,7 @@ export function saveViaAndroidBridge(
     w.__prowtegeAndroidSaveResult = (callbackId: string, status: string, errorMsg: string) => {
       const entry = pendingAndroidSaves.get(callbackId);
       if (!entry) return;
+      clearTimeout(entry.timer);
       pendingAndroidSaves.delete(callbackId);
       if (status === "saved") {
         lastAndroidSaveLocation = null;
@@ -126,7 +128,12 @@ export function saveViaAndroidBridge(
   const id = `android-save-${++androidSaveSeq}`;
   lastAndroidSaveLocation = null;
   return new Promise<"saved" | "aborted">((resolve, reject) => {
-    pendingAndroidSaves.set(id, { resolve, reject });
+    const timer = setTimeout(() => {
+      if (!pendingAndroidSaves.delete(id)) return;
+      lastAndroidSaveLocation = null;
+      reject(new Error("Android save picker timed out — please retry export."));
+    }, ANDROID_SAVE_TIMEOUT_MS);
+    pendingAndroidSaves.set(id, { resolve, reject, timer });
     try {
       // IMPORTANT: Android WebView's Gin Java Bridge requires calling @JavascriptInterface
       // methods directly as properties of `bridge` (`this === bridge`), never detached.
@@ -159,6 +166,8 @@ export function saveViaAndroidBridge(
         bridge.saveDocument!(filename, cleanMime, content, id);
       }
     } catch (err) {
+      const entry = pendingAndroidSaves.get(id);
+      if (entry) clearTimeout(entry.timer);
       pendingAndroidSaves.delete(id);
       reject(err instanceof Error ? err : new Error("Could not launch Android file picker."));
     }
@@ -693,6 +702,34 @@ export type BackupFile =
       activeCompanyId: string;
     };
 
+function assertBalancedBackupJournals(books: FinanceData, label?: string): void {
+  const prefix = label ? `${label}: ` : "";
+  for (const j of books.journals ?? []) {
+    if (!Array.isArray(j.lines)) {
+      throw new Error(`${prefix}Backup contains a journal (${j.id || "unknown"}) without a lines array.`);
+    }
+    let debit = 0;
+    let credit = 0;
+    for (const line of j.lines) {
+      if (
+        typeof line.debit !== "number" ||
+        typeof line.credit !== "number" ||
+        !Number.isSafeInteger(line.debit) ||
+        !Number.isSafeInteger(line.credit) ||
+        line.debit < 0 ||
+        line.credit < 0
+      ) {
+        throw new Error(`${prefix}Backup contains an invalid journal line amount in ${j.id || "unknown"}.`);
+      }
+      debit += line.debit;
+      credit += line.credit;
+    }
+    if (debit !== credit) {
+      throw new Error(`${prefix}Backup contains an unbalanced journal (${j.id || "unknown"}: debit ${debit} != credit ${credit}).`);
+    }
+  }
+}
+
 export function parseBackupFile(raw: string): BackupFile {
   let parsed: unknown;
   try {
@@ -704,7 +741,9 @@ export function parseBackupFile(raw: string): BackupFile {
   if (validated.type === "workspace") {
     const companies: Record<string, FinanceData> = {};
     for (const [id, books] of Object.entries(validated.companies)) {
-      companies[id] = normalizeBooks(books);
+      const normalized = normalizeBooks(books);
+      assertBalancedBackupJournals(normalized, normalized.settings.companyName || id);
+      companies[id] = normalized;
     }
     if (Object.keys(companies).length === 0) throw new Error("Backup has no companies.");
     const order = (
@@ -721,7 +760,9 @@ export function parseBackupFile(raw: string): BackupFile {
         : order[0];
     return { type: "workspace", companies, companyOrder: order, activeCompanyId: active };
   }
-  return { type: "company", data: normalizeBooks(validated.books) };
+  const normalized = normalizeBooks(validated.books);
+  assertBalancedBackupJournals(normalized, normalized.settings.companyName);
+  return { type: "company", data: normalized };
 }
 
 export function parseBackup(raw: string): FinanceData {
@@ -861,6 +902,9 @@ export function mergeBooks(local: FinanceData, incoming: FinanceData): { data: F
     }
   }
 
+  const localReconKeys = new Set(
+    (local.reconHistory ?? []).map((r) => `${r.bankId}:${r.statementDate}`),
+  );
   for (const table of MERGE_TABLES) {
     const loc = (local[table] ?? []) as Array<{ id: string }>;
     const ids = new Set(loc.map((row) => row.id));
@@ -880,7 +924,33 @@ export function mergeBooks(local: FinanceData, incoming: FinanceData): { data: F
         skipped += 1;
         continue;
       }
+      if (table === "reconHistory") {
+        const rec = rawRow as unknown as FinanceData["reconHistory"][number];
+        const key = `${rec.bankId}:${rec.statementDate}`;
+        if (isClosedDoc(rec.statementDate) || localReconKeys.has(key)) {
+          skipped += 1;
+          continue;
+        }
+        localReconKeys.add(key);
+      }
       let row = rawRow;
+      if (table === "invoices" && orphanJournalIds.size > 0) {
+        const inv = rawRow as unknown as FinanceData["invoices"][number];
+        if ((inv.payments ?? []).some((p) => p.journalId && orphanJournalIds.has(p.journalId))) {
+          const keptPayments = (inv.payments ?? []).filter((p) => !p.journalId || !orphanJournalIds.has(p.journalId));
+          const total = invoiceTotal(incoming, inv.id);
+          const paid = keptPayments.reduce((s, p) => s + p.amount, 0);
+          const nextStatus =
+            inv.status === "void" || inv.status === "draft"
+              ? inv.status
+              : paid <= 0
+                ? "sent"
+                : paid >= total
+                  ? "paid"
+                  : "partial";
+          row = { ...inv, payments: keptPayments, status: nextStatus } as unknown as { id: string };
+        }
+      }
       if (accountRemap.size > 0) {
         if (table === "journals") {
           const j = rawRow as unknown as FinanceData["journals"][number];

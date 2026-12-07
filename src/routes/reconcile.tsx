@@ -867,7 +867,7 @@ function ReconcilePage() {
           {showFeeInterest ? "Hide bank fee / interest" : "+ Bank fee or interest"}
         </Button>
         {showFeeInterest ? (
-          <div className="mt-3 grid gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3 sm:grid-cols-2">
+          <div className="mt-3 grid w-full gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3 sm:grid-cols-2">
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Service charge">
                 <Input value={fee} onChange={(e) => setFee(e.target.value)} inputMode="decimal" placeholder="0.00" />

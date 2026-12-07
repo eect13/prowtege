@@ -388,7 +388,10 @@ export function createDebouncedPersistStorage<T>(
     let corruptCount = 0;
     for (const cid of meta.companyOrder ?? []) {
       const cRes = await readIdbKeyWithSource(`${name}${COMPANY_KEY_PREFIX}${cid}`);
-      if (!cRes.value) continue;
+      if (!cRes.value) {
+        corruptCount += 1;
+        continue;
+      }
       if (cRes.source === "localstorage") source = "localstorage";
       try {
         companies[cid] = JSON.parse(cRes.value) as FinanceData;
@@ -508,11 +511,10 @@ export function createDebouncedPersistStorage<T>(
     }
 
     const removed = [...lastCompanyRefs.keys()].filter((cid) => !Object.hasOwn(companies, cid));
-    for (const rid of removed) lastCompanyRefs.delete(rid);
-
     const orderKey = order.join(",");
     if (orderKey !== lastOrderKey || activeId !== lastActiveId || removed.length > 0) {
       await nativeSaveWorkspaceMeta(order, activeId);
+      for (const rid of removed) lastCompanyRefs.delete(rid);
       lastOrderKey = orderKey;
       lastActiveId = activeId;
     }
@@ -566,7 +568,7 @@ export function createDebouncedPersistStorage<T>(
           await persistIncrementalTauri(value.state as WorkspacePersistedShape);
           if (forceBackup) {
             lastBackupSnapshotAt = now;
-            triggerLocalBackupWrite(value, true);
+            await Promise.resolve(writeLocalBackupsFromPersist(value)).catch(() => undefined);
           }
           return;
         }

@@ -1,6 +1,6 @@
-import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { Printer } from "lucide-react";
+import { CheckCircle2, Lock, Printer } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { CardMoreButton } from "@/components/card-actions";
@@ -14,6 +14,7 @@ import { ListFilters, applySortValue } from "@/components/list-filters";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { SmartDataTable } from "@/components/smart-data-table";
 import { ShopTick } from "@/components/shop-tick";
+import { StatCard, StatStrip } from "@/components/stat-strip";
 import { useColVisible, viewColumnExtra } from "@/components/column-chips";
 import { useListView } from "@/components/view-toggle";
 import { Money } from "@/components/money";
@@ -28,11 +29,14 @@ import { useColAligns, alignClass } from "@/components/use-col-aligns";
 import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { addDays, endOfMonth, format, isValid, parseISO } from "date-fns";
 import { closeChecklist, closeTotals, monthEndIso, type CloseCheck } from "@/lib/finance/close";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatDate } from "@/lib/finance/format";
 import { auditRows } from "@/lib/finance/export";
+import { stopOpen } from "@/lib/finance/open-record";
 import { useEntrySort, type EntrySort } from "@/lib/finance/sort";
 import { getActiveBooks, useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { runtimeDevicePhrase } from "@/lib/runtime";
@@ -82,9 +86,17 @@ function ClosePage() {
   const allAudit = data.audit ?? [];
   const audit = [...allAudit].slice(-50).reverse();
   const printOpen = usePrintPreviewOpen();
+  const [closeTab, setCloseTab] = useState<"checklist" | "snapshot" | "audit">("checklist");
+  const blockedCount = check.items.filter((i) => !i.ok).length;
   useReportViewCount(
-    allAudit.length > audit.length ? "audit events (latest 50)" : "audit events",
-    allAudit.length,
+    closeTab === "checklist"
+      ? "close checks"
+      : closeTab === "snapshot"
+        ? "snapshot banks"
+        : allAudit.length > audit.length
+          ? "audit events (latest 50)"
+          : "audit events",
+    closeTab === "checklist" ? check.items.length : closeTab === "snapshot" ? (snapshot?.banks.length ?? 0) : allAudit.length,
   );
   const [checkFilter, setCheckFilter] = useState<"all" | "blocked" | "clear">("all");
   const [checkQuery, setCheckQuery] = useState("");
@@ -117,6 +129,7 @@ function ClosePage() {
     <AppShell
       title="Close the month"
       description="Print the period pack (TB, P&L, aging, rec reports, open statements), then lock. Packet figures are as of the close date. Opening is the posted snapshot. Reopen is a dated event, not a toggle."
+      wide
       actions={
         <>
           <Button
@@ -142,15 +155,15 @@ function ClosePage() {
         </>
       }
     >
-      <div className="close-page">
+      <div className="space-y-4">
       {printOpen ? <PeriodPackPrint data={data} through={through} snapshot={snapshot} /> : null}
 
-      <CpaHealthCard data={data} asOf={through} className="mb-4" />
+      <CpaHealthCard data={data} asOf={through} />
 
-      <div className="close-sticky mb-4">
-        <div className="close-meta">
-          <div>
-            <p className="mb-1 text-xs text-muted-foreground">Close through</p>
+      <Card className="gap-3 rounded-2xl border border-border/70 bg-card/90 p-3.5 shadow-none sm:p-4">
+        <div className="flex flex-col items-center justify-between gap-3 sm:flex-row sm:items-end">
+          <div className="w-full max-w-xs sm:w-56">
+            <p className="eyebrow mb-1.5 text-center sm:text-left">Close through</p>
             <DateInput
               value={through}
               onChange={(next) => {
@@ -160,150 +173,210 @@ function ClosePage() {
               }}
             />
           </div>
-          <div>
-            <p className="eyebrow">Open AR</p>
-            <p className="stat-value">
-              <Money amount={totals.ar} currency={data.settings.currency} />
-            </p>
-          </div>
-          <div>
-            <p className="eyebrow">Open AP</p>
-            <p className="stat-value">
-              <Money amount={totals.ap} currency={data.settings.currency} />
-            </p>
-          </div>
-          <div>
-            <p className="eyebrow">Trial balance</p>
-            <p className={cn("stat-value", totals.tbDebit === totals.tbCredit ? "text-credit" : "text-debit")}>
-              {totals.tbDebit === totals.tbCredit ? "In balance" : "Out of balance"}
-            </p>
+          <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
+            <Badge variant={closed ? "cleared" : "default"} className="whitespace-nowrap">
+              {closed ? `Locked through ${formatDate(closed)}` : "No period locked yet"}
+            </Badge>
+            <Badge
+              variant={blockedCount === 0 ? "cleared" : "partial"}
+              className="whitespace-nowrap"
+            >
+              {blockedCount === 0
+                ? "All checks clear"
+                : `${blockedCount} ${blockedCount === 1 ? "blocker" : "blockers"}`}
+            </Badge>
           </div>
         </div>
-      </div>
+        <StatStrip columns={3} className="!mb-0">
+          <StatCard label="Open AR" value={<Money amount={totals.ar} currency={data.settings.currency} />} />
+          <StatCard label="Open AP" value={<Money amount={totals.ap} currency={data.settings.currency} />} />
+          <StatCard
+            label="Trial balance"
+            value={
+              <span className={totals.tbDebit === totals.tbCredit ? "text-credit" : "text-debit"}>
+                {totals.tbDebit === totals.tbCredit ? "In balance" : "Out of balance"}
+              </span>
+            }
+          />
+        </StatStrip>
+      </Card>
 
-      {closed ? (
-        <p className="mb-4 text-sm text-muted-foreground">Currently closed through {formatDate(closed)}.</p>
-      ) : null}
-
-      <ListToolbar query={checkQuery} onQuery={setCheckQuery} placeholder="Search close checklist" label="Search checklist">
-        <ListFilters
-          selects={[
-            {
-              label: "Status",
-              value: checkFilter,
-              options: [
-                { value: "all", label: "All checks" },
-                { value: "blocked", label: "Blocked only" },
-                { value: "clear", label: "Clear only" },
-              ],
-              onChange: (v) => setCheckFilter(v as typeof checkFilter),
-            },
-          ]}
-          sortValue={`${checkSort.key}:${checkSort.dir}`}
-          sortOptions={[
-            { value: "status:asc", label: "Blocked first" },
-            { value: "status:desc", label: "Clear first" },
-            { value: "check:asc", label: "Check A–Z" },
-            { value: "detail:asc", label: "Detail A–Z" },
-          ]}
-          onSort={(v) => applySortValue(checkSort.set, v)}
-          onClear={() => {
-            setCheckFilter("all");
-            setCheckQuery("");
-          }}
-        />
-        <ListViewMenu
-          layout={checkView}
-          onLayout={setCheckView}
-          hiddenCount={checkView === "list" ? checkVis.hiddenCount : undefined}
-          extra={checkView === "list" ? viewColumnExtra(CHECK_CHIPS, checkVis) : undefined}
-          onFitAll={checkView === "list" ? () => checkFitRef.current?.() : undefined}
-          onResetWidths={checkView === "list" ? () => checkResetRef.current?.() : undefined}
-        />
-      </ListToolbar>
-      <ChecklistTable
-        layout={checkView}
-        vis={checkVis}
-        registerFit={(fn) => { checkFitRef.current = fn; }}
-        registerReset={(fn) => { checkResetRef.current = fn; }}
-        sort={checkSort}
-        items={checkSort.sorted}
-        onPostDue={
-          check.due.length === 0
-            ? undefined
-            : () => {
-                try {
-                  const posted = postDueRecurring(through);
-                  if (posted.length === 0) {
-                    toast.message("Nothing due.");
-                    return;
-                  }
-                  toast.success(`Posted ${posted.length} recurring ${posted.length === 1 ? "item" : "items"}.`);
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not post.");
-                }
-              }
-        }
-        dueLabel={
-          check.due.length === 1 ? `Post ${check.due[0].name}` : check.due.length > 1 ? `Post ${check.due.length} due` : ""
-        }
-      />
-
-      {snapshot ? (
-        <section className="mt-6">
-          <h2 className="mb-2 text-sm font-medium">Last close — posted balances</h2>
-          <p className="mb-2 text-xs text-muted-foreground">
-            {formatDate(snapshot.through)}. These bank figures posted as the opening fact
-            {snapshot.journalId ? ` (journal ${snapshot.journalId.slice(0, 8)})` : ""}.
-            {snapshot.fiscalYearClosed ? " Fiscal year closed to 3100 Retained Earnings." : ""}
-            {snapshot.reopenedAt ? ` Reopened ${new Date(snapshot.reopenedAt).toLocaleString()}.` : ""}
+      <Tabs
+        value={closeTab}
+        onValueChange={(v) => setCloseTab(v as "checklist" | "snapshot" | "audit")}
+        className="min-w-0 max-w-full"
+      >
+        <div className="no-print mb-3 flex flex-col items-center gap-2 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
+          <TabsList>
+            <TabsTrigger value="checklist">
+              Checklist ({blockedCount === 0 ? "Clear" : `${blockedCount} blocked`})
+            </TabsTrigger>
+            <TabsTrigger value="snapshot">
+              Last close{snapshot ? ` (${formatDate(snapshot.through)})` : ""}
+            </TabsTrigger>
+            <TabsTrigger value="audit">
+              Audit ({allAudit.length})
+            </TabsTrigger>
+          </TabsList>
+          <p className="text-xs text-muted-foreground">
+            {closeTab === "checklist"
+              ? `Requirements to lock books through ${formatDate(through)}`
+              : closeTab === "snapshot"
+                ? "Posted opening snapshot from the latest period close"
+                : `Latest ${audit.length} of ${allAudit.length} logged events · ${runtimeDevicePhrase()}`}
           </p>
-          <SnapshotTable banks={snapshot.banks} currency={data.settings.currency} />
-        </section>
-      ) : null}
+        </div>
 
-      <div className="mt-6 space-y-3">
-        <div className="flex min-h-11 items-start gap-2.5 text-sm select-none">
-          <div className="-m-2 shrink-0">
-            <ShopTick
-              checked={closeFiscalYear}
-              onChange={setCloseFiscalYear}
-              label="Close fiscal year to Retained Earnings (3100)"
+        <TabsContent value="checklist" className="min-w-0 space-y-4">
+          <ListToolbar query={checkQuery} onQuery={setCheckQuery} placeholder="Search close checklist" label="Search checklist">
+            <ListFilters
+              selects={[
+                {
+                  label: "Status",
+                  value: checkFilter,
+                  options: [
+                    { value: "all", label: "All checks" },
+                    { value: "blocked", label: "Blocked only" },
+                    { value: "clear", label: "Clear only" },
+                  ],
+                  onChange: (v) => setCheckFilter(v as typeof checkFilter),
+                },
+              ]}
+              sortValue={`${checkSort.key}:${checkSort.dir}`}
+              sortOptions={[
+                { value: "status:asc", label: "Blocked first" },
+                { value: "status:desc", label: "Clear first" },
+                { value: "check:asc", label: "Check A–Z" },
+                { value: "detail:asc", label: "Detail A–Z" },
+              ]}
+              onSort={(v) => applySortValue(checkSort.set, v)}
+              onClear={() => {
+                setCheckFilter("all");
+                setCheckQuery("");
+              }}
             />
-          </div>
-          <button
-            type="button"
-            className="min-w-0 flex-1 text-left cursor-pointer"
-            onClick={() => setCloseFiscalYear((prev) => !prev)}
-          >
-            <span className="font-medium text-foreground">Close fiscal year to Retained Earnings (3100)</span>
-            <span className="block text-xs text-muted-foreground">
-              Zeros all Income &amp; Expense accounts into 3100 Retained Earnings at {formatDate(through)} (leave unchecked for monthly closes; auto-checked at fiscal year-end).
-            </span>
-          </button>
-        </div>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={() => setClosing(true)} disabled={!check.ok || !packetPrinted}>
-            Close books
-          </Button>
-          <p className="text-sm text-muted-foreground">
-            {!check.ok
-              ? "Finish the blocked rows first."
-              : packetPrinted
-                ? "Pack printed this session. Close posts the opening fact."
-                : "Print the period pack first — that is the review."}
-          </p>
-        </div>
-      </div>
+            <ListViewMenu
+              layout={checkView}
+              onLayout={setCheckView}
+              hiddenCount={checkView === "list" ? checkVis.hiddenCount : undefined}
+              extra={checkView === "list" ? viewColumnExtra(CHECK_CHIPS, checkVis) : undefined}
+              onFitAll={checkView === "list" ? () => checkFitRef.current?.() : undefined}
+              onResetWidths={checkView === "list" ? () => checkResetRef.current?.() : undefined}
+            />
+          </ListToolbar>
+          <ChecklistTable
+            layout={checkView}
+            vis={checkVis}
+            registerFit={(fn) => { checkFitRef.current = fn; }}
+            registerReset={(fn) => { checkResetRef.current = fn; }}
+            sort={checkSort}
+            items={checkSort.sorted}
+            onPostDue={
+              check.due.length === 0
+                ? undefined
+                : () => {
+                    try {
+                      const posted = postDueRecurring(through);
+                      if (posted.length === 0) {
+                        toast.message("Nothing due.");
+                        return;
+                      }
+                      toast.success(`Posted ${posted.length} recurring ${posted.length === 1 ? "item" : "items"}.`);
+                    } catch (err) {
+                      toast.error(err instanceof Error ? err.message : "Could not post.");
+                    }
+                  }
+            }
+            dueLabel={
+              check.due.length === 1 ? `Post ${check.due[0].name}` : check.due.length > 1 ? `Post ${check.due.length} due` : ""
+            }
+          />
 
-      <section className="mt-8">
-        <h2 className="mb-2 text-sm font-medium">Audit</h2>
-        {audit.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Close, reopen, recon, merge, and recurring post here. Actor is {runtimeDevicePhrase()}.</p>
-        ) : (
-          <AuditTable rows={audit} />
-        )}
-      </section>
+          <Card className="gap-3 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-none">
+            <div className="flex min-h-11 items-start gap-2.5 text-sm select-none">
+              <div className="-m-2 shrink-0">
+                <ShopTick
+                  checked={closeFiscalYear}
+                  onChange={setCloseFiscalYear}
+                  label="Close fiscal year to Retained Earnings (3100)"
+                />
+              </div>
+              <button
+                type="button"
+                className="min-w-0 flex-1 cursor-pointer text-left"
+                onClick={() => setCloseFiscalYear((prev) => !prev)}
+              >
+                <span className="font-medium text-foreground">Close fiscal year to Retained Earnings (3100)</span>
+                <span className="block text-xs text-muted-foreground">
+                  Zeros all Income &amp; Expense accounts into 3100 Retained Earnings at {formatDate(through)} (leave unchecked for monthly closes; auto-checked at fiscal year-end).
+                </span>
+              </button>
+            </div>
+            <div className="flex flex-col items-center justify-between gap-3 border-t border-border/60 pt-3 sm:flex-row">
+              <p className="flex items-center gap-1.5 text-center text-xs text-muted-foreground sm:text-left sm:text-sm">
+                {check.ok && packetPrinted ? <CheckCircle2 className="size-4 shrink-0 text-credit" /> : null}
+                <span>
+                  {!check.ok
+                    ? `Resolve ${blockedCount} blocked ${blockedCount === 1 ? "item" : "items"} above first.`
+                    : packetPrinted
+                      ? `Period pack reviewed. Ready to lock through ${formatDate(through)}.`
+                      : "Step 1: Print or review the Period pack before locking."}
+                </span>
+              </p>
+              <div className="flex w-full flex-wrap items-center justify-center gap-2 sm:w-auto sm:justify-end">
+                <Button
+                  type="button"
+                  variant={check.ok && !packetPrinted ? "default" : "outline"}
+                  onClick={() => {
+                    setPacketPrinted(true);
+                    requestPrint();
+                  }}
+                >
+                  <Printer />
+                  Period pack
+                </Button>
+                <Button onClick={() => setClosing(true)} disabled={!check.ok || !packetPrinted}>
+                  <Lock />
+                  Close books
+                </Button>
+              </div>
+            </div>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="snapshot" className="min-w-0">
+          {snapshot ? (
+            <Card className="gap-0 rounded-2xl border border-border/70 bg-card/90 shadow-none">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base">Posted close snapshot — {formatDate(snapshot.through)}</CardTitle>
+                <CardDescription>
+                  Bank balances posted as the opening fact
+                  {snapshot.journalId ? ` (journal ${snapshot.journalId.slice(0, 8)})` : ""}.
+                  {snapshot.fiscalYearClosed ? " Fiscal year closed to 3100 Retained Earnings." : ""}
+                  {snapshot.reopenedAt ? ` Reopened ${new Date(snapshot.reopenedAt).toLocaleString()}.` : ""}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <SnapshotTable banks={snapshot.banks} currency={data.settings.currency} />
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="rounded-2xl border border-border/70 bg-card/90 p-6 text-center text-sm text-muted-foreground shadow-none">
+              No period close snapshot yet. Once you lock a month, its posted bank opening snapshot appears here.
+            </Card>
+          )}
+        </TabsContent>
+
+        <TabsContent value="audit" className="min-w-0">
+          {audit.length === 0 ? (
+            <Card className="rounded-2xl border border-border/70 bg-card/90 p-6 text-center text-sm text-muted-foreground shadow-none">
+              Close, reopen, recon, merge, and recurring events log here. Actor is {runtimeDevicePhrase()}.
+            </Card>
+          ) : (
+            <AuditTable rows={audit} />
+          )}
+        </TabsContent>
+      </Tabs>
 
       <ConfirmDelete
         open={closing}
@@ -424,12 +497,23 @@ function ChecklistTable({
   const gridRef = useRef<HTMLDivElement>(null);
   const navigate = useNavigate();
   const tapOpens = useTapOpens();
+  const openItemTarget = useCallback(
+    (item: CloseCheck) => {
+      if (!item.href) return;
+      if (item.href === "/reconcile" && item.id.startsWith("bank-")) {
+        void navigate({ to: "/reconcile", search: { bank: item.id.slice(5) } });
+        return;
+      }
+      void navigate({ to: item.href });
+    },
+    [navigate],
+  );
   const openCheck = useCallback(
     (id: string) => {
       const item = items.find((i) => i.id === id);
-      if (item?.href) navigate({ to: item.href });
+      if (item) openItemTarget(item);
     },
-    [items, navigate],
+    [items, openItemTarget],
   );
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((i) => i.id),
@@ -444,7 +528,7 @@ function ChecklistTable({
             {
               id: "open",
               label: "Open section",
-              onSelect: () => navigate({ to: item.href! }),
+              onSelect: () => openItemTarget(item),
             },
           ]
         : []),
@@ -482,11 +566,12 @@ function ChecklistTable({
           <p className="px-4 py-6 text-center text-muted-foreground">Nothing in this filter.</p>
         ) : (
           sort.sorted.map((item) => {
-            const open = item.href ? () => navigate({ to: item.href! }) : undefined;
+            const open = item.href ? () => openItemTarget(item) : undefined;
+            const hasFooterAction = (item.id === "recurring" && !item.ok && Boolean(onPostDue)) || Boolean(item.href);
             return (
               <div
                 key={item.id}
-                className={cn("item-card", open && "cursor-pointer")}
+                className={cn("item-card text-left", open && "cursor-pointer")}
                 data-row-id={item.id}
                 role={open ? "button" : undefined}
                 tabIndex={open ? 0 : undefined}
@@ -496,7 +581,7 @@ function ChecklistTable({
                 onKeyDown={
                   open
                     ? (e) => {
-                        if (e.key !== "Enter" || e.currentTarget !== e.target) return;
+                        if ((e.key !== "Enter" && e.key !== " ") || e.currentTarget !== e.target) return;
                         e.preventDefault();
                         open();
                       }
@@ -505,7 +590,7 @@ function ChecklistTable({
               >
                 <div className="flex items-start justify-between gap-2">
                   <span className="item-card-title block min-w-0 flex-1 break-words font-medium">{item.label}</span>
-                  <div className="flex shrink-0 items-center gap-1">
+                  <div className="flex shrink-0 items-center gap-1" onClick={stopOpen} onPointerDown={stopOpen}>
                     <Badge
                       variant={item.ok ? "cleared" : "partial"}
                       className={item.ok ? "shrink-0 bg-credit/15 text-credit" : "shrink-0 bg-warning/15 text-warning"}
@@ -515,21 +600,27 @@ function ChecklistTable({
                     <CardMoreButton onMenu={(e) => openCheckMenu(e, item)} label={`Actions for ${item.label}`} />
                   </div>
                 </div>
-                <div className="mt-1 flex min-w-0 flex-wrap items-center gap-2">
-                  <span className="item-card-meta min-w-0 break-words text-muted-foreground">{item.detail}</span>
-                  {item.id === "recurring" && !item.ok && onPostDue ? (
-                    <Button
-                      size="sm"
-                      className="shrink-0"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        onPostDue();
-                      }}
-                    >
-                      {dueLabel || "Post due"}
-                    </Button>
-                  ) : null}
-                </div>
+                <span className="item-card-meta mt-1 block min-w-0 break-words text-muted-foreground">
+                  {item.detail}
+                </span>
+                {hasFooterAction ? (
+                  <div
+                    className="item-card-footer mt-auto flex flex-wrap items-center justify-end gap-1.5 border-t border-border/50 pt-2"
+                    onClick={stopOpen}
+                    onPointerDown={stopOpen}
+                  >
+                    {item.id === "recurring" && !item.ok && onPostDue ? (
+                      <Button size="row" onClick={onPostDue}>
+                        {dueLabel || "Post due"}
+                      </Button>
+                    ) : null}
+                    {item.href ? (
+                      <Button size="row" variant="outline" onClick={() => openItemTarget(item)}>
+                        Review
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
             );
           })
@@ -598,11 +689,11 @@ function ChecklistTable({
                   pointer.setActiveId(item.id);
                   if (item.href && tapOpens) {
                     e.preventDefault();
-                    navigate({ to: item.href });
+                    openItemTarget(item);
                   }
                 }}
                 onDoubleClick={() => {
-                  if (item.href) navigate({ to: item.href });
+                  if (item.href) openItemTarget(item);
                 }}
               >
                 {vis.on.check !== false ? (
@@ -621,15 +712,22 @@ function ChecklistTable({
                 {vis.on.detail !== false ? (
                   <td className={cn("px-4 py-3", alignClass(colAligns.aligns.detail ?? "left"))} data-col="detail" data-align={colAligns.aligns.detail ?? "left"}>
                     {item.href ? (
-                      <Link to={item.href} className="underline-offset-2 hover:underline" onClick={(e) => e.stopPropagation()}>
+                      <button
+                        type="button"
+                        className="cursor-pointer text-left underline-offset-2 hover:underline"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          openItemTarget(item);
+                        }}
+                      >
                         {item.detail}
-                      </Link>
+                      </button>
                     ) : (
                       item.detail
                     )}
                   </td>
                 ) : null}
-                <td className="px-3 py-3 text-center" data-col="actions">
+                <td className="col-actions px-3 py-3 text-center" data-col="actions">
                   {item.id === "recurring" && !item.ok && onPostDue ? (
                     <RowActions
                       primary={
@@ -643,6 +741,11 @@ function ChecklistTable({
                           {dueLabel || "Post due"}
                         </Button>
                       }
+                      items={
+                        item.href
+                          ? [{ label: "Review", onSelect: () => openItemTarget(item) }]
+                          : undefined
+                      }
                     />
                   ) : item.href ? (
                     <RowActions
@@ -652,7 +755,7 @@ function ChecklistTable({
                           variant="outline"
                           onClick={(e) => {
                             e.stopPropagation();
-                            navigate({ to: item.href! });
+                            openItemTarget(item);
                           }}
                         >
                           Review

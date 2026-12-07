@@ -262,19 +262,10 @@
     min-width: 0;
   }
 
-  .close-meta,
   .field-grid-3 {
     display: grid;
     gap: 0.75rem;
     grid-template-columns: 1fr;
-  }
-
-  .close-sticky {
-    position: relative;
-    z-index: 1;
-    padding: 0.65rem 0 0.85rem;
-    background: transparent;
-    border-bottom: 1px solid color-mix(in oklab, var(--color-foreground) 8%, transparent);
   }
 
   .proof-board {
@@ -290,6 +281,7 @@
     background: color-mix(in oklab, var(--color-foreground) 4.5%, var(--color-muted));
   }
 
+  .proof-board h2,
   .proof-board h3 {
     margin: 0 0 0.55rem;
     font-size: 0.65rem;
@@ -342,11 +334,6 @@
 
   .proof-board [data-proof="diff"] dd {
     color: var(--color-debit);
-  }
-
-  .close-meta .stat-value {
-    margin-top: 0.25rem;
-    font-size: clamp(1.05rem, 0.9rem + 0.9cqi, 1.25rem);
   }
 
   .desk-row {
@@ -1173,11 +1160,6 @@
   @container workspace (min-width: 48rem) {
     .workspace-split {
       grid-template-columns: 1fr 1fr;
-    }
-
-    .close-meta {
-      grid-template-columns: minmax(11rem, 1.2fr) repeat(3, minmax(0, 1fr));
-      align-items: end;
     }
   }
 
@@ -6690,9 +6672,6 @@ button.party-card-row {
   margin: 0 !important;
 }
 @media (max-width: 767px) {
-  .close-meta {
-    grid-template-columns: 1fr 1fr;
-  }
   .register-phone-card .phone-card-money {
     grid-template-columns: 1fr 1fr !important;
   }
@@ -6988,7 +6967,6 @@ button.party-card-row {
 /* =============================================================================
    Sticky Header Toggle (v4.1.0+)
    ============================================================================= */
-html[data-sticky-header="off"] .close-sticky,
 html[data-sticky-header="off"] .register-sticky-chrome,
 html[data-sticky-header="off"] .recon-aging.is-sticky,
 html[data-sticky-header="off"] .list-grid thead th,

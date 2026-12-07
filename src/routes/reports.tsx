@@ -11,6 +11,7 @@ import { CsvButton } from "@/components/export-menu";
 import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters } from "@/components/list-filters";
 import { SmartDataTable } from "@/components/smart-data-table";
+import { StatCard, StatStrip } from "@/components/stat-strip";
 import { ReportsPrint } from "@/components/period-print";
 import { Money } from "@/components/money";
 import { requestPrint } from "@/components/print-preview";
@@ -385,7 +386,7 @@ function ReportsPage() {
       }
     >
       <CpaHealthCard data={data} asOf={asOf} className="mb-4" />
-      <div className="mb-4 w-full sm:max-w-xs">
+      <div className="mb-4 mx-auto w-full max-w-xs text-center sm:mx-0 sm:text-left">
         <p className="mb-1 text-xs text-muted-foreground">As of</p>
         <DateInput value={asOf} onChange={setAsOf} />
       </div>
@@ -1488,26 +1489,16 @@ function BalanceSheetView({
 
   return (
     <div className="space-y-4">
-      <div className="stat-grid stat-grid-4">
-        <div className="stat-card">
-          <p className="eyebrow">Total assets</p>
-          <p className="stat-value"><Money amount={bs.totalAssets} currency={currency} /></p>
-        </div>
-        <div className="stat-card">
-          <p className="eyebrow">Total liabilities</p>
-          <p className="stat-value"><Money amount={bs.totalLiabilities} currency={currency} /></p>
-        </div>
-        <div className="stat-card">
-          <p className="eyebrow">Total equity</p>
-          <p className="stat-value"><Money amount={bs.totalEquity} currency={currency} signed /></p>
-        </div>
-        <div className="stat-card">
-          <p className="eyebrow">Accounting equation</p>
-          <p className={cn("stat-value", bs.balanced ? "text-credit" : "text-destructive")}>
-            {bs.balanced ? "Balanced" : "Out of balance"}
-          </p>
-        </div>
-      </div>
+      <StatStrip columns={4} className="!mb-0">
+        <StatCard label="Total assets" value={<Money amount={bs.totalAssets} currency={currency} />} />
+        <StatCard label="Total liabilities" value={<Money amount={bs.totalLiabilities} currency={currency} />} />
+        <StatCard label="Total equity" value={<Money amount={bs.totalEquity} currency={currency} signed />} />
+        <StatCard
+          label="Accounting equation"
+          value={bs.balanced ? "Balanced" : "Out of balance"}
+          tone={bs.balanced ? "credit" : "debit"}
+        />
+      </StatStrip>
       <ListToolbar query={query} onQuery={onQuery} placeholder="Search balance sheet account" label="Search balance sheet">
         <ListFilters
           selects={[
@@ -1571,7 +1562,7 @@ function BalanceSheetView({
           }}
         </CardGrid>
       ) : (
-        <div ref={gridRef} className="list-grid overflow-x-auto rounded-2xl table-paper elevation">
+        <div ref={gridRef} className="list-grid list-scroll overflow-auto rounded-2xl table-paper elevation">
           <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
             <colgroup>
               {visibleKeys.map((id) => (
@@ -1905,24 +1896,12 @@ function CashFlowView({
 
   return (
     <div className="space-y-4">
-      <div className="stat-grid stat-grid-4">
-        <div className="stat-card">
-          <p className="eyebrow">Beginning cash</p>
-          <p className="stat-value"><Money amount={cf.beginningCash} currency={currency} /></p>
-        </div>
-        <div className="stat-card">
-          <p className="eyebrow">Operating</p>
-          <p className="stat-value"><Money amount={cf.netOperating} currency={currency} signed /></p>
-        </div>
-        <div className="stat-card">
-          <p className="eyebrow">Net change</p>
-          <p className="stat-value"><Money amount={cf.netChange} currency={currency} signed /></p>
-        </div>
-        <div className="stat-card">
-          <p className="eyebrow">Ending cash ({formatDate(to)})</p>
-          <p className="stat-value"><Money amount={cf.endingCash} currency={currency} /></p>
-        </div>
-      </div>
+      <StatStrip columns={4} className="!mb-0">
+        <StatCard label="Beginning cash" value={<Money amount={cf.beginningCash} currency={currency} />} />
+        <StatCard label="Operating" value={<Money amount={cf.netOperating} currency={currency} signed />} />
+        <StatCard label="Net change" value={<Money amount={cf.netChange} currency={currency} signed />} />
+        <StatCard label={`Ending cash (${formatDate(to)})`} value={<Money amount={cf.endingCash} currency={currency} />} />
+      </StatStrip>
       <ListToolbar query={query} onQuery={onQuery} placeholder="Search cash flow activity" label="Search cash flow">
         <ListFilters
           selects={[

@@ -77,6 +77,17 @@ export function reconcileSnapshot(
   const { opening, lines } = cashBook(data, bankId, { dateTo: statementDate });
   const order = data.registerOrder ?? {};
 
+  // Lines reconciled on statements strictly AFTER statementDate were still uncleared as of statementDate.
+  // Excluding them prevents false-positive "begin drift" when inspecting historical as-of dates.
+  const reconciledAfterDate = new Set<string>();
+  for (const r of recs) {
+    if (r.statementDate > statementDate) {
+      for (const ref of r.lines ?? []) {
+        reconciledAfterDate.add(`${ref.kind}:${ref.sourceId}`);
+      }
+    }
+  }
+
   let reconBeg = opening;
   let book = opening;
   const uncleared: CashLine[] = [];
@@ -86,7 +97,9 @@ export function reconcileSnapshot(
     const net = line.deposit - line.payment;
     book += net;
     if (line.kind === "opening") continue;
-    if (line.recon === "reconciled") {
+    const wasReconciledAsOf =
+      line.recon === "reconciled" && !reconciledAfterDate.has(`${line.kind}:${line.sourceId}`);
+    if (wasReconciledAsOf) {
       reconBeg += net;
     } else {
       uncleared.push(line);

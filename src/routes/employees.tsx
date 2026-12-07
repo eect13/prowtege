@@ -2,7 +2,7 @@ import { cn } from "@/lib/utils";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Copy, Edit, Printer, Trash2, Wallet } from "lucide-react";
+import { Copy, Edit, Plus, Printer, Trash2, Wallet } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
@@ -404,6 +404,7 @@ function EmployeesPage() {
   return (
     <AppShell
       title="Employees"
+      wide
       description={
         lumpPayroll
           ? `People on payroll. These books already pay a Staff payroll vendor lump this month — Pay all is blocked so cash is not posted twice.${payrollModuleActive ? " Reports → Payroll has the statutory worksheet." : ""} A single slip is only for extra or hourly pay.`
@@ -434,7 +435,10 @@ function EmployeesPage() {
           >
             Pay all active
           </Button>
-          <Button onClick={openNew}>+ Add employee</Button>
+          <Button onClick={openNew}>
+            <Plus />
+            Add employee
+          </Button>
         </>
       }
     >

@@ -273,8 +273,8 @@ describe("v5.8.5 audit fixes: mobile downloads, modular VAT toggles & accounting
     expect(pro).toContain("MainActivity$ProwtegeAndroidBridge");
     expect(pack).toContain("@android.webkit.JavascriptInterface");
     expect(pack).toContain("MainActivity$ProwtegeAndroidBridge");
-    expect(pack).toContain("prowtege-android-activity-v9");
-    expect(kt).toContain("prowtege-android-activity-v9");
+    expect(pack).toContain("prowtege-android-activity-v10");
+    expect(kt).toContain("prowtege-android-activity-v10");
     expect(kt).toContain("MediaStore.Downloads");
   });
 });

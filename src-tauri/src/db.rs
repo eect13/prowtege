@@ -626,8 +626,14 @@ fn verify_journal_balance(j: &Value) -> Result<(), String> {
     let mut debit_sum: i64 = 0;
     let mut credit_sum: i64 = 0;
     for line in lines {
-        let debit = i64_field(line, "debit");
-        let credit = i64_field(line, "credit");
+        let debit = line
+            .get("debit")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| format!("Invalid non-integer debit in journal {j_id}"))?;
+        let credit = line
+            .get("credit")
+            .and_then(|v| v.as_i64())
+            .ok_or_else(|| format!("Invalid non-integer credit in journal {j_id}"))?;
         if debit < 0 || credit < 0 {
             return Err(format!(
                 "Negative journal amount in {j_id}: debit {debit}, credit {credit}"
@@ -649,7 +655,7 @@ fn build_fts_query(raw: &str) -> Option<String> {
     for raw_part in raw.split(|c: char| !c.is_alphanumeric()) {
         let cleaned = raw_part.trim();
         if !cleaned.is_empty() {
-            terms.push(format!("{cleaned}*"));
+            terms.push(format!("\"{cleaned}\"*"));
         }
     }
     if terms.is_empty() {
@@ -1844,5 +1850,82 @@ mod tests {
         let conn = mem_db();
         let metrics = checkpoint_wal_tx(&conn, None).expect("checkpoint");
         assert_eq!(metrics.busy, 0);
+    }
+
+    #[test]
+    fn fts5_quotes_boolean_keywords_like_or_receipts() {
+        assert_eq!(
+            build_fts_query("OR-3001"),
+            Some("\"OR\"* AND \"3001\"*".to_string())
+        );
+        assert_eq!(
+            build_fts_query("NOT AND NEAR"),
+            Some("\"NOT\"* AND \"AND\"* AND \"NEAR\"*".to_string())
+        );
+
+        let mut conn = mem_db();
+        let mut company = sample_company();
+        company["receipts"] = json!([
+            {
+                "id": "rcp-or-1",
+                "receiptNumber": "OR-3001",
+                "date": "2026-11-20",
+                "bankId": "b1",
+                "payer": "Northgate Distributors",
+                "amount": 50000,
+                "memo": "Official receipt OR-3001"
+            }
+        ]);
+        save_company_tx(&mut conn, "c1", 0, &company, None).expect("save company with OR receipt");
+
+        let hits = search_fts_tx(&conn, "c1", "OR-3001", "all", "all", 20)
+            .expect("OR-3001 FTS5 query must succeed");
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].source_id, "rcp-or-1");
+
+        // Reserved boolean operator queries alone must never throw FTS5 syntax errors.
+        let _ = search_fts_tx(&conn, "c1", "OR", "all", "all", 20).expect("bare OR must not fail");
+        let _ = search_fts_tx(&conn, "c1", "NOT NEAR", "all", "all", 20)
+            .expect("NOT NEAR must not fail");
+    }
+
+    #[test]
+    fn rejects_non_integer_journal_line_amounts() {
+        let mut conn = mem_db();
+        let bad_float = json!({
+            "settings": { "companyName": "Bad Float Corp" },
+            "journals": [{
+                "id": "j-float",
+                "date": "2026-11-01",
+                "sourceType": "expense",
+                "sourceId": "j-float",
+                "description": "Fractional cents",
+                "lines": [
+                    { "id": "l1", "accountId": "a1", "debit": 100.5, "credit": 0, "memo": "" },
+                    { "id": "l2", "accountId": "a2", "debit": 0, "credit": 100.5, "memo": "" }
+                ]
+            }]
+        });
+        let err = save_company_tx(&mut conn, "c-float", 0, &bad_float, None)
+            .expect_err("must reject fractional cents");
+        assert!(err.contains("integer"));
+
+        let bad_str = json!({
+            "settings": { "companyName": "Bad String Corp" },
+            "journals": [{
+                "id": "j-str",
+                "date": "2026-11-01",
+                "sourceType": "expense",
+                "sourceId": "j-str",
+                "description": "String cents",
+                "lines": [
+                    { "id": "l1", "accountId": "a1", "debit": "1000", "credit": 0, "memo": "" },
+                    { "id": "l2", "accountId": "a2", "debit": 0, "credit": 1000, "memo": "" }
+                ]
+            }]
+        });
+        let err_str = save_company_tx(&mut conn, "c-str", 0, &bad_str, None)
+            .expect_err("must reject non-integer string debit");
+        assert!(err_str.contains("integer"));
     }
 }

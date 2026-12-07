@@ -1,7 +1,9 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
 import { cpaHealthCheck } from "@/lib/finance/cpa-check";
 import type { FinanceData } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
@@ -17,35 +19,35 @@ export function CpaHealthCard({
 }) {
   const report = useMemo(() => cpaHealthCheck(data, asOf), [data, asOf]);
   const [open, setOpen] = useState(!report.ok || report.warnCount > 0);
-  const badgeTone =
-    report.errorCount > 0
-      ? "border-destructive/40 bg-destructive/10 text-destructive"
-      : report.warnCount > 0
-        ? "border-warning/40 bg-warning/10 text-warning"
-        : "border-credit/40 bg-credit/10 text-credit";
+  useEffect(() => {
+    if (report.errorCount > 0) setOpen(true);
+  }, [report.errorCount, asOf]);
+
+  const badgeVariant =
+    report.errorCount > 0 ? "voided" : report.warnCount > 0 ? "partial" : "cleared";
 
   return (
-    <section
-      className={cn("no-print rounded-2xl border border-border/80 bg-card/85 p-3 sm:p-4", className)}
+    <Card
+      className={cn("no-print gap-0 rounded-2xl border border-border/80 bg-card/90 p-3 sm:p-4 shadow-none", className)}
       aria-label="CPA Health Check"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
           <ShieldCheck className={cn("size-4 shrink-0", report.errorCount > 0 ? "text-destructive" : report.warnCount > 0 ? "text-warning" : "text-credit")} />
           <span className="text-sm font-semibold">CPA accuracy check</span>
-          <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", badgeTone)}>
+          <Badge variant={badgeVariant} className="shrink-0 whitespace-nowrap">
             {report.errorCount > 0
               ? `${report.errorCount} ${report.errorCount === 1 ? "issue" : "issues"}`
               : report.warnCount > 0
                 ? `${report.warnCount} ${report.warnCount === 1 ? "advisory" : "advisories"}`
                 : "All checks clear"}
-          </span>
+          </Badge>
         </div>
         <Button
           type="button"
           size="sm"
           variant="ghost"
-          className="h-8 rounded-full px-2.5 text-xs"
+          className="min-h-11 shrink-0 rounded-full px-3 text-xs sm:min-h-8 sm:h-8 sm:px-2.5"
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
@@ -82,7 +84,12 @@ export function CpaHealthCard({
                 </div>
               </div>
               {item.status !== "ok" && item.href ? (
-                <Button asChild size="sm" variant="outline" className="h-7 shrink-0 rounded-full px-2.5 text-[11px]">
+                <Button
+                  asChild
+                  size="sm"
+                  variant="outline"
+                  className="min-h-11 shrink-0 rounded-full px-3 text-xs sm:min-h-7 sm:h-7 sm:px-2.5 sm:text-[11px]"
+                >
                   <Link to={item.href}>Review</Link>
                 </Button>
               ) : null}
@@ -90,6 +97,6 @@ export function CpaHealthCard({
           ))}
         </ul>
       ) : null}
-    </section>
+    </Card>
   );
 }

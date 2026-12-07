@@ -250,10 +250,13 @@ export async function saveCompanyFilePreferFolder(
       return "folder";
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") throw err;
+      console.warn("Backup folder write failed, falling back to Save dialog:", err);
+      const how = await saveCompanyFile(filename, content);
+      return how === "saved" ? "fallback-saved" : "fallback-downloaded";
     }
   }
 
-  if (hasAndroidBridge() || !canPickBackupFolder()) {
+  if (isTauriDesktop() || hasAndroidBridge() || !canPickBackupFolder()) {
     return saveCompanyFile(filename, content);
   }
 

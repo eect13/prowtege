@@ -261,33 +261,39 @@ function ForecastPage() {
     [matrix.banks, matrixVis.on],
   );
 
+  const visibleRowTotal = useMemo(
+    () => (row: ReturnType<typeof bankDailyBalanceForecast>["rows"][number]) =>
+      visibleMatrixBanks.reduce((sum, b) => sum + (row.balances[b.id] ?? 0), 0),
+    [visibleMatrixBanks],
+  );
+
   const matrixFilteredRows = useMemo(() => {
     const q = deferredMatrixQuery.trim().toLowerCase();
     return matrix.rows.filter((r) => {
       const visMoved = visibleMatrixBanks.some((b) => (r.deltas[b.id] ?? 0) !== 0);
       if (rowMode === "active" && !visMoved) return false;
       if (rowMode === "negative") {
-        const hasNeg = r.total < 0 || visibleMatrixBanks.some((b) => (r.balances[b.id] ?? 0) < 0);
+        const hasNeg = visibleRowTotal(r) < 0 || visibleMatrixBanks.some((b) => (r.balances[b.id] ?? 0) < 0);
         if (!hasNeg) return false;
       }
       if (!q) return true;
       const dayLabel = cachedDateFormat(r.date, "EEEE MMM yyyy").toLowerCase();
       return r.date.includes(q) || formatDate(r.date).toLowerCase().includes(q) || dayLabel.includes(q);
     });
-  }, [matrix.rows, rowMode, visibleMatrixBanks, deferredMatrixQuery]);
+  }, [matrix.rows, rowMode, visibleMatrixBanks, visibleRowTotal, deferredMatrixQuery]);
 
   const matrixBanks = matrix.banks;
   const matrixSortGetters = useMemo(() => {
     type MatrixRow = ReturnType<typeof bankDailyBalanceForecast>["rows"][number];
     const out: Record<string, (row: MatrixRow) => string | number> = {
       date: (row) => row.date,
-      total: (row) => row.total,
+      total: (row) => visibleRowTotal(row),
     };
     for (const b of matrixBanks) {
       out[`bank_${b.id}`] = (row) => row.balances[b.id] ?? 0;
     }
     return out;
-  }, [matrixBanks]);
+  }, [matrixBanks, visibleRowTotal]);
   const matrixSort = useEntrySort(matrixFilteredRows, "date", matrixSortGetters, "asc");
   const matrixVisibleRows = matrixSort.sorted;
   const matrixVirtActive = forecastTab === "matrix" && matrixView === "list" && matrixVisibleRows.length > 60;
@@ -335,7 +341,7 @@ function ForecastPage() {
         out[b.nickname] = (row.balances[b.id] ?? 0) / 100;
       }
       if (matrixVis.on.total !== false) {
-        out.Total = row.total / 100;
+        out.Total = visibleRowTotal(row) / 100;
       }
       return out;
     });
@@ -358,7 +364,7 @@ function ForecastPage() {
       applyMatrixDays(30);
       return;
     }
-    setMatrixStartDate(preset === "today" ? defaultMatrixStart : today);
+    setMatrixStartDate(defaultMatrixStart);
     writeStoragePref(MATRIX_START_KEY, "");
     if (preset === "next30") applyMatrixDays(30);
     else if (preset === "next90") applyMatrixDays(90);
@@ -432,10 +438,10 @@ function ForecastPage() {
             for (const b of visibleMatrixBanks) {
               out[`bank_${b.id}`] = formatMoney(row.balances[b.id] ?? 0, settings.currency);
             }
-            out.total = formatMoney(row.total, settings.currency);
+            out.total = formatMoney(visibleRowTotal(row), settings.currency);
             return out;
           }),
-    [printOpen, forecastTab, matrixVisibleRows, visibleMatrixBanks, settings.currency],
+    [printOpen, forecastTab, matrixVisibleRows, visibleMatrixBanks, visibleRowTotal, settings.currency],
   );
   const budgetPrintRows = useMemo(
     () =>
@@ -553,10 +559,12 @@ function ForecastPage() {
             <Printer />
             Print
           </Button>
-          <Button onClick={openNew}>
-            <Plus />
-            Budget item
-          </Button>
+          {forecastTab === "path" ? (
+            <Button onClick={openNew}>
+              <Plus />
+              Budget item
+            </Button>
+          ) : null}
         </>
       }
     >
@@ -694,6 +702,7 @@ function ForecastPage() {
               onSort={(v) => applySortValue(matrixSort.set, v)}
               onClear={() => {
                 setMatrixStartDate(defaultMatrixStart);
+                writeStoragePref(MATRIX_START_KEY, "");
                 applyMatrixDays(30);
                 setSkFilter("all");
                 setRowMode("all");
@@ -712,78 +721,38 @@ function ForecastPage() {
           </ListToolbar>
 
           {matrixView === "grid" ? (
-            <div className="space-y-3">
-              <div className="grid gap-3 sm:grid-cols-2">
-                <div className="item-card text-left">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-medium text-muted-foreground">Lowest (min)</span>
-                    <Money
-                      amount={matrix.totalMin}
-                      currency={settings.currency}
-                      className={cn("font-semibold tabular-nums", matrix.totalMin < 0 && "text-debit")}
-                    />
-                  </div>
-                  <dl className="mt-2 grid gap-1 border-t border-border/50 pt-2 text-xs">
-                    {visibleMatrixBanks.map((b) => (
-                      <div key={b.id} className="flex items-center justify-between gap-2">
-                        <dt className="min-w-0 truncate text-muted-foreground">{b.nickname}</dt>
-                        <dd className={cn("shrink-0 tabular-nums font-medium", b.minBalance < 0 && "text-debit")}>
-                          <Money amount={b.minBalance} currency={settings.currency} />
-                        </dd>
+            <CardGrid
+              items={matrixVisibleRows}
+              empty={`No forecast days match this filter (${matrix.days}d horizon).`}
+              getId={(row) => row.date}
+              estimateSize={88 + visibleMatrixBanks.length * 24}
+            >
+              {(row) => {
+                const visMoved = visibleMatrixBanks.some((b) => (row.deltas[b.id] ?? 0) !== 0);
+                const visDelta = visibleMatrixBanks.reduce((s, b) => s + (row.deltas[b.id] ?? 0), 0);
+                const visTotal = visibleRowTotal(row);
+                const tag = !visMoved ? "" : visDelta === 0 ? " · Transfer" : " · Activity";
+                return (
+                  <div className="item-card text-left">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <span className="item-card-title block font-medium tabular-nums">{formatDate(row.date)}</span>
+                        <span className="item-card-meta block text-muted-foreground">
+                          {cachedDateFormat(row.date, "EEEE")}
+                          {tag}
+                        </span>
                       </div>
-                    ))}
-                  </dl>
-                </div>
-                <div className="item-card text-left">
-                  <div className="flex items-baseline justify-between gap-2">
-                    <span className="text-xs font-semibold text-foreground">Day {matrix.days} ending</span>
-                    <Money
-                      amount={matrix.totalEnding}
-                      currency={settings.currency}
-                      className={cn("font-semibold tabular-nums", matrix.totalEnding < 0 && "text-debit")}
-                    />
-                  </div>
-                  <dl className="mt-2 grid gap-1 border-t border-border/50 pt-2 text-xs">
-                    {visibleMatrixBanks.map((b) => (
-                      <div key={b.id} className="flex items-center justify-between gap-2">
-                        <dt className="min-w-0 truncate text-muted-foreground">{b.nickname}</dt>
-                        <dd className={cn("shrink-0 tabular-nums font-medium", b.endingBalance < 0 && "text-debit")}>
-                          <Money amount={b.endingBalance} currency={settings.currency} />
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-              </div>
-              <CardGrid
-                items={matrixVisibleRows}
-                empty={`No forecast days match this filter (${matrix.days}d horizon).`}
-                getId={(row) => row.date}
-                estimateSize={88 + visibleMatrixBanks.length * 24}
-              >
-                {(row) => {
-                  const visMoved = visibleMatrixBanks.some((b) => (row.deltas[b.id] ?? 0) !== 0);
-                  const visDelta = visibleMatrixBanks.reduce((s, b) => s + (row.deltas[b.id] ?? 0), 0);
-                  const tag = !visMoved ? "" : visDelta === 0 ? " · Transfer" : " · Activity";
-                  return (
-                    <div className="item-card text-left">
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <span className="item-card-title block font-medium tabular-nums">{formatDate(row.date)}</span>
-                          <span className="item-card-meta block text-muted-foreground">
-                            {cachedDateFormat(row.date, "EEEE")}
-                            {tag}
-                          </span>
-                        </div>
+                      {matrixVis.on.total !== false ? (
                         <Money
-                          amount={row.total}
+                          amount={visTotal}
                           currency={settings.currency}
                           className={cn(
                             "item-card-amount shrink-0 font-semibold tabular-nums",
-                            row.total < 0 && "text-debit",
+                            visTotal < 0 && "text-debit",
                           )}
                         />
-                      </div>
+                      ) : null}
+                    </div>
                     <dl className="mt-2 grid gap-1 border-t border-border/50 pt-2 text-xs">
                       {visibleMatrixBanks.map((b) => {
                         const bal = row.balances[b.id] ?? 0;
@@ -795,7 +764,7 @@ function ForecastPage() {
                                 search={{ bank: b.id }}
                                 className="hover:text-primary hover:underline"
                               >
-                                {b.nickname}
+                                {b.isSafekeeping ? `${b.nickname} (SK)` : b.nickname}
                               </Link>
                             </dt>
                             <dd className={cn("shrink-0 tabular-nums font-medium", bal < 0 && "text-debit")}>
@@ -805,11 +774,10 @@ function ForecastPage() {
                         );
                       })}
                     </dl>
-                    </div>
-                  );
-                }}
-              </CardGrid>
-            </div>
+                  </div>
+                );
+              }}
+            </CardGrid>
           ) : (
             <ListCard ref={matrixGridRef}>
               {(() => {
@@ -937,10 +905,10 @@ function ForecastPage() {
                                   className={cn(
                                     "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
                                     alignClass(matrixAligns.aligns.total ?? "right"),
-                                    row.total < 0 && "text-debit",
+                                    visibleRowTotal(row) < 0 && "text-debit",
                                   )}
                                 >
-                                  <Money amount={row.total} currency={settings.currency} />
+                                  <Money amount={visibleRowTotal(row)} currency={settings.currency} />
                                 </td>
                               ) : null}
                             </tr>
@@ -962,77 +930,6 @@ function ForecastPage() {
                         );
                       })()}
                     </tbody>
-                    <tfoot>
-                      <tr className="border-t border-border bg-muted/40 text-xs">
-                        {matrixVis.on.date !== false ? (
-                          <td data-col="date" className="px-4 py-2.5 font-medium text-muted-foreground">
-                            Lowest (min)
-                          </td>
-                        ) : null}
-                        {visibleMatrixBanks.map((b) => {
-                          const colId = `bank_${b.id}`;
-                          const align = matrixAligns.aligns[colId] ?? "right";
-                          return (
-                            <td
-                              key={b.id}
-                              data-col={colId}
-                              className={cn(
-                                "px-4 py-2.5 font-medium whitespace-nowrap tabular-nums",
-                                alignClass(align),
-                                b.minBalance < 0 && "text-debit",
-                              )}
-                            >
-                              <Money amount={b.minBalance} currency={settings.currency} />
-                            </td>
-                          );
-                        })}
-                        {matrixVis.on.total !== false ? (
-                          <td
-                            data-col="total"
-                            className={cn(
-                              "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
-                              alignClass(matrixAligns.aligns.total ?? "right"),
-                            )}
-                          >
-                            <Money amount={matrix.totalMin} currency={settings.currency} />
-                          </td>
-                        ) : null}
-                      </tr>
-                      <tr className="border-t border-border/60 bg-muted/60 text-xs">
-                        {matrixVis.on.date !== false ? (
-                          <td data-col="date" className="px-4 py-2.5 font-semibold text-foreground">
-                            Day {matrix.days} ending
-                          </td>
-                        ) : null}
-                        {visibleMatrixBanks.map((b) => {
-                          const colId = `bank_${b.id}`;
-                          const align = matrixAligns.aligns[colId] ?? "right";
-                          return (
-                            <td
-                              key={b.id}
-                              data-col={colId}
-                              className={cn(
-                                "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
-                                alignClass(align),
-                              )}
-                            >
-                              <Money amount={b.endingBalance} currency={settings.currency} />
-                            </td>
-                          );
-                        })}
-                        {matrixVis.on.total !== false ? (
-                          <td
-                            data-col="total"
-                            className={cn(
-                              "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
-                              alignClass(matrixAligns.aligns.total ?? "right"),
-                            )}
-                          >
-                            <Money amount={matrix.totalEnding} currency={settings.currency} />
-                          </td>
-                        ) : null}
-                      </tr>
-                    </tfoot>
                   </table>
                 );
               })()}

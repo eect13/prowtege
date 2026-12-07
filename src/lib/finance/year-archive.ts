@@ -138,12 +138,18 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
       })
       .map((i) => i.id),
   );
-  // Any invoice sharing a grouped payment receipt with a still-kept invoice stays live so the receipt stays intact.
+  // Fixed-point loop: any invoice sharing a grouped payment receipt with a still-kept invoice
+  // (including transitively across multiple grouped receipts) stays live so every receipt stays intact.
   const dropInvoices = new Set(eligibleInvoiceIds);
-  for (const id of eligibleInvoiceIds) {
-    const linked = receiptsByInvoice.get(id) ?? [];
-    if (linked.some((r) => (r.applications ?? []).some((app) => !eligibleInvoiceIds.has(app.invoiceId)))) {
-      dropInvoices.delete(id);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const id of [...dropInvoices]) {
+      const linked = receiptsByInvoice.get(id) ?? [];
+      if (linked.some((r) => (r.applications ?? []).some((app) => !dropInvoices.has(app.invoiceId)))) {
+        dropInvoices.delete(id);
+        changed = true;
+      }
     }
   }
   const dropReceipts = new Set(

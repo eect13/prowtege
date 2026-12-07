@@ -1458,7 +1458,7 @@ export function createBill(data: FinanceData, input: CreateBillInput): FinanceDa
   assertOpenPeriod(data, input.date);
   const vendor = data.vendors.find((v) => v.id === input.vendorId);
   if (!vendor) throw new Error("Vendor not found");
-  if (input.amount <= 0) throw new Error("Amount must be greater than zero");
+  assertPositiveCents(input.amount, "Bill amount");
   const expense = assertCategoryAccount(data, input.accountId, "Expense account");
   const ap = data.accounts.find((a) => a.code === "2000");
   if (!ap) throw new Error("AP account missing");
@@ -2885,9 +2885,10 @@ export function updateJournalEntry(data: FinanceData, id: string, patch: UpdateJ
       ? Math.max(0, Number(patch.taxRate) || 0)
       : prevTaxRate;
   const taxChanged = nextTaxRate !== prevTaxRate;
+  const hasInputVatDebit = Boolean(inputVat && journal.lines.some((l) => l.accountId === inputVat.id && l.debit > 0));
   const isTaxedExpense =
     journal.sourceType === "expense" &&
-    (nextTaxRate > 0 || prevTaxRate > 0 || Boolean(inputVat && journal.lines.some((l) => l.accountId === inputVat.id)));
+    (nextTaxRate > 0 || prevTaxRate > 0 || hasInputVatDebit);
   const origDebitAcct =
     (isTaxedExpense && inputVat
       ? journal.lines.find((l) => l.debit > 0 && l.accountId !== inputVat.id)?.accountId
@@ -2903,6 +2904,19 @@ export function updateJournalEntry(data: FinanceData, id: string, patch: UpdateJ
     !accountsChanged &&
     !taxChanged &&
     nextDate === journal.date;
+
+  // Guard multi-line non-purchase journals (e.g. BIR 2550Q VAT remittance crediting 1300)
+  // so editing amount/accounts cannot silently flatten multi-account lines into a simple 2-line expense.
+  if (
+    journal.lines.length > 2 &&
+    !hasInputVatDebit &&
+    prevTaxRate === 0 &&
+    (amountChanged || accountsChanged || taxChanged)
+  ) {
+    throw new Error(
+      "Multi-line remittance or split journals cannot have amount, tax, or accounts overwritten here. Reverse and post a replacement entry instead.",
+    );
+  }
 
   if (wasReconciled && !memoOnly && journal.sourceType === "transfer" && reconByBank) {
     const resetMap: Record<string, "pending"> = {};
@@ -2920,13 +2934,13 @@ export function updateJournalEntry(data: FinanceData, id: string, patch: UpdateJ
     prevTaxRate === 0 &&
     !amountChanged &&
     !accountsChanged &&
-    Boolean(inputVat && journal.lines.some((l) => l.accountId === inputVat.id));
+    hasInputVatDebit;
 
   let next: FinanceData;
   if (
     journal.sourceType === "expense" &&
     !preserveLegacyVatLines &&
-    (nextTaxRate > 0 || prevTaxRate > 0 || (inputVat && journal.lines.some((l) => l.accountId === inputVat.id)))
+    (nextTaxRate > 0 || prevTaxRate > 0 || hasInputVatDebit)
   ) {
     const expenseAcctId = debitAccountId ?? origDebitAcct;
     const bankAcctId = creditAccountId ?? origCreditAcct;
