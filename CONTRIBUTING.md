@@ -10,7 +10,7 @@ Thanks for helping improve **Prowtege**!
 
 ## Standing Engineering Rules
 
-- Read `AGENTS.project.md` before modifying tables, virtualizers, CSS stacking, or accounting mutations.
+- Read `docs/ARCHITECTURE.md` before modifying tables, virtualizers, CSS stacking, or accounting mutations.
 - Keep all UI, fonts, and bundles 100% offline — never load remote fonts, analytics, or CDNs.
 - Keep money calculations strictly in integer cents (`safe integer`), double-entry journals balanced (`debit === credit`), and mutations routed through pure helpers in `src/lib/finance/actions.ts`.
 - Avoid unlayered/utility stacking bugs (`z-[...]` loses to `.dialog-sheet` — use classes in `src/styles.css` for overlays).
@@ -18,7 +18,7 @@ Thanks for helping improve **Prowtege**!
 ## Required Checks Before Opening a Pull Request
 
 ```bash
-node --test scripts/vibe-installers.test.mjs
+node --test scripts/build-output.test.mjs
 node scripts/sync-version.mjs --check
 npm run typecheck
 npm run lint

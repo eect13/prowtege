@@ -1,28 +1,19 @@
 # deps / build
 node_modules/
-.node_modules.lock
 src-tauri/target/
 src-tauri/gen/
 builds/
-.vercel/
-.output/
 dist/
 /web/
 *.log
 .DS_Store
 
-# env / platform
+# env / local
 .env
 .env.*
 !.env.example
-.project_id
-.github_repo
-.grok/
 
-# qa / local uploads
-/screenshots/
-artifacts/
-attachments/
+# qa / test outputs
 playwright-report/
 test-results/
 

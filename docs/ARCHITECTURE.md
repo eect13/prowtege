@@ -26,4 +26,4 @@ Project files and standing architectural constraints for **Prowtege** (`prowtege
 - **Confirm:** dimmer-click does not dismiss when a phrase is required (Cancel / X still close). One Settings confirm for blank / reload / restore / remove.
 - **Desktop = Tauri 2.** Windows one-click must work when the unzip folder has parentheses. Taskbar and shortcut are the navy opaque tile. Start Menu and Desktop both get **Prowtege** shortcuts (`prowtege.lnk` removed cleanly); second launch focuses the existing window (desktop single-instance). No auth. Preview `0.0.0.0:8080`. All release packages write to `builds/{windows,android,web}/`.
 - **Backup verbs:** Save = export JSON. Open = replace this company. Merge = add missing by id (never “Bring in from another device” — that reads as the Save story). Restore last local copy = this-browser snapshot.
-- **Git:** Eric Emerson Tan `<eric@local>`. Push `origin main`. Do not stage `.grok/`, `attachments/`, `screenshots/`.
+- **Git:** Push `origin main`. Keep signing keystores, build binaries, and local test artifacts outside git.
