@@ -13,6 +13,7 @@ import {
   trialBalance,
 } from "./ledger";
 import { reconcileSnapshot, recsForBank } from "./reconcile";
+import { auditTaxFormulas } from "./tax/registry";
 import type { FinanceData } from "./types";
 
 export interface CpaCheckItem {
@@ -260,6 +261,27 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
       status: "warn",
       title: "Closed-period override active",
       detail: `Editing dates on or before ${formatDate(data.settings.closedThrough)} is unlocked in Options. Re-lock when adjustments are complete.`,
+      href: "/settings",
+    });
+  }
+
+  // 11. Active tax & payroll formula autochecker (math self-check + effective-year freshness)
+  const taxAudit = auditTaxFormulas(data, asOf);
+  if (taxAudit.activeCount > 0) {
+    const activeTax = taxAudit.results.filter((r) => r.active);
+    const failed = activeTax.filter((r) => r.status === "error");
+    const outdated = activeTax.filter((r) => r.status === "outdated");
+    checks.push({
+      id: "tax-formulas",
+      status: failed.length > 0 ? "error" : outdated.length > 0 ? "warn" : "ok",
+      title: "Tax & payroll formula schedule",
+      detail:
+        failed.length > 0
+          ? failed.map((r) => `${r.schedule.name}: ${r.detail}`).join(" ")
+          : outdated.length > 0
+            ? outdated.map((r) => `${r.schedule.name} (${r.schedule.taxYear}) ended ${formatDate(r.schedule.effectiveThrough)}.`).join(" ") +
+              " Review in Options → Tax & modules or verify rates with your CPA."
+            : `Active statutory schedules verified (${activeTax.map((r) => `${r.schedule.id.toUpperCase()} ${r.schedule.taxYear}`).join(", ")}). Estimates only — verify filings with your CPA.`,
       href: "/settings",
     });
   }

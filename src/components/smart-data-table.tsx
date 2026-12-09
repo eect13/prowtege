@@ -98,14 +98,21 @@ export function SmartDataTable<T>({
   const onViewChangeRef = useRef(onViewChange);
   onViewChangeRef.current = onViewChange;
 
-  const colSig = columns.map((c) => `${c.id}:${c.label}:${c.defaultWidth}:${c.sortValue ? 1 : 0}`).join("|");
-  const colIds = useMemo(() => columnsRef.current.map((c) => c.id), [colSig]);
-  const chips = useMemo(() => columnsRef.current.map((c) => ({ id: c.id, label: c.label })), [colSig]);
+  const colSig = JSON.stringify(
+    columns.map((c) => ({ id: c.id, label: c.label, defaultWidth: c.defaultWidth, sortable: Boolean(c.sortValue) })),
+  );
+  const colMeta = useMemo(
+    () =>
+      JSON.parse(colSig) as Array<{ id: string; label: string; defaultWidth: number; sortable: boolean }>,
+    [colSig],
+  );
+  const colIds = useMemo(() => colMeta.map((c) => c.id), [colMeta]);
+  const chips = useMemo(() => colMeta.map((c) => ({ id: c.id, label: c.label })), [colMeta]);
   const defaultWidths = useMemo(() => {
     const out: Record<string, number> = {};
-    for (const c of columnsRef.current) out[c.id] = c.defaultWidth;
+    for (const c of colMeta) out[c.id] = c.defaultWidth;
     return out;
-  }, [colSig]);
+  }, [colMeta]);
 
   const vis = useColVisible(`${storageKey}-vis`, colIds);
   const visibleColumns = useMemo(() => columns.filter((c) => vis.on[c.id] !== false), [columns, vis.on]);
@@ -122,8 +129,8 @@ export function SmartDataTable<T>({
 
   const getters = useMemo(() => {
     const out: Record<string, (r: T) => string | number> = {};
-    for (const c of columnsRef.current) {
-      if (c.sortValue) {
+    for (const c of colMeta) {
+      if (c.sortable) {
         const colId = c.id;
         out[colId] = (r: T) => {
           const cur = columnsRef.current.find((x) => x.id === colId);
@@ -132,18 +139,18 @@ export function SmartDataTable<T>({
       }
     }
     return out;
-  }, [colSig]);
+  }, [colMeta]);
 
   const sort = useEntrySort(filtered, defaultSortKey, getters, defaultSortDir);
   const sortOptions = useMemo(() => {
     const opts: Array<{ value: string; label: string }> = [];
-    for (const c of columnsRef.current) {
-      if (!c.sortValue) continue;
+    for (const c of colMeta) {
+      if (!c.sortable) continue;
       opts.push({ value: `${c.id}:asc`, label: `${c.label} (A–Z / low–high)` });
       opts.push({ value: `${c.id}:desc`, label: `${c.label} (Z–A / high–low)` });
     }
     return opts;
-  }, [colSig]);
+  }, [colMeta]);
 
   useEffect(() => {
     onViewChangeRef.current?.({ sorted: sort.sorted, visible: vis.on });

@@ -41,8 +41,8 @@ import {
   parseForecastDays,
   resolveStatutoryToggles,
 } from "./types";
-import { employeePayAlreadyPosted, periodPayAmount, PH_PAYROLL_CODES, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "./ph-payroll";
-import { activePayrollRegime, computeCompanyPayroll } from "./statutory-payroll";
+import { employeePayAlreadyPosted, periodPayAmount, PH_PAYROLL_CODES, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "./tax/ph-payroll";
+import { activePayrollRegime, computeCompanyPayroll } from "./tax/statutory-payroll";
 import { ensureSystemAccounts } from "./normalize";
 import { archiveClosedYear, packedThrough } from "./year-archive";
 import { capAuditEvents } from "./audit-cap";

@@ -13,7 +13,8 @@ import {
   type BalanceSheetReport,
   type CashFlowReport,
 } from "@/lib/finance/ledger";
-import { payrollRemittance } from "@/lib/finance/ph-payroll";
+import { payrollRemittance } from "@/lib/finance/tax/ph-payroll";
+import { TAX_DISCLAIMER_SHORT } from "@/lib/finance/tax/registry";
 import { customerStatement, type CustomerStatement } from "@/lib/finance/statement";
 import { cashLineTypeLabel, type CashLine } from "@/lib/finance/register";
 import type { CloseSnapshot, FinanceData, ReconNamedLine, ReconStatement } from "@/lib/finance/types";
@@ -516,7 +517,7 @@ export function ReportsPrint({
     return createPortal(
       <PrintFrame>
         <article className="print-sheet">
-          <SheetHead title="VAT" subtitle={`As of ${formatDate(asOf)}`} />
+          <SheetHead title="VAT" subtitle={`As of ${formatDate(asOf)} — ${TAX_DISCLAIMER_SHORT}`} />
           <table className="register-print-table">
             <thead>
               <tr>

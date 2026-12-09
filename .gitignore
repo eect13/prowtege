@@ -26,10 +26,18 @@ attachments/
 playwright-report/
 test-results/
 
-# generated installers
+# generated installers & signing secrets
 *.msi
 *.exe
 *.apk
+*.aab
+*.keystore
+*.jks
+*.p12
+signing/
+signing.env
+signing.json
+signing.properties
 
 .idea/
 .vscode/*

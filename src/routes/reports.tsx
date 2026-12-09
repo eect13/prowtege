@@ -3,6 +3,7 @@ import { useDeferredValue, useEffect, useMemo, useRef, useState, useTransition }
 import { Copy, ExternalLink, Printer } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { CpaHealthCard } from "@/components/cpa-health-card";
+import { TaxDisclaimer } from "@/components/tax-disclaimer";
 import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { DateInput } from "@/components/date-input";
 import { CardMoreButton } from "@/components/card-actions";
@@ -51,13 +52,13 @@ import {
   vatSummaryRows,
   withholding1601cMonthlySummary,
   withholding1601cRows,
-} from "@/lib/finance/ph-bir";
-import { VAT_BOOKS_DISCLAIMER, genericVatCsvRows } from "@/lib/finance/generic-vat";
-import { payrollRemittance, remittanceIsEmpty, rosterStatutoryCsvRows, rosterStatutoryEstimate } from "@/lib/finance/ph-payroll";
-import { auBasCsvRows } from "@/lib/finance/au-bas";
-import { sgCpfCsvRows } from "@/lib/finance/sg-cpf";
-import { ukPayeCsvRows } from "@/lib/finance/uk-paye";
-import { usW2CsvRows } from "@/lib/finance/us-payroll";
+} from "@/lib/finance/tax/ph-bir";
+import { VAT_BOOKS_DISCLAIMER, genericVatCsvRows } from "@/lib/finance/tax/generic-vat";
+import { payrollRemittance, remittanceIsEmpty, rosterStatutoryCsvRows, rosterStatutoryEstimate } from "@/lib/finance/tax/ph-payroll";
+import { auBasCsvRows } from "@/lib/finance/tax/au-bas";
+import { sgCpfCsvRows } from "@/lib/finance/tax/sg-cpf";
+import { ukPayeCsvRows } from "@/lib/finance/tax/uk-paye";
+import { usW2CsvRows } from "@/lib/finance/tax/us-payroll";
 import { FxPanel, GenericVatWorkbook, RegionalPayrollSections } from "@/components/regional-reports";
 import { modulesOf, type Account } from "@/lib/finance/types";
 import { openProps, openTxn } from "@/lib/finance/open-record";
@@ -622,11 +623,13 @@ function ReportsPage() {
         </TabsContent>
         {showVatTab ? (
           <TabsContent value="vat">
+            <TaxDisclaimer compact className="mb-4" />
             <VatPanel asOf={asOf} currency={settings.currency} birExports={showBir} genericVat={mods.genericVat} />
           </TabsContent>
         ) : null}
         {showPayrollTab ? (
           <TabsContent value="payroll">
+            <TaxDisclaimer compact className="mb-4" />
             <PayrollPanel
               asOf={asOf}
               currency={settings.currency}

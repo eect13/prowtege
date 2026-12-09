@@ -74,7 +74,7 @@ function nodeMajor() {
 if (!existsSync(join(ROOT, "package.json")) || !existsSync(join(ROOT, "index.html"))) {
   fail(
     "This is not the Prowtege folder.",
-    "Unzip the repository so desktop-setup.bat sits next to package.json, then run it again.",
+    "Unzip the repository so package.json sits at the repo root, then run deploy\\windows\\setup-desktop.bat again.",
   );
 }
 
@@ -220,7 +220,7 @@ if (wantBuild) {
   const extra = [];
   if (WIN && !hasWix()) {
     console.log(
-      "  WiX Toolset v3 not found — NSIS setup only.\n  For an MSI too: https://wixtoolset.org (v3), then run deploy.bat again.",
+      "  WiX Toolset v3 not found — NSIS setup only.\n  For an MSI too: https://wixtoolset.org (v3), then run build-windows.bat again.",
     );
     extra.push("--", "--bundles", "nsis");
   }

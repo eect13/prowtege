@@ -2654,7 +2654,7 @@ dependencies = [
 
 [[package]]
 name = "prowtege"
-version = "5.8.9"
+version = "5.9.0"
 dependencies = [
  "rusqlite",
  "serde",

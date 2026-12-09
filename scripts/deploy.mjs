@@ -86,7 +86,7 @@ console.log("    3) MSI / NSIS installers ← organized into builds\\windows\\\n
 if (!existsSync(join(ROOT, "package.json")) || !existsSync(join(ROOT, "scripts", "desktop-setup.mjs"))) {
   fail(
     "This is not the Prowtege folder.",
-    "Unzip the repository so deploy.bat sits next to package.json, then double-click it.",
+    "Unzip the repository so build-windows.bat sits next to package.json, then double-click it.",
   );
 }
 if (!existsSync(join(ROOT, "index.html"))) {
@@ -109,7 +109,7 @@ log("2/4", "Install deps + compile release (Tauri)");
 if (run(process.execPath, ["scripts/desktop-setup.mjs", "--build"]) !== 0) {
   fail(
     "Step 2 failed.",
-    "desktop-setup.bat only runs the app. Use this script (deploy.bat) for installers.",
+    "setup-desktop.bat only runs the app. Use this script (build-windows.bat) for installers.",
   );
 }
 

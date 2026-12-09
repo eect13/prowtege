@@ -2,6 +2,16 @@
 
 All notable changes to **Prowtege** are documented in this file.
 
+## [5.9.0] - 2026-12-09
+
+### Added & Restructured
+- **Tax & Payroll Disclaimer + Offline Tax Formula Autochecker (`src/lib/finance/tax/registry.ts`, `public/tax-schedules.json`, `src/components/tax-disclaimer.tsx`, `src/components/tax-autochecker-card.tsx`, `src/lib/finance/cpa-check.ts`, `src/routes/settings.tsx`, `src/routes/employees.tsx`, `src/routes/reports.tsx`, `src/components/period-print.tsx`):** Added a centralized Tax Formula Registry & Autochecker covering PH 2026, US 2026, UK 2026–27, AU 2026–27, and SG 2026 schedules with live mathematical golden-case self-checks, effective-year staleness detection (surfaced in **CPA Health Check** and **Options → Tax & modules**), official agency links, prominent bookkeeping/CPA disclaimer banners across Options, Employees, Reports (VAT & Payroll), and Printouts, and an explicit opt-in `"Check for updates"` button against `public/tax-schedules.json` (zero automatic background network requests).
+- **Permanent Android Release Signing & Play Store AAB Pipeline (`scripts/setup-android-signing.mjs`, `scripts/pack-android.mjs`, `deploy/android/setup-signing.bat`, `docs/ANDROID-SIGNING.md`, `.gitignore`):** Added one-click permanent 2048-bit PKCS12 keystore setup outside git (`%USERPROFILE%\.prowtege-signing\`) with NTFS user-only permissions; upgraded `pack-android.mjs` to auto-load the release keystore, build both **release-signed ARM64 APK** (`apksigner sign` + `apksigner verify`) and **Google Play App Bundle (`.aab`)** (`bundleArm64Release` + `jarsigner` + `jarsigner -verify`), and harden `.gitignore` against committing signing artifacts.
+- **Clean Folder Restructure, Launcher Consolidation & Pruning (`src/lib/finance/tax/`, `src/lib/finance/__tests__/`, `build-windows.bat`, `build-android.bat`, `deploy/`, `src-tauri/tauri.conf.json`, `src/components/smart-data-table.tsx`):** Reorganized all 9 regional tax/payroll engines under `src/lib/finance/tax/` and all 35+ Vitest suites under `src/lib/finance/__tests__/`; consolidated and renamed build launchers (`build-windows.bat`, `build-android.bat`, `deploy/{windows,android,web}/*.bat`); pruned dead remnants (`startup.sh`, stale `docs/BUGS-AND-IMPROVEMENTS.md`, duplicate root scripts, legacy git tags/releases); updated `tauri.conf.json` `homepage` to `https://github.com/eect13/prowtege` and CSP `connect-src` for manual manifest checks; and eliminated all remaining `exhaustive-deps` and `no-unused-vars` ESLint warnings.
+
+### Verified
+- `node --test scripts/vibe-installers.test.mjs` (`4 / 4`), `node scripts/sync-version.mjs --check` (`5.9.0`), `npm run format:check`, `tsc --noEmit` (`0` errors), `npm run lint` (`0` errors, `0` `exhaustive-deps`/`no-unused-vars` warnings), `vitest run` (`36` test files / `196` tests including `v590-audit.test.ts`), `cargo fmt --check`, `cargo test` (`7 / 7`), `cargo clippy -- -D warnings` (`0` warnings), `npm audit` (`0` vulnerabilities), Playwright desktop (`1024×768` dark) & mobile (`390×844` dark) audit (`0` errors, `0px` overflow), and release-signed Android APK (`apksigner verify`) + AAB (`jarsigner -verify`).
+
 ## [5.8.9] - 2026-12-07
 
 ### Fixed & Upgraded

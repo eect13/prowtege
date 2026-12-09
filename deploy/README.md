@@ -1,13 +1,11 @@
-# Deploy packs
+# Deploy Launchers
 
-Prowtege is a **Tauri 2 desktop app** (plus Android APK and static web build).
+Prowtege builds offline packages for **Windows (Tauri 2 NSIS & MSI)**, **Android (release-signed ARM64 APK & Play Store AAB)**, and **Static Web**.
 
-A fresh unzip is enough — double-click the launcher at the repo root. `node_modules` is not in git; the scripts run `npm install`.
-
-| Pack | One-click | Output |
+| Target | One-click Launcher | Output (`builds/`) |
 | --- | --- | --- |
-| **Windows (priority)** | `deploy.bat` at the repo root | **NSIS setup** and **MSI** in `builds/windows/`. Install that on this PC or another. WebView2 is bundled. `desktop-setup.bat` installs Rust once and opens the app. |
-| **Android** | `apk.bat` or `deploy/android/apk.bat` | Real **Tauri APK** (not a PWA). Needs JDK 17 + Android Studio SDK + NDK. Output in `builds/android/`. |
-| **Web** | `deploy/web/build.bat` then `serve.bat` | `builds/web/index.html` + one HTML file per route + `builds/web/assets/`. |
-
-Root `deploy.bat` builds the Windows installers. `run.bat` launches the compiled desktop app after a local release build.
+| **Windows** | `build-windows.bat` (root) or `deploy\windows\build-windows.bat` | `builds/windows/Prowtege_{ver}_x64-setup.exe` & `.msi` |
+| **Windows Dev** | `deploy\windows\setup-desktop.bat` / `run-desktop.bat` | Installs Rust if needed / launches compiled desktop `.exe` |
+| **Android** | `build-android.bat` (root) or `deploy\android\build-apk.bat` | `builds/android/prowtege-v{ver}-arm64-release.apk` & `.aab` |
+| **Android Signing** | `deploy\android\setup-signing.bat` | Generates permanent release keystore in `%USERPROFILE%\.prowtege-signing\` |
+| **Static Web** | `deploy\web\build-web.bat` then `deploy\web\serve-web.bat` | `builds/web/` (offline SPA with `serve.mjs`) |

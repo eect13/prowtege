@@ -2,12 +2,12 @@ import { useMemo, useState } from "react";
 import { CsvButton } from "@/components/export-menu";
 import { Money } from "@/components/money";
 import { SmartDataTable } from "@/components/smart-data-table";
-import { auBasCsvRows, auBasSummary, AU_BOOKS_DISCLAIMER } from "@/lib/finance/au-bas";
+import { auBasCsvRows, auBasSummary, AU_BOOKS_DISCLAIMER } from "@/lib/finance/tax/au-bas";
 import { fxDocumentCsvRows, fxDocumentRows, fxRateCsvRows, FX_BOOKS_DISCLAIMER } from "@/lib/finance/fx";
-import { genericVatCsvRows, genericVatMonthlyCsvRows, vatWorkbook, VAT_BOOKS_DISCLAIMER } from "@/lib/finance/generic-vat";
-import { sgCpfCsvRows, sgCpfRows, SG_BOOKS_DISCLAIMER } from "@/lib/finance/sg-cpf";
-import { ukPayeCsvRows, ukPayeRows, UK_BOOKS_DISCLAIMER } from "@/lib/finance/uk-paye";
-import { usW2CsvRows, usWithholdingSummary, US_BOOKS_DISCLAIMER } from "@/lib/finance/us-payroll";
+import { genericVatCsvRows, genericVatMonthlyCsvRows, vatWorkbook, VAT_BOOKS_DISCLAIMER } from "@/lib/finance/tax/generic-vat";
+import { sgCpfCsvRows, sgCpfRows, SG_BOOKS_DISCLAIMER } from "@/lib/finance/tax/sg-cpf";
+import { ukPayeCsvRows, ukPayeRows, UK_BOOKS_DISCLAIMER } from "@/lib/finance/tax/uk-paye";
+import { usW2CsvRows, usWithholdingSummary, US_BOOKS_DISCLAIMER } from "@/lib/finance/tax/us-payroll";
 import type { AllRegionalModules } from "@/lib/finance/types";
 import { useFinanceData } from "@/lib/finance/store";
 

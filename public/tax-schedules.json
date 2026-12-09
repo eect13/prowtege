@@ -1,0 +1,64 @@
+{
+  "manifestVersion": 1,
+  "schema": "prowtege-tax-schedules",
+  "bundleVersion": "2026.1",
+  "publishedAt": "2026-12-09",
+  "minAppVersion": "5.9.0",
+  "schedules": [
+    {
+      "id": "ph",
+      "name": "Philippines Statutory & TRAIN",
+      "taxYear": "2026",
+      "scheduleVersion": "2026.1",
+      "effectiveFrom": "2026-01-01",
+      "effectiveThrough": "2026-12-31",
+      "authority": "BIR / SSS / PhilHealth / Pag-IBIG",
+      "officialUrl": "https://www.bir.gov.ph",
+      "summary": "BIR RR 11-2018 Annex E (₱250k exempt floor, ₱90k 13th-month cap), SSS 15% (MSC ₱5k–₱35k), PhilHealth 5% (₱10k–₱100k), Pag-IBIG 2% (₱10k cap)."
+    },
+    {
+      "id": "us",
+      "name": "United States FIT & FICA",
+      "taxYear": "2026",
+      "scheduleVersion": "2026.1",
+      "effectiveFrom": "2026-01-01",
+      "effectiveThrough": "2026-12-31",
+      "authority": "IRS / SSA",
+      "officialUrl": "https://www.irs.gov",
+      "summary": "IRS Rev. Proc. 2025-32 Single FIT ($16,100 std. deduction), Social Security 6.2% (wage base $184,500), Medicare 1.45% + 0.9% over $200k."
+    },
+    {
+      "id": "uk",
+      "name": "United Kingdom PAYE & Class 1 NI",
+      "taxYear": "2026–27",
+      "scheduleVersion": "2026.1",
+      "effectiveFrom": "2026-04-06",
+      "effectiveThrough": "2027-04-05",
+      "authority": "HMRC",
+      "officialUrl": "https://www.gov.uk/government/organisations/hm-revenue-customs",
+      "summary": "£12,570 Personal Allowance (taper >£100k), 20%/40%/45% PAYE, Class 1 NI 8%/2% EE & 15% ER above £5,000 Secondary Threshold."
+    },
+    {
+      "id": "au",
+      "name": "Australia PAYG, Medicare & Super",
+      "taxYear": "2026–27",
+      "scheduleVersion": "2026.1",
+      "effectiveFrom": "2026-07-01",
+      "effectiveThrough": "2027-06-30",
+      "authority": "ATO",
+      "officialUrl": "https://www.ato.gov.au",
+      "summary": "ATO 2026–27 resident brackets (15% second bracket), 2% Medicare levy (A$28,011–A$35,013 shade-in), 12% Super Guarantee (A$270,830/yr cap)."
+    },
+    {
+      "id": "sg",
+      "name": "Singapore CPF (Age ≤55)",
+      "taxYear": "2026",
+      "scheduleVersion": "2026.1",
+      "effectiveFrom": "2026-01-01",
+      "effectiveThrough": "2026-12-31",
+      "authority": "CPF Board",
+      "officialUrl": "https://www.cpf.gov.sg",
+      "summary": "2026 ordinary-wage ceiling S$8,000/mo, graduated low-wage EE bands (S$500–S$750), 20% EE / 17% ER above S$750."
+    }
+  ]
+}

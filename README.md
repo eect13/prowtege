@@ -1,4 +1,4 @@
-# Prowtege v5.8.9
+# Prowtege v5.9.0
 
 **Offline-first double-entry treasury & accounting ledger** built for desktop (Tauri 2), Android (APK), and local static web — with zero cloud dependency, accounts, or subscriptions.
 
@@ -9,7 +9,7 @@ Pacific Harbor Trading is the built-in **5-year Philippine sample company** (**1
 - **2-Color Light/Dark Identity & Live Persistence Status Bar:** Crisp 2-color `bag-icon` brand marks across Web, Windows, and Android plus `agent-loading` startup/slow-work emblem; `Pending save…` → `Saving…` → `Saved` persistence phases with `3px` top bar, inline footer progress track, paint-yielding busy runner, and a non-blocking floating pill with elapsed time for slow operations (>250ms).
 - **Multi-Mode Print Preview & Stress-Tested CSV Exports:** **Single page (`◀/▶`)**, **Scroll**, and **2-up Multi-page** preview modes with **Fit 1 page**, row-aware pagination with repeating table headers, lazy-mounted print portals, single-BOM RFC-4180 CSV exports (21 spreadsheets verified across 5 years of transactions), and formula-injection guards.
 - **100% Unified Workspace Tables:** Every table across Register, Banks, Customers, Vendors, Employees, Invoices, Bills, Receipts, Checks, Reconcile, Forecast, **Reports (all sub-tabs)**, **Ledger (Journal, Chart of Accounts, Account Register)**, **Close (Checklist, Snapshot, Audit)**, and **Options → Recurring** shares consistent Search, Filters, View (**List** with resizable/hideable/alignable columns + **Auto-fit default** & **Auto-fit all**, and **Grid** virtualized cards).
-- **Modular 2026–27 Regional Tax & Payroll Engines:** Toggleable per module in **Options → Tax & modules** with individual per-employee and per-paycheck statutory switches — updated **Philippines** (SSS 15%, PhilHealth 5%, Pag-IBIG ₱10k cap, BIR RR 11-2018 Annex E, ₱90k 13th-month exempt split, mixed monthly + semi-monthly cutoffs), **UK** (PAYE + 8%/2% EE & 15%/£5k ER NI), **US** (2026 IRS Rev. Proc. 2025-32 + FICA), **AU** (2026–27 ATO 15% bracket, Medicare threshold/shade-in & 12% Super Guarantee capped at A$270,830/yr), and **SG** (2026 CPF S$8,000 ceiling & graduated low-wage brackets).
+- **Modular 2026–27 Regional Tax & Payroll Engines + Formula Autochecker:** Toggleable per module in **Options → Tax & modules** with individual per-employee and per-paycheck statutory switches, prominent bookkeeping/CPA disclaimers across Options, Employees, Reports, and Printouts, and a built-in **Tax Formula Autochecker** (offline golden-case math verification + tax-year staleness detection in CPA Health Check + optional manual `"Check for updates"` against `public/tax-schedules.json`) — updated **Philippines** (SSS 15%, PhilHealth 5%, Pag-IBIG ₱10k cap, BIR RR 11-2018 Annex E, ₱90k 13th-month exempt split), **UK** (PAYE + 8%/2% EE & 15%/£5k ER NI), **US** (2026 IRS Rev. Proc. 2025-32 + FICA), **AU** (2026–27 ATO 15% bracket, Medicare shade-in & 12% Super), and **SG** (2026 CPF S$8,000 ceiling & graduated low-wage brackets).
 
 ## Screenshots
 
@@ -28,20 +28,21 @@ Pacific Harbor Trading is the built-in **5-year Philippine sample company** (**1
 ## Download Latest Release
 
 Prebuilt offline installers are published on [GitHub Releases](https://github.com/eect13/prowtege/releases/latest):
-- **Windows:** `Prowtege_5.8.9_x64-setup.exe` (NSIS) or `Prowtege_5.8.9_x64_en-US.msi` (MSI)
-- **Android:** `prowtege-v5.8.9-arm64-release.apk`
+- **Windows:** `Prowtege_5.9.0_x64-setup.exe` (NSIS) or `Prowtege_5.9.0_x64_en-US.msi` (MSI)
+- **Android (Release-Signed):** `prowtege-v5.9.0-arm64-release.apk` (direct sideload) & `prowtege-v5.9.0-release.aab` (Google Play App Bundle)
 - **Web (Static):** Built via `npm run deploy:web` or `node scripts/pack-web.mjs` (`builds/web/`, serve with `node builds/web/serve.mjs`)
 
-## Install & Build Output (`builds/`)
+## Project Structure & Build Launchers
 
-Unzip or clone the repository so `deploy.bat` sits alongside `package.json`. All build scripts output cleanly into `Prowtege/builds/{windows,android,web}/` (differing older binaries move to `archive/`):
+All build scripts output cleanly into `builds/{windows,android,web}/`:
 
 | Target | Command / Double-click | Output |
 | --- | --- | --- |
-| **Windows (Installer)** | `deploy.bat` or `node scripts/deploy.mjs` | `builds/windows/Prowtege_{ver}_x64-setup.exe` & `.msi` (bundles WebView2, Start Menu + Desktop shortcuts) |
-| **Android (APK)** | `apk.bat` or `node scripts/pack-android.mjs` | `builds/android/prowtege-v{ver}-arm64-release.apk` |
-| **Web (Static)** | `deploy/web/build.bat` or `node scripts/pack-web.mjs` | `builds/web/` (serve locally with `node builds/web/serve.mjs`; do not open `file://`) |
-| **Dev Desktop** | `desktop-setup.bat` or `npm run desktop` | Opens live Tauri desktop window |
+| **Windows (Installer)** | `build-windows.bat` or `node scripts/deploy.mjs` | `builds/windows/Prowtege_{ver}_x64-setup.exe` & `.msi` (bundles WebView2, Start Menu + Desktop shortcuts) |
+| **Android (Signed APK & AAB)** | `build-android.bat` or `node scripts/pack-android.mjs` | `builds/android/prowtege-v{ver}-arm64-release.apk` & `.aab` |
+| **Android Release Signing** | `deploy\android\setup-signing.bat` or `node scripts/setup-android-signing.mjs` | Generates permanent PKCS12 keystore outside git (`%USERPROFILE%\.prowtege-signing\`) |
+| **Web (Static)** | `deploy\web\build-web.bat` or `node scripts/pack-web.mjs` | `builds/web/` (serve locally with `deploy\web\serve-web.bat` or `node builds/web/serve.mjs`) |
+| **Dev Desktop** | `deploy\windows\setup-desktop.bat` or `npm run desktop` | Opens live Tauri desktop window |
 
 ### Prerequisites
 
@@ -64,6 +65,6 @@ cargo fmt --manifest-path src-tauri/Cargo.toml -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml -- -D warnings
 ```
 
-See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), and [deploy/README.md](deploy/README.md) for more details.
+See [CHANGELOG.md](CHANGELOG.md), [CONTRIBUTING.md](CONTRIBUTING.md), [deploy/README.md](deploy/README.md), and [docs/ANDROID-SIGNING.md](docs/ANDROID-SIGNING.md) for more details.
 
 **License:** MIT — see [LICENSE](LICENSE).

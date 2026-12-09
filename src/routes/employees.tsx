@@ -4,6 +4,7 @@ import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Copy, Edit, Plus, Printer, Trash2, Wallet } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { TaxDisclaimer } from "@/components/tax-disclaimer";
 import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { DateInput } from "@/components/date-input";
@@ -39,8 +40,8 @@ import { employeeRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
-import { employeePayAlreadyPosted, periodPayAmount, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "@/lib/finance/ph-payroll";
-import { activePayrollRegime, computeCompanyPayroll, REGIME_LABEL, STATUTORY_FIELDS_BY_REGIME } from "@/lib/finance/statutory-payroll";
+import { employeePayAlreadyPosted, periodPayAmount, salariedPayAlreadyPosted, staffPayrollLumpCovers } from "@/lib/finance/tax/ph-payroll";
+import { activePayrollRegime, computeCompanyPayroll, REGIME_LABEL, STATUTORY_FIELDS_BY_REGIME } from "@/lib/finance/tax/statutory-payroll";
 import { useEntrySort } from "@/lib/finance/sort";
 import {
   ALL_STATUTORY_OFF,
@@ -447,6 +448,8 @@ function EmployeesPage() {
         <StatCard label="On file" value={(data.employees ?? []).length} />
         <StatCard label="Showing" value={sort.sorted.length} />
       </StatStrip>
+
+      {regime !== "none" ? <TaxDisclaimer regime={regime} compact className="mb-4" /> : null}
 
       <ListToolbar
         query={query}

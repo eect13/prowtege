@@ -1369,7 +1369,9 @@ pub fn load_workspace_tx(conn: &Connection) -> Result<Option<WorkspaceSnapshot>,
         }
 
         let mut stmt_j = conn
-            .prepare_cached("SELECT payload_json FROM journals WHERE company_id = ?1 ORDER BY rowid ASC")
+            .prepare_cached(
+                "SELECT payload_json FROM journals WHERE company_id = ?1 ORDER BY rowid ASC",
+            )
             .map_err(|e| e.to_string())?;
         let j_rows = stmt_j
             .query_map(params![cid], |row| row.get::<_, String>(0))

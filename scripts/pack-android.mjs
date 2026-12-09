@@ -56,6 +56,7 @@ const SO_RELEASE = join(ROOT, "src-tauri", "target", "aarch64-linux-android", "r
 const JNI_DIR = join(GEN, "app", "src", "main", "jniLibs", "arm64-v8a");
 const ASSETS = join(GEN, "app", "src", "main", "assets");
 const APK_DIR = join(GEN, "app", "build", "outputs", "apk", "arm64", "release");
+const AAB_DIR = join(GEN, "app", "build", "outputs", "bundle", "arm64Release");
 
 function fail(msg, extra) {
   console.error(`\n✗ ${msg}`);
@@ -155,7 +156,7 @@ function ensureRust() {
     if (winget.status !== 0) {
       fail(
         "Could not install Rust automatically.",
-        "Open https://rustup.rs then re-run apk.bat.\nOr double-click desktop-setup.bat first.",
+        "Open https://rustup.rs then re-run build-android.bat.\nOr double-click deploy\\windows\\setup-desktop.bat first.",
       );
     }
   } else {
@@ -170,7 +171,7 @@ function ensureRust() {
   if (!which("rustc") || !which("cargo")) {
     fail(
       "Rust installed, but this window cannot see it yet.",
-      "Close this window, open a new one, then double-click apk.bat again.",
+      "Close this window, open a new one, then double-click build-android.bat again.",
     );
   }
 }
@@ -737,12 +738,56 @@ function syncAssets() {
   console.log("  Synced Vite output → app/src/main/assets");
 }
 
+function resolveSigningConfig() {
+  let keystore = (process.env.PROWTEGE_KEYSTORE || process.env.ANDROID_KEYSTORE || "").trim();
+  let storePass = (process.env.PROWTEGE_KEYSTORE_PASS || process.env.ANDROID_KEYSTORE_PASS || "").trim();
+  let alias = (process.env.PROWTEGE_KEY_ALIAS || process.env.ANDROID_KEY_ALIAS || "").trim();
+  let keyPass = (process.env.PROWTEGE_KEY_PASS || process.env.ANDROID_KEY_PASS || storePass).trim();
+
+  if (!keystore) {
+    const cfgPath = join(homedir(), ".prowtege-signing", "signing.json");
+    if (existsSync(cfgPath)) {
+      try {
+        const cfg = JSON.parse(readFileSync(cfgPath, "utf8"));
+        if (cfg.keystorePath && existsSync(cfg.keystorePath) && cfg.storePassword && cfg.keyAlias) {
+          keystore = String(cfg.keystorePath);
+          storePass = String(cfg.storePassword);
+          alias = String(cfg.keyAlias);
+          keyPass = String(cfg.keyPassword || cfg.storePassword);
+        }
+      } catch {
+        /* ignore malformed user signing.json and fall back */
+      }
+    }
+  }
+
+  const hasReleaseKs = Boolean(keystore && existsSync(keystore) && storePass && alias);
+  if (!hasReleaseKs && process.env.PROWTEGE_REQUIRE_RELEASE_SIGN === "1") {
+    fail(
+      "Release keystore required (PROWTEGE_REQUIRE_RELEASE_SIGN=1).",
+      "Run node scripts/setup-android-signing.mjs or set PROWTEGE_KEYSTORE, PROWTEGE_KEYSTORE_PASS, and PROWTEGE_KEY_ALIAS.",
+    );
+  }
+
+  if (hasReleaseKs) {
+    return { isRelease: true, keystore, storePass, keyPass, alias };
+  }
+  return {
+    isRelease: false,
+    keystore: join(homedir(), ".android", "debug.keystore"),
+    storePass: "android",
+    keyPass: "android",
+    alias: "androiddebugkey",
+  };
+}
+
 function gradleAssembleArm64(env) {
   const gradlew = join(GEN, WIN ? "gradlew.bat" : "gradlew");
   if (!existsSync(gradlew)) fail(`Missing ${gradlew} — run tauri android init first.`);
-  console.log("\nGradle assembleArm64Release (-x rustBuild*; uses copied .so)…");
+  console.log("\nGradle assembleArm64Release + bundleArm64Release (-x rustBuild*; uses copied .so)…");
   const args = [
     "assembleArm64Release",
+    "bundleArm64Release",
     "-x",
     "rustBuildArm64Release",
     "-x",
@@ -752,7 +797,7 @@ function gradleAssembleArm64(env) {
   const status = run(gradlew, args, env, { cwd: GEN, shell: WIN });
   if (status !== 0) {
     fail(
-      "Gradle assembleArm64Release failed.",
+      "Gradle assembleArm64Release / bundleArm64Release failed.",
       "Confirm JDK 17 is active and NDK is installed. See deploy/android/README.md",
     );
   }
@@ -761,47 +806,19 @@ function gradleAssembleArm64(env) {
 function signApkIfNeeded(sdk, env) {
   const unsigned = join(APK_DIR, "app-arm64-release-unsigned.apk");
   const signed = join(APK_DIR, "app-arm64-release.apk");
-  if (existsSync(signed) && !existsSync(unsigned)) return signed;
-  if (existsSync(signed)) {
-    // Prefer already-signed if newer/equal size path from a prior run
-  }
-  const input = existsSync(unsigned) ? unsigned : existsSync(signed) ? null : null;
-  if (!input) {
-    if (existsSync(signed)) return signed;
-    return null;
-  }
+  const input = existsSync(unsigned) ? unsigned : existsSync(signed) ? signed : null;
+  if (!input) return null;
 
   const buildTools = findBuildTools(sdk);
   if (!buildTools) {
     console.log("  build-tools not found — leaving unsigned APK (install SDK build-tools to auto-sign).");
-    return unsigned;
+    return input;
   }
 
-  const releaseKeystore = (process.env.PROWTEGE_KEYSTORE || process.env.ANDROID_KEYSTORE || "").trim();
-  const releaseStorePass = (process.env.PROWTEGE_KEYSTORE_PASS || process.env.ANDROID_KEYSTORE_PASS || "").trim();
-  const releaseAlias = (process.env.PROWTEGE_KEY_ALIAS || process.env.ANDROID_KEY_ALIAS || "").trim();
-  const releaseKeyPass = (
-    process.env.PROWTEGE_KEY_PASS ||
-    process.env.ANDROID_KEY_PASS ||
-    releaseStorePass
-  ).trim();
-
-  const hasReleaseKs = Boolean(releaseKeystore && existsSync(releaseKeystore) && releaseStorePass && releaseAlias);
-  if (!hasReleaseKs && process.env.PROWTEGE_REQUIRE_RELEASE_SIGN === "1") {
-    fail(
-      "Release keystore required (PROWTEGE_REQUIRE_RELEASE_SIGN=1).",
-      "Set PROWTEGE_KEYSTORE, PROWTEGE_KEYSTORE_PASS, PROWTEGE_KEY_ALIAS, and optional PROWTEGE_KEY_PASS.",
-    );
-  }
-
-  const keystore = hasReleaseKs ? releaseKeystore : join(homedir(), ".android", "debug.keystore");
-  const ksPass = hasReleaseKs ? releaseStorePass : "android";
-  const keyPass = hasReleaseKs ? releaseKeyPass : "android";
-  const keyAlias = hasReleaseKs ? releaseAlias : "androiddebugkey";
-
-  if (!existsSync(keystore)) {
-    console.log(`  No keystore at ${keystore} — leaving unsigned APK.`);
-    return unsigned;
+  const sig = resolveSigningConfig();
+  if (!existsSync(sig.keystore)) {
+    console.log(`  No keystore at ${sig.keystore} — leaving unsigned APK.`);
+    return input;
   }
 
   const zipalign = join(buildTools, WIN ? "zipalign.exe" : "zipalign");
@@ -809,27 +826,27 @@ function signApkIfNeeded(sdk, env) {
   const aligned = join(APK_DIR, "app-arm64-release-aligned.apk");
 
   console.log(
-    hasReleaseKs
-      ? `  Signing with release keystore (${basename(keystore)})…`
-      : "  ⚠ Signing with local debug.keystore (for personal sideload only — set PROWTEGE_KEYSTORE for Play Store releases)…",
+    sig.isRelease
+      ? `  Signing APK with permanent release keystore (${basename(sig.keystore)}, alias ${sig.alias})…`
+      : "  ⚠ Signing APK with local debug.keystore (run node scripts/setup-android-signing.mjs for permanent release signing)…",
   );
   if (existsSync(zipalign)) {
-    run(zipalign, ["-f", "4", unsigned, aligned], env);
+    run(zipalign, ["-f", "4", input, aligned], env);
   } else {
-    copyFileSync(unsigned, aligned);
+    copyFileSync(input, aligned);
   }
   const signStatus = run(
     apksigner,
     [
       "sign",
       "--ks",
-      keystore,
+      sig.keystore,
       "--ks-pass",
-      `pass:${ksPass}`,
+      `pass:${sig.storePass}`,
       "--key-pass",
-      `pass:${keyPass}`,
+      `pass:${sig.keyPass}`,
       "--ks-key-alias",
-      keyAlias,
+      sig.alias,
       "--out",
       signed,
       aligned,
@@ -837,16 +854,65 @@ function signApkIfNeeded(sdk, env) {
     env,
   );
   if (signStatus !== 0 || !existsSync(signed)) {
-    if (hasReleaseKs) {
-      fail("Release apksigner failed.", `Check keystore/alias/password for ${keystore}`);
+    if (sig.isRelease) {
+      fail("Release apksigner failed.", `Check keystore/alias/password for ${sig.keystore}`);
     }
     console.log("  apksigner failed — deploying unsigned APK.");
-    return unsigned;
+    return input;
+  }
+  const verifyStatus = run(apksigner, ["verify", "--print-certs", signed], env);
+  if (verifyStatus !== 0) {
+    fail("apksigner verify failed on signed APK.", signed);
   }
   return signed;
 }
 
-function copyApksToDeploy(_sdk, _env, preferSigned) {
+function signAabIfNeeded(env) {
+  const rawAab = join(AAB_DIR, "app-arm64-release.aab");
+  if (!existsSync(rawAab)) return null;
+  const sig = resolveSigningConfig();
+  if (!existsSync(sig.keystore)) {
+    console.log("  Skipping AAB signing (no keystore found).");
+    return rawAab;
+  }
+  const jarsigner = join(env.JAVA_HOME || "", "bin", WIN ? "jarsigner.exe" : "jarsigner");
+  const signedAab = join(AAB_DIR, "app-arm64-release-signed.aab");
+  copyFileSync(rawAab, signedAab);
+  console.log(
+    sig.isRelease
+      ? `  Signing Play Store AAB with permanent release keystore (${basename(sig.keystore)}, alias ${sig.alias})…`
+      : "  ⚠ Signing AAB with local debug.keystore (not uploadable to Google Play until release-signed)…",
+  );
+  const status = run(
+    existsSync(jarsigner) ? jarsigner : "jarsigner",
+    [
+      "-sigalg",
+      "SHA256withRSA",
+      "-digestalg",
+      "SHA-256",
+      "-keystore",
+      sig.keystore,
+      "-storepass",
+      sig.storePass,
+      "-keypass",
+      sig.keyPass,
+      signedAab,
+      sig.alias,
+    ],
+    env,
+  );
+  if (status !== 0) {
+    if (sig.isRelease) fail("Release jarsigner failed on AAB.", signedAab);
+    return rawAab;
+  }
+  const verify = run(existsSync(jarsigner) ? jarsigner : "jarsigner", ["-verify", signedAab], env);
+  if (verify !== 0) {
+    fail("jarsigner -verify failed on signed AAB.", signedAab);
+  }
+  return signedAab;
+}
+
+function copyApksToDeploy(_sdk, _env, preferSigned, preferAab) {
   mkdirSync(OUT, { recursive: true });
   const found = walkApk(join(GEN, "app", "build", "outputs"));
   if (found.length === 0) fail("Build finished but no .apk was found under gen/android.");
@@ -863,11 +929,15 @@ function copyApksToDeploy(_sdk, _env, preferSigned) {
     fail("Signed release APK was not found under gen/android.");
   }
 
-  // Write only clean release APKs into builds/android/ (intermediates stay inside gen/android/).
+  // Write only clean release APKs & AABs into builds/android/ (intermediates stay inside gen/android/).
   publishApk(primary, "prowtege-arm64-release.apk");
   try {
     const ver = readPackageVersion();
     publishApk(primary, `prowtege-v${ver}-arm64-release.apk`);
+    if (preferAab && existsSync(preferAab)) {
+      publishApk(preferAab, "prowtege-release.aab");
+      publishApk(preferAab, `prowtege-v${ver}-release.aab`);
+    }
   } catch {
     /* ignore */
   }
@@ -1448,7 +1518,8 @@ function fallbackAssemble(env, sdk) {
   patchAndroidMainActivity();
   gradleAssembleArm64(env);
   const signed = signApkIfNeeded(sdk, env);
-  copyApksToDeploy(sdk, env, signed);
+  const signedAab = signAabIfNeeded(env);
+  copyApksToDeploy(sdk, env, signed, signedAab);
 }
 
 console.log("Prowtege — Android APK (Tauri 2, not a PWA)\n");
@@ -1463,7 +1534,7 @@ if (!jdk) {
   fail(
     "JDK 17 not found (required).",
     [
-      "Install Microsoft OpenJDK 17 or Eclipse Temurin 17, then re-run apk.bat.",
+      "Install Microsoft OpenJDK 17 or Eclipse Temurin 17, then re-run build-android.bat.",
       "  https://learn.microsoft.com/en-us/java/openjdk/download",
       "",
       "Do NOT use Android Studio’s bundled JBR (often Java 25) — it breaks Gradle for this project.",
@@ -1476,7 +1547,7 @@ const sdk = findSdk();
 if (!sdk) {
   fail(
     "Android SDK not found.",
-    "Install Android Studio (SDK + NDK). Then run deploy\\android\\apk.bat again.\nhttps://developer.android.com/studio",
+    "Install Android Studio (SDK + NDK). Then run build-android.bat again.\nhttps://developer.android.com/studio",
   );
 }
 

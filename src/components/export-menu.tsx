@@ -26,17 +26,17 @@ import {
   vendorRows,
   visibleCsv,
 } from "@/lib/finance/export";
-import { auBasCsvRows } from "@/lib/finance/au-bas";
+import { auBasCsvRows } from "@/lib/finance/tax/au-bas";
 import { fxDocumentCsvRows, fxRateCsvRows } from "@/lib/finance/fx";
-import { genericVatCsvRows } from "@/lib/finance/generic-vat";
+import { genericVatCsvRows } from "@/lib/finance/tax/generic-vat";
 import {
   thirteenthMonthCsvRows,
   vatSummaryRows,
   withholding1601cRows,
-} from "@/lib/finance/ph-bir";
-import { sgCpfCsvRows } from "@/lib/finance/sg-cpf";
-import { ukPayeCsvRows } from "@/lib/finance/uk-paye";
-import { usW2CsvRows } from "@/lib/finance/us-payroll";
+} from "@/lib/finance/tax/ph-bir";
+import { sgCpfCsvRows } from "@/lib/finance/tax/sg-cpf";
+import { ukPayeCsvRows } from "@/lib/finance/tax/uk-paye";
+import { usW2CsvRows } from "@/lib/finance/tax/us-payroll";
 import { useShallow } from "zustand/react/shallow";
 import { todayIso } from "@/lib/finance/format";
 import { vatBalances } from "@/lib/finance/ledger";

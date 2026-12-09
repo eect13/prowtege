@@ -1,5 +1,5 @@
 import { makeJournal, trialBalance } from "./ledger";
-import { computePhPayroll, periodPayAmount } from "./ph-payroll";
+import { computePhPayroll, periodPayAmount } from "./tax/ph-payroll";
 import type {
   Account,
   AuditEvent,

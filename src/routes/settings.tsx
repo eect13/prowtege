@@ -21,6 +21,7 @@ import { requestPrint } from "@/components/print-preview";
 import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { CompanySwitcher, NewCompanyDialog } from "@/components/company-switcher";
+import { TaxAutocheckerCard } from "@/components/tax-autochecker-card";
 import { Field } from "@/components/field";
 import { Money } from "@/components/money";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
@@ -141,6 +142,7 @@ function categoryForOptionsHash(hash: string): OptionsCategory | null {
     case "opt-display":
     case "opt-lists":
       return "display";
+    case "tax":
     case "opt-tax":
     case "opt-modules":
       return "tax";
@@ -1032,13 +1034,13 @@ function SettingsPage() {
                     </div>
                   ) : null}
                   <p className="text-xs text-muted-foreground">
-                    Worksheets and CSV — not IRS, CPF Board, ATO, HMRC, or BIR eFiling. Defaults: PH on for PHP / Pacific Harbor;
-                    US payroll for USD; CPF for SGD; PAYG/BAS for AUD; PAYE for GBP; generic VAT when sales tax is already on.
-                    Off otherwise until you turn them on. Toggles hide UI — they do not delete posted paychecks, rates, or
-                    accounts.
+                    Defaults: PH on for PHP / Pacific Harbor; US payroll for USD; CPF for SGD; PAYG/BAS for AUD; PAYE
+                    for GBP; generic VAT when sales tax is already on. Off otherwise until you turn them on. Toggles
+                    hide UI — they do not delete posted paychecks, rates, or accounts.
                   </p>
                 </CardContent>
               </Card>
+              <TaxAutocheckerCard data={data} />
             </>
           ) : null}
 
