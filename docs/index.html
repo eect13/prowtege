@@ -55,6 +55,7 @@
           <a href="#interface">Interface</a>
           <a href="#tax">Tax &amp; CPA</a>
           <a href="#download">Download</a>
+          <a href="#faq">FAQ</a>
         </nav>
 
         <div class="header-actions">
@@ -73,6 +74,7 @@
               <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
             </svg>
           </button>
+          <a class="btn btn-outline btn-sm nav-demo-btn" href="./app/">Live Demo</a>
           <a class="btn btn-primary btn-sm" href="#download">Download</a>
         </div>
       </div>
@@ -90,22 +92,26 @@
               daily cash forecasts, payroll, and period close — stored locally in embedded SQLite WAL.
             </p>
             <div class="hero-cta">
+              <a class="btn btn-primary" href="./app/">
+                Try Live Web Demo
+                <span class="btn-sub">Instant · Local Browser</span>
+              </a>
               <a
-                class="btn btn-primary"
+                class="btn btn-outline"
                 href="https://github.com/eect13/prowtege/releases/download/v5.9.0/Prowtege_5.9.0_x64-setup.exe"
               >
                 Download for Windows
-                <span class="btn-sub">v5.9.0 · NSIS</span>
+                <span class="btn-sub">v5.9.0</span>
               </a>
               <a
                 class="btn btn-outline"
                 href="https://github.com/eect13/prowtege/releases/download/v5.9.0/prowtege-v5.9.0-arm64-release.apk"
               >
-                Download Android APK
-                <span class="btn-sub">Signed ARM64</span>
+                Android APK
+                <span class="btn-sub">Signed</span>
               </a>
               <a class="btn btn-ghost" href="https://github.com/eect13/prowtege" target="_blank" rel="noopener noreferrer">
-                View on GitHub →
+                GitHub →
               </a>
             </div>
           </div>
@@ -125,7 +131,7 @@
             </div>
             <div class="trust-item" role="listitem">
               <strong>MIT Open Source</strong>
-              <span>207 automated tests · auditable codebase</span>
+              <span>213 automated &amp; E2E tests · CI verified</span>
             </div>
           </div>
 
@@ -246,8 +252,14 @@
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="reconcile">
               Reconcile
             </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="close">
+              Books Close
+            </button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="reports">
-              Reports &amp; Payroll
+              Reports &amp; CPA
+            </button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="taxcheck">
+              Tax Autochecker
             </button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="employees">
               Employees
@@ -291,14 +303,36 @@
               </figcaption>
             </figure>
 
+            <figure class="gallery-panel" data-panel="close">
+              <img
+                src="./screenshots/close.png"
+                alt="Prowtege Books Close workspace showing CPA health check, close checklist, period pack, and audit trail."
+              />
+              <figcaption>
+                <strong>Books → Close</strong> — Unified tabbed month-end close workspace with bank reconciliation
+                deep-links, due recurring posting, printable Period Pack, and fiscal year-end lock.
+              </figcaption>
+            </figure>
+
             <figure class="gallery-panel" data-panel="reports">
               <img
                 src="./screenshots/reports.png"
-                alt="Prowtege Reports showing CPA accuracy check, financial statements, and regional payroll worksheets."
+                alt="Prowtege Reports showing CPA accuracy check, Balance Sheet KPIs, and financial statements."
               />
               <figcaption>
                 <strong>Reports &amp; CPA Check</strong> — Aging, Trial Balance, P&amp;L, Balance Sheet, Cash Flow, VAT,
-                Payroll, and FX worksheets backed by live CPA accuracy checks.
+                Payroll, and FX worksheets backed by live 11-point CPA accuracy checks.
+              </figcaption>
+            </figure>
+
+            <figure class="gallery-panel" data-panel="taxcheck">
+              <img
+                src="./screenshots/options.png"
+                alt="Prowtege Options Tax Formula Autochecker verifying 2026-27 statutory engines offline with bookkeeping disclaimer."
+              />
+              <figcaption>
+                <strong>Tax Formula Autochecker</strong> — Offline mathematical golden-case self-checks, effective-year
+                staleness monitoring across PH/US/UK/AU/SG, official agency links, and opt-in manifest update checks.
               </figcaption>
             </figure>
 
@@ -472,19 +506,19 @@
 
             <article class="card download-card">
               <div class="download-head">
-                <h3>Static Web &amp; Build from Source</h3>
-                <span class="tag">Node 22 · Rust</span>
+                <h3>Web Demo &amp; 1-Click Local Preview</h3>
+                <span class="tag">Browser · IndexedDB</span>
               </div>
               <p>
-                Run Prowtege offline in any modern browser via incremental IndexedDB storage, or build Windows, Android,
-                and Web bundles locally from source.
+                Try the live app right in your browser with the 5-year sample company, or clone and double-click
+                <code>preview-web.bat</code> for an instant local web preview (pass <code>--lan</code> for phone Wi-Fi
+                testing).
               </p>
               <pre class="code-box"><code>git clone https://github.com/eect13/prowtege.git
 cd prowtege
-npm install
-npm run deploy:web
-node builds/web/serve.mjs</code></pre>
+npm run preview:web</code></pre>
               <div class="download-actions">
+                <a class="btn btn-primary" href="./app/">Open Live Web Demo</a>
                 <a
                   class="btn btn-outline"
                   href="https://github.com/eect13/prowtege/releases/latest"
@@ -495,6 +529,69 @@ node builds/web/serve.mjs</code></pre>
                 </a>
               </div>
             </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="faq">
+        <div class="container">
+          <div class="section-head">
+            <p class="eyebrow">Questions &amp; Data Ownership</p>
+            <h2>Clear, honest answers before you install.</h2>
+            <p>
+              Prowtege is built to be transparent about how your books are stored, backed up, signed, and verified.
+            </p>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item" open>
+              <summary>Where is my financial data stored? Does Prowtege phone home?</summary>
+              <p>
+                Your books stay 100% on your device. On Windows and Android, Prowtege writes directly to a local
+                embedded <strong>SQLite WAL</strong> database with zero cloud sync, accounts, or telemetry. In the
+                browser web demo, books live locally in your browser’s <strong>IndexedDB</strong>. The only optional
+                network call in the entire app is the manual <em>Check for updates</em> button inside
+                <strong>Options → Tax &amp; modules</strong>, which never runs automatically.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary>How do I back up or move books between Windows, Android, and Web?</summary>
+              <p>
+                Open <strong>Options → Backup, close &amp; DB</strong> to export a portable JSON backup of any company
+                (or a packed closed-year archive). On another device, choose <strong>Open</strong> to restore a company
+                or <strong>Merge</strong> to import missing records by ID without overwriting reconciled/closed entries.
+                Every import validates double-entry journal balance before touching your ledger.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary>Why does Windows SmartScreen warn on first install?</summary>
+              <p>
+                Prowtege is a free MIT open-source desktop app without a paid Authenticode EV certificate yet, so Windows
+                SmartScreen prompts the first time you run the installer. Click <em>More info → Run anyway</em>, or
+                compile your own installer directly from source in one click via <code>build-windows.bat</code>.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary>How does Android release signing work for future updates?</summary>
+              <p>
+                Starting with <code>v5.9.0</code>, Android APKs and Google Play AABs are signed with a permanent
+                2048-bit release keystore. If you are upgrading from an older debug-signed APK (<code>≤v5.8.9</code>),
+                export a JSON backup first, uninstall the old build once, install <code>v5.9.0</code>, and restore your
+                backup. Every release after <code>v5.9.0</code> upgrades smoothly in-place.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary>Are the built-in PH, US, UK, AU, and SG tax formulas certified for eFiling?</summary>
+              <p>
+                No — they are practical 2026–27 bookkeeping estimates verified by automated golden-case self-checks in
+                the built-in <strong>Tax Formula Autochecker</strong>. Always review rates and final statutory returns
+                with a licensed CPA or official agency portal (BIR, IRS, HMRC, ATO, CPF Board) before filing.
+              </p>
+            </details>
           </div>
         </div>
       </section>

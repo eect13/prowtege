@@ -8,4 +8,4 @@ Prowtege builds offline packages for **Windows (Tauri 2 NSIS & MSI)**, **Android
 | **Windows Dev** | `deploy\windows\setup-desktop.bat` / `run-desktop.bat` | Installs Rust if needed / launches compiled desktop `.exe` |
 | **Android** | `build-android.bat` (root) or `deploy\android\build-apk.bat` | `builds/android/prowtege-v{ver}-arm64-release.apk` & `.aab` |
 | **Android Signing** | `deploy\android\setup-signing.bat` | Generates permanent release keystore in `%USERPROFILE%\.prowtege-signing\` |
-| **Static Web** | `deploy\web\build-web.bat` then `deploy\web\serve-web.bat` | `builds/web/` (offline SPA with `serve.mjs`) |
+| **Static Web** | `preview-web.bat` (1-click auto-build + browser launch) or `deploy\web\build-web.bat` | `builds/web/` (offline SPA with `serve.mjs`) |

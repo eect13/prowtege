@@ -89,6 +89,10 @@ try {
   });
   const page = await desk.newPage();
   page.setDefaultTimeout(60_000);
+  await page.addInitScript(() => {
+    localStorage.setItem("prowtege-tutorial-seen", "1");
+    localStorage.setItem("prowtege-theme", "light");
+  });
   await waitApp(page);
   await shot(page, "desk.png");
 
@@ -99,7 +103,7 @@ try {
   await shot(page, "forecast.png");
 
   await go(page, "/reports");
-  await page.getByRole("tab", { name: "Payroll" }).click();
+  await page.getByRole("tab", { name: "Balance sheet" }).click();
   await page.waitForTimeout(350);
   await shot(page, "reports.png");
 
@@ -110,8 +114,14 @@ try {
   await page.waitForTimeout(300);
   await shot(page, "employees.png");
 
-  await go(page, "/settings");
+  await go(page, "/close");
   await page.waitForTimeout(300);
+  await shot(page, "close.png");
+
+  await go(page, "/settings#tax");
+  await page.waitForTimeout(350);
+  await page.getByText(/Tax formula autochecker/i).scrollIntoViewIfNeeded().catch(() => {});
+  await page.waitForTimeout(250);
   await shot(page, "options.png");
 
   // Dark desktop capture of Treasury Desk
@@ -134,6 +144,9 @@ try {
   });
   const p = await phone.newPage();
   p.setDefaultTimeout(60_000);
+  await p.addInitScript(() => {
+    localStorage.setItem("prowtege-tutorial-seen", "1");
+  });
   await waitApp(p);
   await shot(p, "desk-phone.png");
 
@@ -141,7 +154,7 @@ try {
     localStorage.setItem("prowtege-theme", "dark");
     document.documentElement.classList.add("dark");
   });
-  await go(p, "/reports");
+  await go(p, "/register");
   await p.evaluate(() => document.documentElement.classList.add("dark"));
   await p.waitForTimeout(350);
   await shot(p, "register-phone.png");

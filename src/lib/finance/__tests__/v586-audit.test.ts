@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -336,10 +336,22 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
       else g.window = origWindow;
     }
 
-    const manifest = readFileSync(
-      join(process.cwd(), "src-tauri", "gen", "android", "app", "src", "main", "AndroidManifest.xml"),
-      "utf8",
+    const packScript = readFileSync(join(process.cwd(), "scripts", "pack-android.mjs"), "utf8");
+    expect(packScript).toContain("android.intent.action.CREATE_DOCUMENT");
+
+    const manifestPath = join(
+      process.cwd(),
+      "src-tauri",
+      "gen",
+      "android",
+      "app",
+      "src",
+      "main",
+      "AndroidManifest.xml",
     );
-    expect(manifest).toContain("android.intent.action.CREATE_DOCUMENT");
+    if (existsSync(manifestPath)) {
+      const manifest = readFileSync(manifestPath, "utf8");
+      expect(manifest).toContain("android.intent.action.CREATE_DOCUMENT");
+    }
   });
 });

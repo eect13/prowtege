@@ -11,7 +11,7 @@
 [![Website](https://img.shields.io/badge/website-live-243542?style=flat-square)](https://eect13.github.io/prowtege/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1f7a53?style=flat-square)](LICENSE)
 
-[**Product Website**](https://eect13.github.io/prowtege/) · [**Download v5.9.0**](https://github.com/eect13/prowtege/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Android Signing Guide**](docs/ANDROID-SIGNING.md)
+[**Product Website**](https://eect13.github.io/prowtege/) · [**Try Live Web Demo**](https://eect13.github.io/prowtege/app/) · [**Download v5.9.0**](https://github.com/eect13/prowtege/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Android Signing Guide**](docs/ANDROID-SIGNING.md)
 
 </div>
 
@@ -42,9 +42,13 @@ It ships with **Pacific Harbor Trading**, a realistic **5-year Philippine sample
 | --- | --- |
 | ![Bank Register](docs/screenshots/register.png) | ![Daily Bank Forecast](docs/screenshots/forecast.png) |
 
-| Reports & 2026 Payroll | Mobile Responsive |
+| Reports & Balance Sheet | Books → Close |
 | --- | --- |
-| ![Reports](docs/screenshots/reports.png) | ![Mobile Desk](docs/screenshots/desk-phone.png) |
+| ![Reports](docs/screenshots/reports.png) | ![Books Close](docs/screenshots/close.png) |
+
+| Tax Formula Autochecker | Mobile Responsive |
+| --- | --- |
+| ![Tax Autochecker](docs/screenshots/options.png) | ![Mobile Desk](docs/screenshots/desk-phone.png) |
 
 ## Download Latest Release (`v5.9.0`)
 
@@ -64,6 +68,7 @@ Prebuilt offline installers and release-signed Android packages are published on
 Prowtege/
 ├── build-windows.bat          # One-click Windows NSIS/MSI release build
 ├── build-android.bat          # One-click release-signed Android APK & AAB build
+├── preview-web.bat            # One-click local web preview (auto-build + browser launch)
 ├── deploy/                    # Platform launchers (windows/, android/, web/)
 ├── docs/                      # Product website (GitHub Pages), screenshots, signing & architecture docs
 ├── e2e/                       # Playwright desktop & mobile E2E specs
@@ -81,7 +86,8 @@ Prowtege/
 | **Windows Installer** | `build-windows.bat` or `node scripts/deploy.mjs` | `builds/windows/Prowtege_{ver}_x64-setup.exe` & `.msi` |
 | **Android APK & AAB** | `build-android.bat` or `node scripts/pack-android.mjs` | `builds/android/prowtege-v{ver}-arm64-release.apk` & `.aab` |
 | **Android Signing Setup** | `deploy\android\setup-signing.bat` or `node scripts/setup-android-signing.mjs` | Permanent PKCS12 keystore in `%USERPROFILE%\.prowtege-signing\` |
-| **Static Web** | `deploy\web\build-web.bat` or `node scripts/pack-web.mjs` | `builds/web/` (serve via `deploy\web\serve-web.bat`) |
+| **1-Click Local Web Preview** | `preview-web.bat` or `npm run preview:web` | Auto-builds if needed, picks free port (`4173+`), opens browser (`--lan` for phone Wi-Fi) |
+| **Static Web Pack** | `deploy\web\build-web.bat` or `node scripts/pack-web.mjs` | `builds/web/` (serve via `deploy\web\serve-web.bat`) |
 | **Dev Desktop** | `deploy\windows\setup-desktop.bat` or `npm run desktop` | Opens live Tauri desktop window |
 
 ### Prerequisites

@@ -49,11 +49,12 @@ function appManualChunks(id: string): string | undefined {
 const isTauriBuild = Boolean(
   process.env.TAURI_ENV_PLATFORM || process.env.TAURI_ENV_FAMILY || process.env.TAURI_PLATFORM,
 );
+const explicitBase = (process.env.PROWTEGE_BASE_PATH || "").trim();
 
 export default defineConfig({
   root: projectRoot,
   clearScreen: false,
-  base: isTauriBuild ? "./" : "/",
+  base: explicitBase || (isTauriBuild ? "./" : "/"),
   server: {
     host: "0.0.0.0",
     port: 8080,

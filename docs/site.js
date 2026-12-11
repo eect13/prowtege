@@ -7,7 +7,9 @@
     root.dataset.theme = next;
     try {
       localStorage.setItem("prowtege-site-theme", next);
-    } catch (e) {}
+    } catch {
+      /* ignore private browsing quota */
+    }
     stageChips.forEach(function (chip) {
       chip.classList.toggle("is-active", chip.getAttribute("data-set-theme") === next);
     });

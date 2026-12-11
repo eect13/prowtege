@@ -89,9 +89,6 @@ test.describe("Prowtege Mobile (390x844)", () => {
     await expect(page.locator("html")).toHaveAttribute("data-sticky-header", "off");
     await page.keyboard.press("Escape");
 
-    // Global Date Period mobile strip sits cleanly below header
-    await expect(page.getByRole("button", { name: "Change global date period" })).toBeVisible();
-
     await filtersBtn.click();
 
     const sortTrigger = page.getByLabel("Sort");
@@ -102,6 +99,7 @@ test.describe("Prowtege Mobile (390x844)", () => {
 
     // Register-only 3-tab + Post on mobile supports text/letter input in Check # with zero overflow
     await page.goto("/register", { waitUntil: "networkidle" });
+    await expect(page.getByRole("button", { name: "Change global date period" })).toBeVisible();
     await page.getByRole("button", { name: "+ Post" }).click();
     await expect(page.getByRole("tab", { name: "Out", exact: true })).toBeVisible();
     await expect(page.getByRole("tab", { name: "In", exact: true })).toBeVisible();

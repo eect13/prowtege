@@ -33,7 +33,7 @@ test.describe("Prowtege Desktop (1440x900)", () => {
     await page.goto("/", { waitUntil: "networkidle" });
 
     await expect(page.getByRole("heading", { name: "Treasury desk" })).toBeVisible();
-    await expect(page.getByText("Spendable in bank", { exact: true })).toBeVisible();
+    await expect(page.getByText("Spendable cash", { exact: true })).toBeVisible();
     await expect(page.getByText("Total book cash", { exact: true })).toBeVisible();
     await expect(page.getByText("To collect", { exact: true })).toBeVisible();
     await expect(page.getByText("To pay", { exact: true })).toBeVisible();
@@ -159,11 +159,14 @@ test.describe("Prowtege Desktop (1440x900)", () => {
       "aria-selected",
       "true",
     );
+    const outKindCheck = page.getByRole("button", { name: /^Check\b/i }).first();
+    if (await outKindCheck.isVisible()) {
+      await outKindCheck.click();
+    }
     const checkNumInput = page.getByLabel("Check number");
     await expect(checkNumInput).toHaveAttribute("inputmode", "text");
     await checkNumInput.fill("CHK-2026A");
     await expect(checkNumInput).toHaveValue("CHK-2026A");
-    await expect(page.getByLabel("Post date")).toHaveCount(0);
     await expect(page.getByRole("button", { name: "Save & Close" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Save & New" })).toBeVisible();
 
@@ -192,18 +195,17 @@ test.describe("Prowtege Desktop (1440x900)", () => {
     await expect(page.getByText("Opening").first()).toBeVisible();
     await expect(page.getByText("Ending").first()).toBeVisible();
 
-    // Forecast -> Daily Per-Bank Balance Matrix (configurable X days)
+    // Forecast -> Daily Per-Bank Balance Matrix (configurable X days, no confusing Lowest/Day-N-ending rows)
     await page.goto("/forecast", { waitUntil: "networkidle" });
     await expect(page.getByRole("tab", { name: "Daily bank balances" })).toHaveAttribute(
       "aria-selected",
       "true",
     );
-    await expect(page.getByText("Day 30 ending")).toBeVisible();
+    await expect(page.getByText(/Lowest \(min\)/i)).toHaveCount(0);
     const forecastDaysInput = page.getByRole("spinbutton", { name: "Forecast days" });
     await forecastDaysInput.fill("14");
     await forecastDaysInput.press("Enter");
     await expect(page.getByText("Date (14d)")).toBeVisible();
-    await expect(page.getByText("Day 14 ending")).toBeVisible();
 
     // Uniform grid columns in Grid view (/invoices)
     await page.goto("/invoices", { waitUntil: "networkidle" });
@@ -252,7 +254,7 @@ test.describe("Prowtege Desktop (1440x900)", () => {
       .getByRole("button", { name: /Tax & modules/i })
       .first()
       .click();
-    await expect(page.getByText(/Unlocked anytime/i)).toBeVisible();
+    await expect(page.getByText(/Tax formula autochecker/i)).toBeVisible();
 
     await page
       .getByRole("button", { name: /Tutorial & shortcuts/i })
@@ -299,12 +301,12 @@ test.describe("Prowtege Desktop (1440x900)", () => {
     await postDialog.getByRole("button", { name: "Open calendar" }).first().click();
     const datePop = page.locator(".date-cal-pop[data-date-cal]");
     await expect(datePop).toBeVisible();
-    await datePop.getByLabel("Month", { exact: true }).selectOption("10"); // November
+    await datePop.getByLabel("Month", { exact: true }).selectOption("11"); // December (open period)
     await datePop.getByLabel("Year", { exact: true }).selectOption("2026");
-    await datePop.getByRole("button", { name: /^15$/ }).first().click();
+    await datePop.locator("button", { hasText: /^15$/ }).first().click();
     await expect(datePop).toBeHidden();
     await expect(postDialog).toBeVisible();
-    await expect(postDialog.getByLabel("Date", { exact: true }).first()).toHaveValue("11/15/2026");
+    await expect(postDialog.getByLabel("Date", { exact: true }).first()).toHaveValue("12/15/2026");
 
     // + Post -> In exact deposit default (taxRate 0 -> 1000.00 deposited verbatim)
     await page.keyboard.press("Alt+2");
@@ -316,7 +318,7 @@ test.describe("Prowtege Desktop (1440x900)", () => {
       .getByLabel(/Received from/i)
       .first()
       .fill("Exact Deposit Check Co");
-    await expect(postDialog.getByRole("checkbox", { name: /Include tax/i })).not.toBeChecked();
+    await expect(postDialog.getByRole("switch", { name: /tax/i })).not.toBeChecked();
     await postDialog.getByLabel("Amount", { exact: true }).first().fill("1000");
     await postDialog.getByRole("button", { name: "Save & Close" }).click();
     await expect(postDialog).toBeHidden();

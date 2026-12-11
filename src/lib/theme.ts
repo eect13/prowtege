@@ -40,7 +40,9 @@ export function resolvedTheme(mode: ThemeMode): "light" | "dark" {
 
 function applyFavicon(dark: boolean) {
   if (typeof document === "undefined") return;
-  const href = dark ? "/favicon-dark.svg" : "/favicon.svg";
+  const rawBase = import.meta.env.BASE_URL || "/";
+  const prefix = rawBase.endsWith("/") ? rawBase : `${rawBase}/`;
+  const href = `${prefix}${dark ? "favicon-dark.svg" : "favicon.svg"}`;
   const links = document.querySelectorAll('link[rel="icon"][type="image/svg+xml"]');
   if (links.length === 0) {
     const link = document.createElement("link");

@@ -11,6 +11,7 @@ export default tseslint.config(
     ignores: [
       "dist/**",
       "builds/**",
+      "docs/app/**",
       "web/**",
       ".output/**",
       ".vercel/**",

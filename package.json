@@ -15,6 +15,7 @@
     "build": "vite build",
     "build:dev": "vite build --mode development",
     "preview": "vite preview --host 127.0.0.1 --port 8081",
+    "preview:web": "node scripts/preview-web.mjs",
     "typecheck": "tsc --noEmit",
     "test:src": "vitest run",
     "test": "vitest run",
