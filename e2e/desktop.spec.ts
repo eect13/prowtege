@@ -248,7 +248,7 @@ test.describe("Prowtege Desktop (1440x900)", () => {
       "aria-current",
       "page",
     );
-    await expect(page.locator("#opt-profile textarea")).toBeVisible();
+    await expect(page.locator("#opt-profile textarea").first()).toBeVisible();
 
     await page
       .getByRole("button", { name: /Tax & modules/i })
