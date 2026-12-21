@@ -66,8 +66,22 @@ function fixture(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash — Operating", type: "asset", bankId: "bank-op", system: true },
-      { id: "acc-pay", code: "1010", name: "Cash — Payroll", type: "asset", bankId: "bank-pay", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash — Operating",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
+      {
+        id: "acc-pay",
+        code: "1010",
+        name: "Cash — Payroll",
+        type: "asset",
+        bankId: "bank-pay",
+        system: true,
+      },
       { id: "acc-ar", code: "1200", name: "Accounts Receivable", type: "asset", system: true },
       { id: "acc-in-vat", code: "1300", name: "Input VAT", type: "asset", system: true },
       { id: "acc-ap", code: "2000", name: "Accounts Payable", type: "liability", system: true },
@@ -102,8 +116,33 @@ function fixture(): FinanceData {
         ],
       },
     ],
-    customers: [{ id: "cust-1", name: "Harbor Buyer", contact: "", email: "", phone: "", address: "", terms: "", notes: "", sortOrder: 0 }],
-    vendors: [{ id: "vend-1", name: "Meralco", contact: "", email: "", phone: "", address: "", terms: "", notes: "", accountNumber: "", sortOrder: 0 }],
+    customers: [
+      {
+        id: "cust-1",
+        name: "Harbor Buyer",
+        contact: "",
+        email: "",
+        phone: "",
+        address: "",
+        terms: "",
+        notes: "",
+        sortOrder: 0,
+      },
+    ],
+    vendors: [
+      {
+        id: "vend-1",
+        name: "Meralco",
+        contact: "",
+        email: "",
+        phone: "",
+        address: "",
+        terms: "",
+        notes: "",
+        accountNumber: "",
+        sortOrder: 0,
+      },
+    ],
     employees: [
       {
         id: "emp-1",
@@ -171,7 +210,12 @@ describe("v5.7.0 — Reconciled Strict Lock (C7) & Memo-Only Edits", () => {
       taxRate: 0,
     });
     const bill = data.bills.at(-1)!;
-    data = payBill(data, { billId: bill.id, bankId: "bank-op", date: "2026-09-09", amount: 3_000_00 });
+    data = payBill(data, {
+      billId: bill.id,
+      bankId: "bank-op",
+      date: "2026-09-09",
+      amount: 3_000_00,
+    });
 
     const chk = data.checks.at(-1)!;
     const rcp = data.receipts.at(-1)!;
@@ -192,17 +236,31 @@ describe("v5.7.0 — Reconciled Strict Lock (C7) & Memo-Only Edits", () => {
     // All four items must reject edits without explicit allowReconciled and reject deletion.
     assert.throws(() => updateCheck(data, chk.id, { amount: 11_000_00 }), /statement|reconcil/i);
     assert.throws(() => updateReceipt(data, rcp.id, { amount: 9_000_00 }), /statement|reconcil/i);
-    assert.throws(() => updateJournalEntry(data, dep.id, { amount: 5_000_00 }), /statement|reconcil/i);
     assert.throws(
-      () => updateBillPayment(data, bill.id, payId, { date: "2026-09-09", amount: 2_500_00, bankId: "bank-op" }),
+      () => updateJournalEntry(data, dep.id, { amount: 5_000_00 }),
       /statement|reconcil/i,
     );
-    assert.throws(() => removeCashLine(data, { kind: "check", sourceId: chk.id }), /statement|reconcil/i);
+    assert.throws(
+      () =>
+        updateBillPayment(data, bill.id, payId, {
+          date: "2026-09-09",
+          amount: 2_500_00,
+          bankId: "bank-op",
+        }),
+      /statement|reconcil/i,
+    );
+    assert.throws(
+      () => removeCashLine(data, { kind: "check", sourceId: chk.id }),
+      /statement|reconcil/i,
+    );
 
     // Memo-only edits with allowReconciled: true keep recon === "reconciled".
     data = updateCheck(data, chk.id, { memo: "Clarified check memo", allowReconciled: true });
     data = updateReceipt(data, rcp.id, { memo: "Clarified sale memo", allowReconciled: true });
-    data = updateJournalEntry(data, dep.id, { description: "Clarified deposit", allowReconciled: true });
+    data = updateJournalEntry(data, dep.id, {
+      description: "Clarified deposit",
+      allowReconciled: true,
+    });
 
     assert.equal(data.checks.find((c) => c.id === chk.id)?.memo, "Clarified check memo");
     assert.equal(data.checks.find((c) => c.id === chk.id)?.recon, "reconciled");
@@ -258,7 +316,10 @@ describe("v5.7.0 — Receipts Allocation, Exact Deposit Default & Void Bill Paym
     assert.equal(walkIn.amount, 10_000_00);
     assert.equal(vatBalances(data).output, beforeVat);
 
-    data = updateReceipt(data, walkIn.id, { receivedFrom: "Walk-in Counter #2", amount: 12_500_00 });
+    data = updateReceipt(data, walkIn.id, {
+      receivedFrom: "Walk-in Counter #2",
+      amount: 12_500_00,
+    });
     assert.equal(data.receipts.find((r) => r.id === walkIn.id)?.amount, 12_500_00);
     assertTbBalanced(data);
   });
@@ -276,7 +337,12 @@ describe("v5.7.0 — Receipts Allocation, Exact Deposit Default & Void Bill Paym
       taxRate: 0,
     });
     const bill = data.bills.at(-1)!;
-    data = payBill(data, { billId: bill.id, bankId: "bank-op", date: "2026-09-04", amount: 2_000_00 });
+    data = payBill(data, {
+      billId: bill.id,
+      bankId: "bank-op",
+      date: "2026-09-04",
+      amount: 2_000_00,
+    });
     const payId = data.bills.find((b) => b.id === bill.id)!.payments[0]!.id;
     data = voidBill(data, bill.id, "2026-09-05");
     assert.equal(data.bills.find((b) => b.id === bill.id)?.status, "void");
@@ -333,7 +399,10 @@ describe("v5.7.0 — Reporting Window Sync, Exports, Payroll & Backup Guards", (
       checkNumber: "102",
       accountId: "acc-opex",
     });
-    const activePending = pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true });
+    const activePending = pendingChecksTotal(data, undefined, {
+      activeOnly: true,
+      excludeSafekeeping: true,
+    });
     assert.equal(activePending, 5_000_00);
 
     // PH Roster period vs monthly figures stay consistent for semi-monthly staff.
@@ -353,7 +422,10 @@ describe("v5.7.0 — Reporting Window Sync, Exports, Payroll & Backup Guards", (
 
     const octJournals = data.journals.filter((j) => j.date >= "2026-10-01");
     const csvLedger = ledgerRows(data, octJournals);
-    assert.equal(csvLedger.length, octJournals.reduce((s, j) => s + j.lines.length, 0));
+    assert.equal(
+      csvLedger.length,
+      octJournals.reduce((s, j) => s + j.lines.length, 0),
+    );
 
     const csvEmp = employeeRows(data);
     assert.equal(csvEmp.length, 1);
@@ -373,7 +445,12 @@ describe("v5.7.0 — Reporting Window Sync, Exports, Payroll & Backup Guards", (
     assert.equal(hasSubstantiveBooks(blankShell), false);
 
     // Adding a bank still keeps unique GL account codes.
-    const withThird = addBank(data, { name: "RCBC", nickname: "RCBC Main", accountNumber: "9009", openingBalance: 0 });
+    const withThird = addBank(data, {
+      name: "RCBC",
+      nickname: "RCBC Main",
+      accountNumber: "9009",
+      openingBalance: 0,
+    });
     assert.equal(new Set(withThird.accounts.map((a) => a.code)).size, withThird.accounts.length);
   });
 });

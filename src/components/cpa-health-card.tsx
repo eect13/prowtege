@@ -1,6 +1,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "@tanstack/react-router";
-import { AlertCircle, AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, ShieldCheck } from "lucide-react";
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  ShieldCheck,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -28,12 +35,24 @@ export function CpaHealthCard({
 
   return (
     <Card
-      className={cn("no-print gap-0 rounded-2xl border border-border/80 bg-card/90 p-3 sm:p-4 shadow-none", className)}
+      className={cn(
+        "no-print gap-0 rounded-2xl border border-border/80 bg-card/90 p-3 sm:p-4 shadow-none",
+        className,
+      )}
       aria-label="CPA Health Check"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <ShieldCheck className={cn("size-4 shrink-0", report.errorCount > 0 ? "text-destructive" : report.warnCount > 0 ? "text-warning" : "text-credit")} />
+          <ShieldCheck
+            className={cn(
+              "size-4 shrink-0",
+              report.errorCount > 0
+                ? "text-destructive"
+                : report.warnCount > 0
+                  ? "text-warning"
+                  : "text-credit",
+            )}
+          />
           <span className="text-sm font-semibold">CPA accuracy check</span>
           <Badge variant={badgeVariant} className="shrink-0 whitespace-nowrap">
             {report.errorCount > 0

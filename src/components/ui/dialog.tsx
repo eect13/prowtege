@@ -16,7 +16,10 @@ function deskDialogDrag() {
   return !window.matchMedia(DESK_DRAG_MQ).matches;
 }
 
-export function DialogOverlay({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
+export function DialogOverlay({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
       className={cn("fixed inset-0 z-50 bg-foreground/40", className)}
@@ -25,7 +28,17 @@ export function DialogOverlay({ className, ...props }: React.ComponentProps<type
   );
 }
 
-export function DialogContent({ ref, className, overlayClassName, children, onPointerDownOutside, onInteractOutside, onFocusOutside, onPointerDown, ...props }: React.ComponentProps<typeof DialogPrimitive.Content> & { overlayClassName?: string }) {
+export function DialogContent({
+  ref,
+  className,
+  overlayClassName,
+  children,
+  onPointerDownOutside,
+  onInteractOutside,
+  onFocusOutside,
+  onPointerDown,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Content> & { overlayClassName?: string }) {
   const sheetRef = React.useRef<HTMLDivElement | null>(null);
   const setSheetRef = React.useCallback(
     (node: HTMLDivElement | null) => {
@@ -144,12 +157,31 @@ export function DialogHeader({ className, ...props }: React.ComponentProps<"div"
   );
 }
 
-export function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  return <DialogPrimitive.Title className={cn("font-display text-xl font-medium tracking-tight text-center break-words [overflow-wrap:anywhere]", className)} {...props} />;
+export function DialogTitle({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Title>) {
+  return (
+    <DialogPrimitive.Title
+      className={cn(
+        "font-display text-xl font-medium tracking-tight text-center break-words [overflow-wrap:anywhere]",
+        className,
+      )}
+      {...props}
+    />
+  );
 }
 
-export function DialogDescription({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Description>) {
-  return <DialogPrimitive.Description className={cn("text-sm text-muted-foreground text-center", className)} {...props} />;
+export function DialogDescription({
+  className,
+  ...props
+}: React.ComponentProps<typeof DialogPrimitive.Description>) {
+  return (
+    <DialogPrimitive.Description
+      className={cn("text-sm text-muted-foreground text-center", className)}
+      {...props}
+    />
+  );
 }
 
 export function DialogFooter({ className, ...props }: React.ComponentProps<"div">) {

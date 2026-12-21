@@ -1,5 +1,12 @@
 import { addDaysIso, todayIso } from "./format";
-import { billBalance, invoiceBalance, invoiceTotal, openPayables, spendableCash, totalCash } from "./ledger";
+import {
+  billBalance,
+  invoiceBalance,
+  invoiceTotal,
+  openPayables,
+  spendableCash,
+  totalCash,
+} from "./ledger";
 import { cashDailyDeltasByBank } from "./register";
 import type { BudgetItem, FinanceData } from "./types";
 
@@ -82,7 +89,9 @@ function slotsFor(data: FinanceData, month: string, cache: Map<string, CoverSlot
   const hit = cache.get(month);
   if (hit) return hit;
   const slots = data.budgetItems
-    .filter((item) => item.startMonth.trim().length > 0 && item.startMonth <= month && item.amount > 0)
+    .filter(
+      (item) => item.startMonth.trim().length > 0 && item.startMonth <= month && item.amount > 0,
+    )
     .map((item) => ({ item, covered: 0, words: nameWords(item.name) }));
   cache.set(month, slots);
   return slots;
@@ -148,7 +157,10 @@ function coverByMonth(data: FinanceData, fromMonth: string): Map<string, CoverSl
     const month = monthOf(inv.dueDate || inv.date);
     const slots = take(month);
     if (!slots) continue;
-    const amt = inv.status === "paid" ? inv.payments.reduce((s, p) => s + p.amount, 0) : invoiceTotal(data, inv.id);
+    const amt =
+      inv.status === "paid"
+        ? inv.payments.reduce((s, p) => s + p.amount, 0)
+        : invoiceTotal(data, inv.id);
     claim(slots, "inflow", amt, "", "", "", true);
   }
   for (const r of data.receipts) {
@@ -166,7 +178,15 @@ function coverByMonth(data: FinanceData, fromMonth: string): Map<string, CoverSl
       if (bankAccountIds.has(line.accountId)) continue;
       const amt = kind === "inflow" ? line.credit : line.debit;
       if (amt <= 0) continue;
-      claim(slots, kind, amt, "", `${j.description} ${line.memo}`, line.accountId, kind === "inflow");
+      claim(
+        slots,
+        kind,
+        amt,
+        "",
+        `${j.description} ${line.memo}`,
+        line.accountId,
+        kind === "inflow",
+      );
     }
   }
   return cache;
@@ -180,7 +200,11 @@ export function forecastAsOf(data: FinanceData, now = todayIso()): string {
 }
 
 /** True when that month already has a check or an open bill on this account. */
-export function monthAlreadyHasAccountCash(data: FinanceData, accountId: string, month: string): boolean {
+export function monthAlreadyHasAccountCash(
+  data: FinanceData,
+  accountId: string,
+  month: string,
+): boolean {
   if (!accountId || month.length < 7) return false;
   for (const chk of data.checks) {
     if (chk.accountId !== accountId) continue;
@@ -197,20 +221,26 @@ export function monthAlreadyHasAccountCash(data: FinanceData, accountId: string,
 /** True when matching cash or invoices already fill this budget line for the month. */
 export function budgetItemCovered(data: FinanceData, item: BudgetItem, month: string): boolean {
   if (!item.amount) return monthAlreadyHasAccountCash(data, item.accountId ?? "", month);
-  const row = coverByMonth(data, month).get(month)?.find((s) => s.item.id === item.id);
+  const row = coverByMonth(data, month)
+    .get(month)
+    ?.find((s) => s.item.id === item.id);
   return Boolean(row && row.covered >= item.amount);
 }
 
-export function cashForecast(data: FinanceData, days = 90, asOf = forecastAsOf(data)): ForecastPoint[] {
+export function cashForecast(
+  data: FinanceData,
+  days = 90,
+  asOf = forecastAsOf(data),
+): ForecastPoint[] {
   const dayCount = Math.max(1, Math.min(1825, Math.round(Number.isFinite(days) ? days : 90)));
   const start = asOf;
   const end = addDaysIso(start, dayCount - 1);
   const thisMonth = start.slice(0, 7);
-  const activeBanks = new Set(data.banks.filter((b) => !b.archived && !b.isSafekeeping).map((b) => b.id));
+  const activeBanks = new Set(
+    data.banks.filter((b) => !b.archived && !b.isSafekeeping).map((b) => b.id),
+  );
   const activeBankAcctIds = new Set(
-    data.accounts
-      .filter((a) => a.bankId && activeBanks.has(a.bankId))
-      .map((a) => a.id),
+    data.accounts.filter((a) => a.bankId && activeBanks.has(a.bankId)).map((a) => a.id),
   );
   const pendingCheckJournalIds = new Set<string>();
   let futurePending = 0;
@@ -218,7 +248,8 @@ export function cashForecast(data: FinanceData, days = 90, asOf = forecastAsOf(d
     if (chk.status !== "pending") continue;
     if (!activeBanks.has(chk.bankId)) continue;
     if (chk.journalId) pendingCheckJournalIds.add(chk.journalId);
-    if (chk.issueDate < start && (chk.postDate || chk.issueDate) >= start) futurePending += chk.amount;
+    if (chk.issueDate < start && (chk.postDate || chk.issueDate) >= start)
+      futurePending += chk.amount;
   }
   let cash = spendableCash(data, addDaysIso(start, -1)) + futurePending;
   const points: ForecastPoint[] = [];

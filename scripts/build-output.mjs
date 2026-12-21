@@ -4,7 +4,15 @@
  * if its SHA-256 differs, the previous file is moved into `archive/<name>-prev-YYYYMMDD-HHMM<ext>`.
  */
 import { createHash } from "node:crypto";
-import { constants as fsConstants, copyFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync } from "node:fs";
+import {
+  constants as fsConstants,
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+} from "node:fs";
 import { basename, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 

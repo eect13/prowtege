@@ -7,8 +7,7 @@ import type { Employee, FinanceData, JournalEntry } from "../types";
  * Not a substitute for BIR eFiling, eBIRForms, or full TRAIN year-end annualization.
  */
 
-export const BIR_BOOKS_DISCLAIMER =
-  "For books / accountant — not a substitute for BIR eFiling.";
+export const BIR_BOOKS_DISCLAIMER = "For books / accountant — not a substitute for BIR eFiling.";
 
 /** RA 10963 (TRAIN) Sec. 32(B)(7)(e) tax-exempt 13th-month & other benefits cap (₱90,000 in cents). */
 export const THIRTEENTH_MONTH_EXEMPT_CAP = 9_000_000;
@@ -91,7 +90,15 @@ type StatutoryParts = {
   employer: number;
 };
 
-const ZERO_PARTS: StatutoryParts = { gross: 0, sssEeEr: 0, phil: 0, pag: 0, wht: 0, other: 0, employer: 0 };
+const ZERO_PARTS: StatutoryParts = {
+  gross: 0,
+  sssEeEr: 0,
+  phil: 0,
+  pag: 0,
+  wht: 0,
+  other: 0,
+  employer: 0,
+};
 
 /** Gross basic + statutory line credits on one posted employee paycheck. */
 export function paycheckStatutoryParts(
@@ -234,7 +241,8 @@ export function estimate13thMonth(
     taxExempt: 0,
     taxableExcess: 0,
     source: "none",
-    note: employee.payType === "hourly" ? "Hourly — post paychecks first" : "No rate / not yet hired",
+    note:
+      employee.payType === "hourly" ? "Hourly — post paychecks first" : "No rate / not yet hired",
   };
 }
 
@@ -300,7 +308,11 @@ export function withholding1601cRows(
       }
       return true;
     })
-    .sort((a, b) => (a.postDate || a.issueDate).localeCompare(b.postDate || b.issueDate) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        (a.postDate || a.issueDate).localeCompare(b.postDate || b.issueDate) ||
+        a.id.localeCompare(b.id),
+    );
 
   for (const check of checks) {
     const emp = check.employeeId ? empById.get(check.employeeId) : undefined;
@@ -345,7 +357,7 @@ export function withholding1601cMonthlySummary(
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([period, v]) => ({
       Period: period,
-      "Paychecks": v.count,
+      Paychecks: v.count,
       "Gross pay": Math.round(v.gross * 100) / 100,
       "WHT (2214)": Math.round(v.wht * 100) / 100,
       Note: BIR_BOOKS_DISCLAIMER,

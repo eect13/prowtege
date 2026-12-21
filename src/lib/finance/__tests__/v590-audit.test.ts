@@ -76,12 +76,17 @@ describe("v5.9.0 audit suite: folder restructure, Android release signing/AAB, T
   });
 
   it("supports opt-in remote formula update check with up-to-date, update-available, and offline states", async () => {
-    const manifestRaw = readFileSync(resolve(process.cwd(), "public", "tax-schedules.json"), "utf8");
+    const manifestRaw = readFileSync(
+      resolve(process.cwd(), "public", "tax-schedules.json"),
+      "utf8",
+    );
 
     // 1. Up-to-date
-    const upToDate = await checkRemoteTaxScheduleUpdates(
-      (async () => ({ ok: true, status: 200, json: async () => JSON.parse(manifestRaw) })) as unknown as typeof fetch,
-    );
+    const upToDate = await checkRemoteTaxScheduleUpdates((async () => ({
+      ok: true,
+      status: 200,
+      json: async () => JSON.parse(manifestRaw),
+    })) as unknown as typeof fetch);
     expect(upToDate.status).toBe("up-to-date");
     expect(upToDate.updatedSchedules).toHaveLength(0);
 
@@ -91,18 +96,20 @@ describe("v5.9.0 audit suite: folder restructure, Android release signing/AAB, T
     newer.schedules[0].taxYear = "2027";
     newer.schedules[0].scheduleVersion = "2027.1";
     newer.schedules[0].effectiveThrough = "2027-12-31";
-    const updateAvail = await checkRemoteTaxScheduleUpdates(
-      (async () => ({ ok: true, status: 200, json: async () => newer })) as unknown as typeof fetch,
-    );
+    const updateAvail = await checkRemoteTaxScheduleUpdates((async () => ({
+      ok: true,
+      status: 200,
+      json: async () => newer,
+    })) as unknown as typeof fetch);
     expect(updateAvail.status).toBe("update-available");
-    expect(updateAvail.updatedSchedules.some((u) => u.id === "ph" && u.remoteYear === "2027")).toBe(true);
+    expect(updateAvail.updatedSchedules.some((u) => u.id === "ph" && u.remoteYear === "2027")).toBe(
+      true,
+    );
 
     // 3. Offline graceful fallback
-    const offline = await checkRemoteTaxScheduleUpdates(
-      (async () => {
-        throw new Error("Network unreachable");
-      }) as unknown as typeof fetch,
-    );
+    const offline = await checkRemoteTaxScheduleUpdates((async () => {
+      throw new Error("Network unreachable");
+    }) as unknown as typeof fetch);
     expect(offline.status).toBe("offline");
   });
 
@@ -121,7 +128,9 @@ describe("v5.9.0 audit suite: folder restructure, Android release signing/AAB, T
     expect(packSrc).toContain("signAabIfNeeded");
     expect(packSrc).toContain("apksigner");
 
-    const tauriConf = JSON.parse(readFileSync(resolve(root, "src-tauri", "tauri.conf.json"), "utf8"));
+    const tauriConf = JSON.parse(
+      readFileSync(resolve(root, "src-tauri", "tauri.conf.json"), "utf8"),
+    );
     expect(tauriConf.bundle.homepage).toBe("https://github.com/eect13/prowtege");
   });
 });

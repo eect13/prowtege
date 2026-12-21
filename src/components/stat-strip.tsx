@@ -33,7 +33,9 @@ export function StatStrip({
       className={cn(
         "stat-strip mb-4 grid gap-2.5 sm:gap-3",
         gridClass,
-        columns === 3 && !compactMobile && "[&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1",
+        columns === 3 &&
+          !compactMobile &&
+          "[&>*:last-child]:col-span-2 sm:[&>*:last-child]:col-span-1",
         className,
       )}
     >
@@ -50,13 +52,7 @@ export interface StatCardProps {
   className?: string;
 }
 
-export function StatCard({
-  label,
-  value,
-  hint,
-  tone = "default",
-  className,
-}: StatCardProps) {
+export function StatCard({ label, value, hint, tone = "default", className }: StatCardProps) {
   return (
     <div
       className={cn(

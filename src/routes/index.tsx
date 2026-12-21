@@ -1,12 +1,17 @@
 import type { ReactNode } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Copy, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useReportViewCount } from "@/components/status-bar";
 import { hasSeenTutorial, markTutorialSeen, openTutorial } from "@/components/app-tutorial";
-import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
+import {
+  copyMoneyEntries,
+  copyText,
+  useContextMenu,
+  type ContextMenuEntry,
+} from "@/components/context-menu-provider";
 import { Money } from "@/components/money";
 import { Sparkline } from "@/components/sparkline";
 import { BillBadge, CheckBadge, InvoiceBadge } from "@/components/status-badge";
@@ -14,7 +19,14 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { projectedCash, cashForecast, forecastAsOf } from "@/lib/finance/forecast";
 import { formatDate, todayIso } from "@/lib/finance/format";
-import { billBalance, cashByBankId, invoiceBalance, openPayables, openReceivables, pendingChecksTotal } from "@/lib/finance/ledger";
+import {
+  billBalance,
+  cashByBankId,
+  invoiceBalance,
+  openPayables,
+  openReceivables,
+  pendingChecksTotal,
+} from "@/lib/finance/ledger";
 import { openProps, openTxn } from "@/lib/finance/open-record";
 import { closeChecklist, deskCloseLine, monthEndIso } from "@/lib/finance/close";
 import { cpaHealthCheck } from "@/lib/finance/cpa-check";
@@ -52,7 +64,12 @@ function Desk() {
     return { book: total, spendable: spend, safekeeping: sk };
   }, [byBank, banks]);
   const pending = useMemo(
-    () => pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true, asOf: today }),
+    () =>
+      pendingChecksTotal(data, undefined, {
+        activeOnly: true,
+        excludeSafekeeping: true,
+        asOf: today,
+      }),
     [data, today],
   );
   const inBank = spendable + pending;
@@ -69,22 +86,27 @@ function Desk() {
   const openInvoiceCount = useMemo(
     () =>
       invoices.filter(
-        (i) => i.status !== "paid" && i.status !== "void" && i.status !== "draft" && invoiceBalance(data, i.id) > 0,
+        (i) =>
+          i.status !== "paid" &&
+          i.status !== "void" &&
+          i.status !== "draft" &&
+          invoiceBalance(data, i.id) > 0,
       ).length,
     [data, invoices],
   );
 
   const overdue = useMemo(() => {
-    const today = todayIso();
     return invoices
       .filter((i) => {
         if (i.status === "paid" || i.status === "void" || i.status === "draft") return false;
         return i.dueDate < today && invoiceBalance(data, i.id) > 0;
       })
       .sort((a, b) => a.dueDate.localeCompare(b.dueDate));
-  }, [data, invoices]);
+  }, [data, invoices, today]);
   const pendingList = useMemo(() => {
-    const excludedBankIds = new Set(banks.filter((b) => b.archived || b.isSafekeeping).map((b) => b.id));
+    const excludedBankIds = new Set(
+      banks.filter((b) => b.archived || b.isSafekeeping).map((b) => b.id),
+    );
     return [...checks]
       .filter((c) => c.status === "pending" && !excludedBankIds.has(c.bankId))
       .sort((a, b) => a.issueDate.localeCompare(b.issueDate));
@@ -98,9 +120,30 @@ function Desk() {
   );
 
   const through = monthEndIso();
-  const close = useMemo(() => closeChecklist(data, through), [data, through]);
-  const cpa = useMemo(() => cpaHealthCheck(data, todayIso()), [data]);
-  const liveBanks = banks.filter((b) => !b.archived);
+  const deferredData = useDeferredValue(data);
+  const close = useMemo(() => closeChecklist(deferredData, through), [deferredData, through]);
+  const [cpaErrorCount, setCpaErrorCount] = useState(0);
+  useEffect(() => {
+    let cancelled = false;
+    const run = () => {
+      if (cancelled) return;
+      setCpaErrorCount(cpaHealthCheck(data, today).errorCount);
+    };
+    const ric = typeof window !== "undefined" ? window.requestIdleCallback : undefined;
+    if (ric) {
+      const id = ric(run, { timeout: 600 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = setTimeout(run, 0);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [data, today]);
+  const liveBanks = useMemo(() => banks.filter((b) => !b.archived), [banks]);
   useReportViewCount("active banks", liveBanks.length);
   const [showTourBanner, setShowTourBanner] = useState(
     () => typeof navigator !== "undefined" && !navigator.webdriver && !hasSeenTutorial(),
@@ -122,7 +165,8 @@ function Desk() {
           <div className="min-w-0">
             <p className="font-medium text-foreground">New to Prowtege?</p>
             <p className="text-xs text-muted-foreground">
-              Take a 60-second 5-step tour (or continue to learn more). Replay anytime from Options → Tutorial.
+              Take a 60-second 5-step tour (or continue to learn more). Replay anytime from Options
+              → Tutorial.
             </p>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
@@ -150,10 +194,11 @@ function Desk() {
           </div>
         </div>
       ) : null}
-      {cpa.errorCount > 0 ? (
+      {cpaErrorCount > 0 ? (
         <div className="no-print mb-4 flex flex-col gap-2 rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <p className="min-w-0 font-medium text-destructive">
-            CPA check flagged {cpa.errorCount} {cpa.errorCount === 1 ? "accounting issue" : "accounting issues"} needing review.
+            CPA check flagged {cpaErrorCount}{" "}
+            {cpaErrorCount === 1 ? "accounting issue" : "accounting issues"} needing review.
           </p>
           <Button asChild size="sm" variant="outline" className="shrink-0">
             <Link to="/reports">Review CPA check</Link>
@@ -214,12 +259,24 @@ function Desk() {
             className="stat-value"
             copyable
             copyLabel="spendable cash"
-            extraMenuItems={[{ label: "Open Register", icon: <ExternalLink className="size-3.5" />, onSelect: () => void navigate({ to: "/register" }) }]}
+            extraMenuItems={[
+              {
+                label: "Open Register",
+                icon: <ExternalLink className="size-3.5" />,
+                onSelect: () => void navigate({ to: "/register" }),
+              },
+            ]}
           />
           {pendingList.length > 0 ? (
             <p className="mt-1 text-xs text-muted-foreground">
-              Est. bank (incl. {pendingList.length} pending {pendingList.length === 1 ? "check" : "checks"}):{" "}
-              <Money amount={inBank} currency={settings.currency} signed className="inline font-medium text-foreground" />
+              Est. bank (incl. {pendingList.length} pending{" "}
+              {pendingList.length === 1 ? "check" : "checks"}):{" "}
+              <Money
+                amount={inBank}
+                currency={settings.currency}
+                signed
+                className="inline font-medium text-foreground"
+              />
             </p>
           ) : null}
         </Stat>
@@ -237,12 +294,22 @@ function Desk() {
             className="stat-value"
             copyable
             copyLabel="book cash"
-            extraMenuItems={[{ label: "Open Banks", icon: <ExternalLink className="size-3.5" />, onSelect: () => void navigate({ to: "/banks" }) }]}
+            extraMenuItems={[
+              {
+                label: "Open Banks",
+                icon: <ExternalLink className="size-3.5" />,
+                onSelect: () => void navigate({ to: "/banks" }),
+              },
+            ]}
           />
           {safekeeping !== 0 ? (
             <p className="mt-1 text-xs text-muted-foreground">
               In safekeeping:{" "}
-              <Money amount={safekeeping} currency={settings.currency} className="inline font-medium text-foreground" />
+              <Money
+                amount={safekeeping}
+                currency={settings.currency}
+                className="inline font-medium text-foreground"
+              />
             </p>
           ) : null}
         </Stat>
@@ -260,7 +327,13 @@ function Desk() {
             className="stat-value"
             copyable
             copyLabel="receivables"
-            extraMenuItems={[{ label: "Open Invoices", icon: <ExternalLink className="size-3.5" />, onSelect: () => void navigate({ to: "/invoices" }) }]}
+            extraMenuItems={[
+              {
+                label: "Open Invoices",
+                icon: <ExternalLink className="size-3.5" />,
+                onSelect: () => void navigate({ to: "/invoices" }),
+              },
+            ]}
           />
         </Stat>
         <Stat
@@ -273,7 +346,13 @@ function Desk() {
             className="stat-value"
             copyable
             copyLabel="payables"
-            extraMenuItems={[{ label: "Open Bills", icon: <ExternalLink className="size-3.5" />, onSelect: () => void navigate({ to: "/bills" }) }]}
+            extraMenuItems={[
+              {
+                label: "Open Bills",
+                icon: <ExternalLink className="size-3.5" />,
+                onSelect: () => void navigate({ to: "/bills" }),
+              },
+            ]}
           />
         </Stat>
       </section>
@@ -303,7 +382,11 @@ function Desk() {
             <Money amount={in90} currency={settings.currency} className="text-lg font-medium" />
             <p className="mt-1 text-xs text-muted-foreground">
               Open position, not this path:{" "}
-              <Money amount={projected} currency={settings.currency} className="inline font-medium text-foreground" />
+              <Money
+                amount={projected}
+                currency={settings.currency}
+                className="inline font-medium text-foreground"
+              />
             </p>
           </div>
         </CardContent>
@@ -320,12 +403,27 @@ function Desk() {
               {...openProps("bank", bank.id, { click: true })}
               onContextMenu={(e) => {
                 openMenu(e, [
-                  { label: "Open bank details", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bank", bank.id) },
+                  {
+                    label: "Open bank details",
+                    icon: <ExternalLink className="size-3.5" />,
+                    onSelect: () => openTxn("bank", bank.id),
+                  },
                   { label: "Open Banks page", onSelect: () => void navigate({ to: "/banks" }) },
-                  { label: "Reconcile", onSelect: () => void navigate({ to: "/reconcile", search: { bank: bank.id } }) },
+                  {
+                    label: "Reconcile",
+                    onSelect: () => void navigate({ to: "/reconcile", search: { bank: bank.id } }),
+                  },
                   "separator",
-                  ...copyMoneyEntries(byBank[bank.id] ?? 0, settings.currency, `${bank.nickname} balance`),
-                  { label: "Copy account #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bank.accountNumber, "account number") },
+                  ...copyMoneyEntries(
+                    byBank[bank.id] ?? 0,
+                    settings.currency,
+                    `${bank.nickname} balance`,
+                  ),
+                  {
+                    label: "Copy account #",
+                    icon: <Copy className="size-3.5" />,
+                    onSelect: () => void copyText(bank.accountNumber, "account number"),
+                  },
                 ]);
               }}
               className="desk-row desk-bank-row rounded-lg px-2 py-2.5 touch-manipulation hover:bg-muted/50"
@@ -334,14 +432,20 @@ function Desk() {
                 <p className="flex items-center gap-1.5 text-sm font-medium">
                   <span>{bank.nickname}</span>
                   {bank.isSafekeeping ? (
-                    <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">SK</span>
+                    <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                      SK
+                    </span>
                   ) : null}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {bank.name} · {bank.accountNumber}
                 </p>
               </div>
-              <Money amount={byBank[bank.id] ?? 0} currency={settings.currency} className="shrink-0 text-sm font-medium" />
+              <Money
+                amount={byBank[bank.id] ?? 0}
+                currency={settings.currency}
+                className="shrink-0 text-sm font-medium"
+              />
             </div>
           ))}
         </CardContent>
@@ -351,7 +455,10 @@ function Desk() {
         <Card>
           <CardHeader className="flex-row items-center justify-between gap-2 min-w-0">
             <CardTitle className="min-w-0 truncate">Pending checks</CardTitle>
-            <Link to="/checks" className="shrink-0 text-sm text-muted-foreground hover:text-foreground">
+            <Link
+              to="/checks"
+              className="shrink-0 text-sm text-muted-foreground hover:text-foreground"
+            >
               Checks
             </Link>
           </CardHeader>
@@ -366,7 +473,11 @@ function Desk() {
                   {...openProps("check", check.id, { click: true })}
                   onContextMenu={(e) => {
                     const items: ContextMenuEntry[] = [
-                      { label: "Open check", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("check", check.id) },
+                      {
+                        label: "Open check",
+                        icon: <ExternalLink className="size-3.5" />,
+                        onSelect: () => openTxn("check", check.id),
+                      },
                       {
                         label: "Mark Cleared",
                         onSelect: () => {
@@ -374,7 +485,9 @@ function Desk() {
                             setCheckStatus(check.id, "cleared");
                             toast.success(`Check #${check.checkNumber} cleared.`);
                           } catch (err) {
-                            toast.error(err instanceof Error ? err.message : "Could not update check.");
+                            toast.error(
+                              err instanceof Error ? err.message : "Could not update check.",
+                            );
                           }
                         },
                       },
@@ -386,13 +499,19 @@ function Desk() {
                             setCheckStatus(check.id, "voided");
                             toast.success(`Check #${check.checkNumber} voided.`);
                           } catch (err) {
-                            toast.error(err instanceof Error ? err.message : "Could not void check.");
+                            toast.error(
+                              err instanceof Error ? err.message : "Could not void check.",
+                            );
                           }
                         },
                       },
                       "separator",
                       ...copyMoneyEntries(check.amount, settings.currency, "check amount"),
-                      { label: "Copy check #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(check.checkNumber, "check number") },
+                      {
+                        label: "Copy check #",
+                        icon: <Copy className="size-3.5" />,
+                        onSelect: () => void copyText(check.checkNumber, "check number"),
+                      },
                     ];
                     openMenu(e, items);
                   }}
@@ -416,7 +535,10 @@ function Desk() {
         <Card>
           <CardHeader className="flex-row items-center justify-between gap-2 min-w-0">
             <CardTitle className="min-w-0 truncate">Overdue invoices</CardTitle>
-            <Link to="/invoices" className="shrink-0 text-sm text-muted-foreground hover:text-foreground">
+            <Link
+              to="/invoices"
+              className="shrink-0 text-sm text-muted-foreground hover:text-foreground"
+            >
               All invoices
             </Link>
           </CardHeader>
@@ -433,8 +555,19 @@ function Desk() {
                     {...openProps("invoice", inv.id, { click: true })}
                     onContextMenu={(e) => {
                       openMenu(e, [
-                        { label: "Open / Collect", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("invoice", inv.id) },
-                        { label: "Print", onSelect: () => void navigate({ to: "/print/$invoiceId", params: { invoiceId: inv.id } }) },
+                        {
+                          label: "Open / Collect",
+                          icon: <ExternalLink className="size-3.5" />,
+                          onSelect: () => openTxn("invoice", inv.id),
+                        },
+                        {
+                          label: "Print",
+                          onSelect: () =>
+                            void navigate({
+                              to: "/print/$invoiceId",
+                              params: { invoiceId: inv.id },
+                            }),
+                        },
                         {
                           label: "Void invoice",
                           destructive: true,
@@ -443,13 +576,23 @@ function Desk() {
                               voidInvoice(inv.id);
                               toast.success("Invoice voided.");
                             } catch (err) {
-                              toast.error(err instanceof Error ? err.message : "Could not void invoice.");
+                              toast.error(
+                                err instanceof Error ? err.message : "Could not void invoice.",
+                              );
                             }
                           },
                         },
                         "separator",
-                        ...copyMoneyEntries(invoiceBalance(data, inv.id), settings.currency, "balance due"),
-                        { label: "Copy invoice #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(inv.number, "invoice number") },
+                        ...copyMoneyEntries(
+                          invoiceBalance(data, inv.id),
+                          settings.currency,
+                          "balance due",
+                        ),
+                        {
+                          label: "Copy invoice #",
+                          icon: <Copy className="size-3.5" />,
+                          onSelect: () => void copyText(inv.number, "invoice number"),
+                        },
                       ]);
                     }}
                   >
@@ -460,7 +603,11 @@ function Desk() {
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
-                      <Money amount={invoiceBalance(data, inv.id)} currency={settings.currency} className="text-sm" />
+                      <Money
+                        amount={invoiceBalance(data, inv.id)}
+                        currency={settings.currency}
+                        className="text-sm"
+                      />
                       <InvoiceBadge status={inv.status} overdue />
                     </div>
                   </div>
@@ -473,7 +620,10 @@ function Desk() {
         <Card>
           <CardHeader className="flex-row items-center justify-between gap-2 min-w-0">
             <CardTitle className="min-w-0 truncate">Open bills</CardTitle>
-            <Link to="/bills" className="shrink-0 text-sm text-muted-foreground hover:text-foreground">
+            <Link
+              to="/bills"
+              className="shrink-0 text-sm text-muted-foreground hover:text-foreground"
+            >
               All bills
             </Link>
           </CardHeader>
@@ -491,7 +641,11 @@ function Desk() {
                     {...openProps("bill", bill.id, { click: true })}
                     onContextMenu={(e) => {
                       openMenu(e, [
-                        { label: "Open / Pay", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bill", bill.id) },
+                        {
+                          label: "Open / Pay",
+                          icon: <ExternalLink className="size-3.5" />,
+                          onSelect: () => openTxn("bill", bill.id),
+                        },
                         {
                           label: "Void bill",
                           destructive: true,
@@ -500,13 +654,19 @@ function Desk() {
                               voidBill(bill.id);
                               toast.success("Bill voided.");
                             } catch (err) {
-                              toast.error(err instanceof Error ? err.message : "Could not void bill.");
+                              toast.error(
+                                err instanceof Error ? err.message : "Could not void bill.",
+                              );
                             }
                           },
                         },
                         "separator",
                         ...copyMoneyEntries(billBalance(bill), settings.currency, "bill balance"),
-                        { label: "Copy bill #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bill.number, "bill number") },
+                        {
+                          label: "Copy bill #",
+                          icon: <Copy className="size-3.5" />,
+                          onSelect: () => void copyText(bill.number, "bill number"),
+                        },
                       ]);
                     }}
                   >
@@ -517,7 +677,11 @@ function Desk() {
                       </p>
                     </div>
                     <div className="flex shrink-0 flex-col items-end gap-1">
-                      <Money amount={billBalance(bill)} currency={settings.currency} className="text-sm" />
+                      <Money
+                        amount={billBalance(bill)}
+                        currency={settings.currency}
+                        className="text-sm"
+                      />
                       <BillBadge status={bill.status} overdue={overdueBill} />
                     </div>
                   </div>

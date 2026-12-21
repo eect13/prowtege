@@ -1,0 +1,167 @@
+import { describe, expect, it } from "vitest";
+import {
+  addAccount,
+  addBank,
+  addManualJournal,
+  addVendor,
+  createBill,
+  updateSettings,
+} from "../actions";
+import { BACKUP_STALE_DAYS, backupFreshness } from "../backup-freshness";
+import { emptyBooks, SAMPLE_COMPANY_ID } from "../empty-books";
+import { trialBalance } from "../ledger";
+import { normalizeBooks } from "../normalize";
+import { EMPTY_VENDOR } from "../types";
+
+describe("bookkeeper upgrades (v5.10)", () => {
+  it("posts a balanced multi-line manual journal and tracks bank leg recon", () => {
+    let data = emptyBooks("Test Co");
+    data = addBank(data, {
+      id: "bank-1",
+      name: "BDO",
+      nickname: "BDO",
+      accountNumber: "0012-3456",
+      openingBalance: 1_000_000,
+      date: "2026-01-01",
+    });
+    const cashAcct = data.accounts.find((a) => a.bankId === "bank-1")!;
+    const outVat = data.accounts.find((a) => a.code === "2200")!;
+    const inVat = data.accounts.find((a) => a.code === "1300")!;
+
+    data = addManualJournal(data, {
+      date: "2026-04-20",
+      description: "BIR 2550Q Q1 VAT remittance",
+      lines: [
+        { accountId: outVat.id, debit: 50_000, credit: 0, memo: "Output VAT" },
+        { accountId: inVat.id, debit: 0, credit: 15_000, memo: "Input VAT offset" },
+        { accountId: cashAcct.id, debit: 0, credit: 35_000, memo: "BDO eFPS payment" },
+      ],
+    });
+
+    const manual = data.journals.find((j) => j.sourceType === "manual");
+    expect(manual).toBeDefined();
+    expect(manual?.lines).toHaveLength(3);
+    expect(manual?.reconByBank).toEqual({ "bank-1": "pending" });
+    expect(data.audit.some((a) => a.action === "manual-journal")).toBe(true);
+
+    const tb = trialBalance(data);
+    const totalDebit = tb.reduce((s, r) => s + r.debit, 0);
+    const totalCredit = tb.reduce((s, r) => s + r.credit, 0);
+    expect(totalDebit).toBe(totalCredit);
+  });
+
+  it("rejects unbalanced manual journals, AR/AP direct posting, and closed periods", () => {
+    let data = emptyBooks("Test Co");
+    const opex = data.accounts.find((a) => a.code === "5000")!;
+    const equity = data.accounts.find((a) => a.code === "3000")!;
+    const ar = data.accounts.find((a) => a.code === "1200")!;
+    const ap = data.accounts.find((a) => a.code === "2000")!;
+
+    expect(() =>
+      addManualJournal(data, {
+        date: "2026-04-20",
+        description: "Unbalanced",
+        lines: [
+          { accountId: opex.id, debit: 10_000, credit: 0 },
+          { accountId: equity.id, debit: 0, credit: 9_000 },
+        ],
+      }),
+    ).toThrow(/balance/i);
+
+    expect(() =>
+      addManualJournal(data, {
+        date: "2026-04-20",
+        description: "Direct AR",
+        lines: [
+          { accountId: ar.id, debit: 10_000, credit: 0 },
+          { accountId: equity.id, debit: 0, credit: 10_000 },
+        ],
+      }),
+    ).toThrow(/1200/);
+
+    expect(() =>
+      addManualJournal(data, {
+        date: "2026-04-20",
+        description: "Direct AP",
+        lines: [
+          { accountId: opex.id, debit: 10_000, credit: 0 },
+          { accountId: ap.id, debit: 0, credit: 10_000 },
+        ],
+      }),
+    ).toThrow(/2000/);
+
+    data = updateSettings(data, { closedThrough: "2026-03-31" });
+    expect(() =>
+      addManualJournal(data, {
+        date: "2026-03-15",
+        description: "Closed period entry",
+        lines: [
+          { accountId: opex.id, debit: 5_000, credit: 0 },
+          { accountId: equity.id, debit: 0, credit: 5_000 },
+        ],
+      }),
+    ).toThrow(/closed through/i);
+  });
+
+  it("allows AP bills to be charged to non-bank Asset accounts (e.g. equipment)", () => {
+    let data = emptyBooks("Test Co");
+    data = addVendor(data, { ...EMPTY_VENDOR, id: "v-1", name: "Power Mac Center" });
+    data = addAccount(data, { id: "acct-equip", name: "Office Equipment", type: "asset" });
+
+    data = createBill(data, {
+      vendorId: "v-1",
+      date: "2026-04-20",
+      dueDate: "2026-05-05",
+      amount: 120_000,
+      accountId: "acct-equip",
+      memo: "Workstation laptop",
+      reference: "SI-8821",
+      taxRate: 0,
+    });
+
+    expect(data.bills).toHaveLength(1);
+    expect(data.bills[0]?.accountId).toBe("acct-equip");
+    const tb = trialBalance(data);
+    expect(tb.reduce((s, r) => s + r.debit, 0)).toBe(tb.reduce((s, r) => s + r.credit, 0));
+  });
+
+  it("normalizes companyTaxId, paymentInstructions, and lastBackupExportedAt safely", () => {
+    const normalized = normalizeBooks({
+      settings: {
+        companyName: "Harbor Co",
+        companyTaxId: "TIN 123-456-789-000",
+        paymentInstructions: "BDO #0012-3456-7890",
+        lastBackupExportedAt: "2026-04-20T08:00:00.000Z",
+      },
+    });
+    expect(normalized.settings.companyTaxId).toBe("TIN 123-456-789-000");
+    expect(normalized.settings.paymentInstructions).toBe("BDO #0012-3456-7890");
+    expect(normalized.settings.lastBackupExportedAt).toBe("2026-04-20T08:00:00.000Z");
+
+    const legacy = normalizeBooks({ settings: { companyName: "Legacy Co" } });
+    expect(legacy.settings.companyTaxId).toBe("");
+    expect(legacy.settings.paymentInstructions).toBe("");
+    expect(legacy.settings.lastBackupExportedAt).toBe("");
+    expect(SAMPLE_COMPANY_ID).toBe("co-pacific-harbor");
+  });
+
+  it("classifies backup freshness accurately around the 14-day threshold", () => {
+    const now = Date.parse("2026-04-20T12:00:00.000Z");
+    expect(backupFreshness("", now).state).toBe("never");
+    expect(backupFreshness("not-a-date", now).state).toBe("never");
+
+    const today = backupFreshness("2026-04-20T08:00:00.000Z", now);
+    expect(today.state).toBe("fresh");
+    expect(today.daysAgo).toBe(0);
+    expect(today.label).toContain("today");
+
+    const recent = backupFreshness("2026-04-07T12:00:00.000Z", now);
+    expect(recent.state).toBe("fresh");
+    expect(recent.daysAgo).toBe(BACKUP_STALE_DAYS - 1);
+
+    const stale = backupFreshness("2026-04-06T12:00:00.000Z", now);
+    expect(stale.state).toBe("stale");
+    expect(stale.daysAgo).toBe(BACKUP_STALE_DAYS);
+    expect(stale.label).toContain("overdue");
+  });
+});

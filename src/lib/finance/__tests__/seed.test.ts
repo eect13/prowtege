@@ -18,7 +18,10 @@ describe("Pacific Harbor sample", () => {
     assert.equal(data.customers.length, 100, `customers ${data.customers.length}`);
     assert.equal(data.vendors.length, 50, `vendors ${data.vendors.length}`);
     assert.equal(data.employees.length, 30, `employees ${data.employees.length}`);
-    assert.ok(data.employees.some((e) => e.active === false), "one inactive employee");
+    assert.ok(
+      data.employees.some((e) => e.active === false),
+      "one inactive employee",
+    );
     assert.ok(data.employees.filter((e) => e.payType === "hourly").length >= 5, "hourly mix");
     assert.ok(docs >= 2000, `documents ${docs}`);
     assert.equal(data.settings.closedThrough, "2026-11-30");
@@ -28,7 +31,11 @@ describe("Pacific Harbor sample", () => {
     assert.equal(data.banks.filter((b) => !b.isSafekeeping).length, 5);
     assert.equal(data.banks.filter((b) => b.isSafekeeping).length, 5);
     assert.ok(!data.banks.some((b) => b.id === "bank-safe"));
-    assert.ok(data.banks.some((b) => b.id === "bank-bdo-sk" && b.isSafekeeping && b.parentBankId === "bank-bdo"));
+    assert.ok(
+      data.banks.some(
+        (b) => b.id === "bank-bdo-sk" && b.isSafekeeping && b.parentBankId === "bank-bdo",
+      ),
+    );
     assert.ok(!data.receipts.some((r) => r.kind === "safekeep" || r.status === "held"));
     assert.ok(safekeepingCash(data) > 0, "safekeeping vaults hold pending checks");
     assert.ok(spendableCash(data) > 0, "operating banks hold positive cash");
@@ -41,7 +48,10 @@ describe("Pacific Harbor sample", () => {
     assert.ok(payBudget && payBudget.amount >= 38_000_000, `budget ${payBudget?.amount}`);
     const empChecks = data.checks.filter((c) => Boolean(c.employeeId));
     assert.ok(empChecks.length >= 1000, `employee paychecks ${empChecks.length}`);
-    assert.ok(data.recurrences.every((r) => r.nextDate >= "2026-12-01"), "seeded periods already posted");
+    assert.ok(
+      data.recurrences.every((r) => r.nextDate >= "2026-12-01"),
+      "seeded periods already posted",
+    );
     assert.equal(postDueRecurring(data, "2026-11-27").posted.length, 0);
   });
 
@@ -137,16 +147,51 @@ describe("forecast honesty", () => {
         },
       ],
       accounts: [
-        { id: "acc-op", code: "1000", name: "Cash", type: "asset", bankId: "bank-op", system: true },
+        {
+          id: "acc-op",
+          code: "1000",
+          name: "Cash",
+          type: "asset",
+          bankId: "bank-op",
+          system: true,
+        },
         { id: "acc-ar", code: "1200", name: "AR", type: "asset", system: true },
         { id: "acc-sales", code: "4000", name: "Sales", type: "income", system: true },
         { id: "acc-pay", code: "5300", name: "Payroll", type: "expense", system: true },
         { id: "acc-eq", code: "3000", name: "Equity", type: "equity", system: true },
       ],
-      customers: [{ id: "c1", name: "Buyer", contact: "", email: "", phone: "", address: "", terms: "", notes: "", sortOrder: 0 }],
+      customers: [
+        {
+          id: "c1",
+          name: "Buyer",
+          contact: "",
+          email: "",
+          phone: "",
+          address: "",
+          terms: "",
+          notes: "",
+          sortOrder: 0,
+        },
+      ],
       budgetItems: [
-        { id: "sales", name: "Trade sales", kind: "inflow", amount: 1_000, cadence: "monthly", startMonth: "2026-01", accountId: "acc-sales" },
-        { id: "pay", name: "Payroll", kind: "outflow", amount: 200, cadence: "monthly", startMonth: "2026-01", accountId: "acc-pay" },
+        {
+          id: "sales",
+          name: "Trade sales",
+          kind: "inflow",
+          amount: 1_000,
+          cadence: "monthly",
+          startMonth: "2026-01",
+          accountId: "acc-sales",
+        },
+        {
+          id: "pay",
+          name: "Payroll",
+          kind: "outflow",
+          amount: 200,
+          cadence: "monthly",
+          startMonth: "2026-01",
+          accountId: "acc-pay",
+        },
       ],
       invoices: [
         {
@@ -223,7 +268,9 @@ describe("forecast honesty", () => {
     // Overdue bill 50 plus the uncovered payroll half (100) land today. The posted half stays on its date.
     assert.equal(start.outflows, 150);
     assert.equal(halfDay.outflows, 100);
-    const monthOut = points.filter((p) => p.date.startsWith("2026-10")).reduce((s, p) => s + p.outflows, 0);
+    const monthOut = points
+      .filter((p) => p.date.startsWith("2026-10"))
+      .reduce((s, p) => s + p.outflows, 0);
     assert.equal(monthOut, 250);
   });
 

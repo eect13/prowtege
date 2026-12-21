@@ -11,6 +11,7 @@ export function AccountCombo({
   label = "Account",
   placeholder = "Type an account",
   type = "expense",
+  includeBanks = false,
   createType: explicitCreateType,
   invalid,
   id,
@@ -22,6 +23,7 @@ export function AccountCombo({
   label?: string;
   placeholder?: string;
   type?: AccountType | AccountType[] | "all";
+  includeBanks?: boolean;
   createType?: AccountType;
   invalid?: boolean;
   id?: string;
@@ -30,11 +32,19 @@ export function AccountCombo({
   const data = useFinanceData();
   const addAccount = useFinanceStore((s) => s.addAccount);
   const allowed = type === "all" ? null : Array.isArray(type) ? type : [type];
+  const archivedBankIds = includeBanks
+    ? new Set(data.banks.filter((b) => b.archived).map((b) => b.id))
+    : null;
   const accounts = data.accounts.filter(
-    (a) => !a.bankId && a.code !== "1200" && a.code !== "2000" && (!allowed || allowed.includes(a.type)),
+    (a) =>
+      (includeBanks ? !a.bankId || !archivedBankIds?.has(a.bankId) : !a.bankId) &&
+      a.code !== "1200" &&
+      a.code !== "2000" &&
+      (!allowed || allowed.includes(a.type)),
   );
   const createType: AccountType =
-    explicitCreateType ?? (type === "all" ? "expense" : Array.isArray(type) ? (type[0] ?? "expense") : type);
+    explicitCreateType ??
+    (type === "all" ? "expense" : Array.isArray(type) ? (type[0] ?? "expense") : type);
   const current = data.accounts.find((a) => a.id === valueId);
   return (
     <PartyCombo

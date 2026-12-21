@@ -38,7 +38,11 @@ export function postedEmployeePays(data: FinanceData, from: string, to: string):
       }
       return true;
     })
-    .sort((a, b) => (a.postDate || a.issueDate).localeCompare(b.postDate || b.issueDate) || a.id.localeCompare(b.id));
+    .sort(
+      (a, b) =>
+        (a.postDate || a.issueDate).localeCompare(b.postDate || b.issueDate) ||
+        a.id.localeCompare(b.id),
+    );
   for (const check of checks) {
     const emp = check.employeeId ? empById.get(check.employeeId) : undefined;
     const parts = paycheckStatutoryParts(data, check, { codes, journalsById });
@@ -57,7 +61,11 @@ export function postedEmployeePays(data: FinanceData, from: string, to: string):
   return rows;
 }
 
-export function ytdGrossByEmployee(data: FinanceData, from: string, to: string): Map<string, number> {
+export function ytdGrossByEmployee(
+  data: FinanceData,
+  from: string,
+  to: string,
+): Map<string, number> {
   const out = new Map<string, number>();
   for (const row of postedEmployeePays(data, from, to)) {
     out.set(row.employeeId, (out.get(row.employeeId) ?? 0) + row.gross);
@@ -65,7 +73,12 @@ export function ytdGrossByEmployee(data: FinanceData, from: string, to: string):
   return out;
 }
 
-export function employeeYtdGross(data: FinanceData, employeeId: string, from: string, to: string): number {
+export function employeeYtdGross(
+  data: FinanceData,
+  employeeId: string,
+  from: string,
+  to: string,
+): number {
   let total = 0;
   for (const row of postedEmployeePays(data, from, to)) {
     if (row.employeeId === employeeId) total += row.gross;
@@ -130,7 +143,8 @@ export function employeeWageBasis(
     annualized: 0,
     monthsCounted,
     source: "none",
-    note: employee.payType === "hourly" ? "Hourly — post paychecks first" : "No rate / not yet hired",
+    note:
+      employee.payType === "hourly" ? "Hourly — post paychecks first" : "No rate / not yet hired",
   };
 }
 

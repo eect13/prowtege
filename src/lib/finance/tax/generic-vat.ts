@@ -69,7 +69,10 @@ export function vatWorkbook(data: FinanceData, asOf?: string): VatWorkbook {
   };
 }
 
-export function genericVatCsvRows(data: FinanceData, asOf?: string): Array<Record<string, string | number>> {
+export function genericVatCsvRows(
+  data: FinanceData,
+  asOf?: string,
+): Array<Record<string, string | number>> {
   const w = vatWorkbook(data, asOf);
   const rows: Array<Record<string, string | number>> = [
     {
@@ -113,7 +116,10 @@ export function genericVatCsvRows(data: FinanceData, asOf?: string): Array<Recor
   return rows;
 }
 
-export function genericVatMonthlyCsvRows(data: FinanceData, asOf?: string): Array<Record<string, string | number>> {
+export function genericVatMonthlyCsvRows(
+  data: FinanceData,
+  asOf?: string,
+): Array<Record<string, string | number>> {
   return vatMonthlyRows(data, asOf).map((m) => ({
     Period: m.period,
     "Output VAT/GST": m.output / 100,

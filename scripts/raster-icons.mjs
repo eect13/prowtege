@@ -162,7 +162,12 @@ function icoFromBmp(images) {
 async function launchBrowser() {
   for (const opts of [
     { args: ["--disable-gpu"] },
-    ...(WIN ? [{ channel: "msedge", args: ["--disable-gpu"] }, { channel: "chrome", args: ["--disable-gpu"] }] : []),
+    ...(WIN
+      ? [
+          { channel: "msedge", args: ["--disable-gpu"] },
+          { channel: "chrome", args: ["--disable-gpu"] },
+        ]
+      : []),
   ]) {
     try {
       return await chromium.launch(opts);
@@ -199,12 +204,16 @@ writeFileSync(
   `${JSON.stringify({ default: "icon-source.png", bg_color: NAVY }, null, 2)}\n`,
 );
 
-const icon = spawnSync(WIN ? "npx.cmd" : "npx", ["tauri", "icon", join(ICONS, "icon-manifest.json"), "-o", ICONS], {
-  cwd: ROOT,
-  stdio: "inherit",
-  shell: WIN,
-  env: process.env,
-});
+const icon = spawnSync(
+  WIN ? "npx.cmd" : "npx",
+  ["tauri", "icon", join(ICONS, "icon-manifest.json"), "-o", ICONS],
+  {
+    cwd: ROOT,
+    stdio: "inherit",
+    shell: WIN,
+    env: process.env,
+  },
+);
 if ((icon.status ?? 1) !== 0) {
   console.error("tauri icon failed");
   process.exit(1);
@@ -233,11 +242,15 @@ writeFileSync(join(publicDir, "favicon.ico"), ico);
 writeFileSync(join(publicDir, "icon-192.png"), png192);
 writeFileSync(join(publicDir, "icon-180.png"), png180);
 
-const androidIcons = spawnSync(process.execPath, [join(ROOT, "scripts", "android-launcher-icons.mjs")], {
-  cwd: ROOT,
-  stdio: "inherit",
-  env: process.env,
-});
+const androidIcons = spawnSync(
+  process.execPath,
+  [join(ROOT, "scripts", "android-launcher-icons.mjs")],
+  {
+    cwd: ROOT,
+    stdio: "inherit",
+    env: process.env,
+  },
+);
 if ((androidIcons.status ?? 1) !== 0) {
   console.error("android-launcher-icons failed");
   process.exit(1);

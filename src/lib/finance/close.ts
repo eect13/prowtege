@@ -13,7 +13,10 @@ export interface CloseCheck {
 }
 
 export function monthEndIso(iso = todayIso()): string {
-  return format(endOfMonth(parseISO(iso.length >= 7 ? `${iso.slice(0, 7)}-01` : iso)), "yyyy-MM-dd");
+  return format(
+    endOfMonth(parseISO(iso.length >= 7 ? `${iso.slice(0, 7)}-01` : iso)),
+    "yyyy-MM-dd",
+  );
 }
 
 export function monthStartIso(iso = todayIso()): string {

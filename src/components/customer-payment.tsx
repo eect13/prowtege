@@ -19,11 +19,26 @@ import { Button } from "@/components/ui/button";
 import { DialogFooter } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatDate, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import {
+  formatDate,
+  formatMoney,
+  parseAmountToCents,
+  parseStrictAmountCents,
+  todayIso,
+} from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
-import { allocateOldest, customerOpenBalance, invoiceBalance, invoiceTotal } from "@/lib/finance/ledger";
+import {
+  allocateOldest,
+  customerOpenBalance,
+  invoiceBalance,
+  invoiceTotal,
+} from "@/lib/finance/ledger";
 import { methodNeedsReference, methodRefLabel, PAYMENT_METHODS } from "@/lib/finance/methods";
-import { cashLineTypeLabel, detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/register";
+import {
+  cashLineTypeLabel,
+  detectPreSaveDuplicate,
+  type DuplicateMatch,
+} from "@/lib/finance/register";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { useEntrySort } from "@/lib/finance/sort";
@@ -52,7 +67,13 @@ function openCustomerInvoices(data: FinanceData, customerId: string, keepId?: st
     if (inv.status === "void" || inv.status === "draft") continue;
     const due = invoiceBalance(data, inv.id);
     if (due <= 0 && keepId !== inv.id) continue;
-    rows.push({ id: inv.id, date: inv.date, number: inv.number, due, orig: invoiceTotal(data, inv.id) });
+    rows.push({
+      id: inv.id,
+      date: inv.date,
+      number: inv.number,
+      due,
+      orig: invoiceTotal(data, inv.id),
+    });
   }
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
   return rows.slice(0, OPEN_CAP);
@@ -88,7 +109,10 @@ export function CustomerPayment({
   const amountRef = useRef<HTMLInputElement>(null);
 
   const [deleting, setDeleting] = useState(false);
-  const [pendingDup, setPendingDup] = useState<{ match: DuplicateMatch; restoreVoid: boolean } | null>(null);
+  const [pendingDup, setPendingDup] = useState<{
+    match: DuplicateMatch;
+    restoreVoid: boolean;
+  } | null>(null);
   const [form, setForm] = useState({
     customerId: "",
     receivedFrom: "",
@@ -161,7 +185,9 @@ export function CustomerPayment({
       setApplied(due > 0 ? { [seedInvoice.id]: centsToField(due) } : {});
       return;
     }
-    const customer = seedCustomerId ? data.customers.find((c) => c.id === seedCustomerId) : undefined;
+    const customer = seedCustomerId
+      ? data.customers.find((c) => c.id === seedCustomerId)
+      : undefined;
     setForm({
       customerId: customer?.id ?? "",
       receivedFrom: customer?.name ?? "",
@@ -210,7 +236,10 @@ export function CustomerPayment({
   );
   const invSort = useEntrySort(visibleInvoices, "date", invGetters, "asc");
   const allocCols = useColWidths("prowtege-receive-alloc-cols", ALLOC_COLS);
-  const allocAligns = useColAligns("prowtege-receive-alloc-col-aligns", Object.keys(ALLOC_COLS) as Array<keyof typeof ALLOC_COLS>);
+  const allocAligns = useColAligns(
+    "prowtege-receive-alloc-col-aligns",
+    Object.keys(ALLOC_COLS) as Array<keyof typeof ALLOC_COLS>,
+  );
   const allocRef = useRef<HTMLDivElement>(null);
   function fitAllAlloc() {
     const table = allocRef.current?.querySelector("table");
@@ -223,7 +252,10 @@ export function CustomerPayment({
       payment: "Apply",
     };
     (Object.keys(ALLOC_COLS) as Array<keyof typeof ALLOC_COLS>).forEach((id) => {
-      allocCols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: headers[id] }));
+      allocCols.setWidth(
+        id,
+        fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: headers[id] }),
+      );
     });
   }
 
@@ -248,7 +280,10 @@ export function CustomerPayment({
   const shortNoun = receipt && receipt.kind !== "payment" ? "receipt" : "payment";
   const capNoun = shortNoun === "receipt" ? "Receipt" : "Payment";
   const balance = customerId ? customerOpenBalance(data, customerId) : 0;
-  const appliedTotal = Object.values(applied).reduce((sum, raw) => sum + (parseAmountToCents(raw) || 0), 0);
+  const appliedTotal = Object.values(applied).reduce(
+    (sum, raw) => sum + (parseAmountToCents(raw) || 0),
+    0,
+  );
   const payAmount = parseAmountToCents(form.amount) || 0;
   const leftover = Math.max(0, payAmount - appliedTotal);
   const saleLines = receipt?.kind === "cash-sale" ? receipt.lines : [];
@@ -321,16 +356,21 @@ export function CustomerPayment({
           amountRef.current?.focus();
           throw new Error(parsedEditAmt.error);
         }
-        const receiptHasLegacyTax = Boolean(receipt.kind === "cash-sale" && (receipt.taxRate ?? 0) > 0);
+        const receiptHasLegacyTax = Boolean(
+          receipt.kind === "cash-sale" && (receipt.taxRate ?? 0) > 0,
+        );
         const nextTaxRate =
           isWalkInCashSale && (data.settings.taxEnabled || receiptHasLegacyTax) && form.taxOn
             ? Math.max(0, Number(form.taxRate) || 0)
-            : (isWalkInCashSale ? 0 : (receipt.taxRate ?? 0));
+            : isWalkInCashSale
+              ? 0
+              : (receipt.taxRate ?? 0);
         const nextAmount =
           isWalkInCashSale && nextTaxRate > 0
             ? computeTaxSplitCents(parsedEditAmt.cents, nextTaxRate, form.taxMode).totalCents
             : parsedEditAmt.cents;
-        const resolvedFrom = form.receivedFrom.trim() || (isWalkInCashSale ? "Walk-in customer" : "");
+        const resolvedFrom =
+          form.receivedFrom.trim() || (isWalkInCashSale ? "Walk-in customer" : "");
         const nextPostDate =
           receipt.postDate && receipt.postDate !== receipt.date ? receipt.postDate : form.date;
         const isMemoOnly =
@@ -451,7 +491,8 @@ export function CustomerPayment({
   function onFormKey(e: KeyboardEvent<HTMLDivElement>) {
     if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
     const target = e.target as HTMLElement;
-    if (target.closest("textarea, [data-party-list], button, [role='button'], [role='combobox']")) return;
+    if (target.closest("textarea, [data-party-list], button, [role='button'], [role='combobox']"))
+      return;
     e.preventDefault();
     save();
   }
@@ -466,12 +507,18 @@ export function CustomerPayment({
           <div className="min-w-0">
             <p className="text-sm font-medium">{docLabel}</p>
             <p className="text-xs text-muted-foreground">
-              {receipt ? receipt.number : "Tick invoices or enter Payment. Enter posts and clears for next."}
+              {receipt
+                ? receipt.number
+                : "Tick invoices or enter Payment. Enter posts and clears for next."}
             </p>
           </div>
           <div className="shrink-0 text-right">
             <p className="eyebrow">Customer balance</p>
-            <Money amount={balance} currency={data.settings.currency} className="text-base font-medium" />
+            <Money
+              amount={balance}
+              currency={data.settings.currency}
+              className="text-base font-medium"
+            />
           </div>
         </div>
       ) : (
@@ -489,7 +536,11 @@ export function CustomerPayment({
           </div>
           <div className="text-center sm:text-right">
             <p className="eyebrow">Customer balance</p>
-            <Money amount={balance} currency={data.settings.currency} className="text-lg font-medium" />
+            <Money
+              amount={balance}
+              currency={data.settings.currency}
+              className="text-lg font-medium"
+            />
           </div>
         </div>
       )}
@@ -505,14 +556,15 @@ export function CustomerPayment({
       ) : null}
       {isReconciled ? (
         <div className="mt-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
-          Reconciled on a bank statement — Date, Deposit bank, Customer, Amount, Method, Reference, and Delete are
-          locked. Only Memo can be edited without disturbing reconciliation; undo this period in Reconcile to unlock all
-          fields.
+          Reconciled on a bank statement — Date, Deposit bank, Customer, Amount, Method, Reference,
+          and Delete are locked. Only Memo can be edited without disturbing reconciliation; undo
+          this period in Reconcile to unlock all fields.
         </div>
       ) : null}
       {isVoid ? (
         <div className="mt-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
-          This payment is voided. Save keeps its reversal balanced, or click Restore &amp; Save to re-activate it.
+          This payment is voided. Save keeps its reversal balanced, or click Restore &amp; Save to
+          re-activate it.
         </div>
       ) : null}
 
@@ -592,38 +644,44 @@ export function CustomerPayment({
       </div>
 
       <div className="pay-methods mt-4 grid grid-cols-3 gap-1 sm:grid-cols-5">
-          {PAYMENT_METHODS.map((opt) => {
-            const Icon = opt.icon;
-            const on = form.method === opt.value;
-            return (
-              <button
-                key={opt.value}
-                type="button"
-                disabled={isReconciled}
-                tabIndex={-1}
-                onClick={() => setMethod(opt.value)}
-                className={cn(
-                  "flex min-h-11 min-w-0 w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-medium disabled:pointer-events-none disabled:opacity-60",
-                  on ? "bg-primary text-primary-foreground" : "bg-muted text-foreground hover:bg-accent",
-                )}
-              >
-                <Icon className="size-4" />
-                {opt.short}
-              </button>
-            );
-          })}
+        {PAYMENT_METHODS.map((opt) => {
+          const Icon = opt.icon;
+          const on = form.method === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              disabled={isReconciled}
+              tabIndex={-1}
+              onClick={() => setMethod(opt.value)}
+              className={cn(
+                "flex min-h-11 min-w-0 w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center text-xs font-medium disabled:pointer-events-none disabled:opacity-60",
+                on
+                  ? "bg-primary text-primary-foreground"
+                  : "bg-muted text-foreground hover:bg-accent",
+              )}
+            >
+              <Icon className="size-4" />
+              {opt.short}
+            </button>
+          );
+        })}
       </div>
 
       {form.method === "card" ? (
         <p className="mt-2 text-xs text-muted-foreground">
-          Record-only: enter the card&apos;s last 4 digits or terminal approval reference. No live card charge is processed.
+          Record-only: enter the card&apos;s last 4 digits or terminal approval reference. No live
+          card charge is processed.
         </p>
       ) : null}
 
       {isWalkInCashSale ? (
         <div className="mt-3">
           <TaxControl
-            enabled={Boolean(data.settings.taxEnabled) || Boolean(receipt?.kind === "cash-sale" && (receipt.taxRate ?? 0) > 0)}
+            enabled={
+              Boolean(data.settings.taxEnabled) ||
+              Boolean(receipt?.kind === "cash-sale" && (receipt.taxRate ?? 0) > 0)
+            }
             checked={form.taxOn}
             onCheckedChange={(taxOn) => setForm((prev) => ({ ...prev, taxOn }))}
             taxRate={Number(form.taxRate) || 0}
@@ -659,7 +717,10 @@ export function CustomerPayment({
                   <td className="px-3 py-2">{line.description}</td>
                   <td className="px-3 py-2 text-right tabular-nums">{line.quantity}</td>
                   <td className="px-3 py-2 text-right">
-                    <Money amount={Math.round(line.quantity * line.unitPrice)} currency={data.settings.currency} />
+                    <Money
+                      amount={Math.round(line.quantity * line.unitPrice)}
+                      currency={data.settings.currency}
+                    />
                   </td>
                 </tr>
               ))}
@@ -676,11 +737,16 @@ export function CustomerPayment({
             </p>
             <ul className="mt-1.5 grid gap-1 text-xs">
               {receiptApps.map((app) => {
-                const invNum = data.invoices.find((i) => i.id === app.invoiceId)?.number ?? app.invoiceId;
+                const invNum =
+                  data.invoices.find((i) => i.id === app.invoiceId)?.number ?? app.invoiceId;
                 return (
                   <li key={app.invoiceId} className="flex items-center justify-between gap-2">
                     <span className="font-medium text-foreground">{invNum}</span>
-                    <Money amount={app.amount} currency={data.settings.currency} className="tabular-nums" />
+                    <Money
+                      amount={app.amount}
+                      currency={data.settings.currency}
+                      className="tabular-nums"
+                    />
                   </li>
                 );
               })}
@@ -690,7 +756,8 @@ export function CustomerPayment({
           <p className="mt-4 text-sm text-muted-foreground">
             Applied to invoice{" "}
             <strong className="font-medium text-foreground">
-              {data.invoices.find((i) => i.id === receiptApps[0].invoiceId)?.number ?? receiptApps[0].invoiceId}
+              {data.invoices.find((i) => i.id === receiptApps[0].invoiceId)?.number ??
+                receiptApps[0].invoiceId}
             </strong>
             .
           </p>
@@ -718,19 +785,24 @@ export function CustomerPayment({
                   { id: "applied", label: "Applied" },
                 ]}
               />
-              <ListViewMenu
-                onFitAll={fitAllAlloc}
-                onResetWidths={allocCols.resetWidths}
-              />
+              <ListViewMenu onFitAll={fitAllAlloc} onResetWidths={allocCols.resetWidths} />
             </div>
           </div>
           <div className="receive-alloc">
             <div ref={allocRef} className="list-grid">
-              <table ref={allocCols.tableRef} className="text-sm" style={listTableStyle(allocCols.tableWidth + APPLY_COL)}>
+              <table
+                ref={allocCols.tableRef}
+                className="text-sm"
+                style={listTableStyle(allocCols.tableWidth + APPLY_COL)}
+              >
                 <colgroup>
                   <col style={{ width: APPLY_COL }} />
                   {(Object.keys(ALLOC_COLS) as Array<keyof typeof ALLOC_COLS>).map((id) => (
-                    <col key={id} className={listColClass(id)} style={listColWidthStyle(id, allocCols.widths[id])} />
+                    <col
+                      key={id}
+                      className={listColClass(id)}
+                      style={listColWidthStyle(id, allocCols.widths[id])}
+                    />
                   ))}
                 </colgroup>
                 <thead>
@@ -750,7 +822,14 @@ export function CustomerPayment({
                       onFit={() => {
                         const table = allocRef.current?.querySelector("table");
                         if (!table) return;
-                        allocCols.setWidth("date", fitColumnWidth({ table, selector: `td[data-col="date"]`, header: "Date" }));
+                        allocCols.setWidth(
+                          "date",
+                          fitColumnWidth({
+                            table,
+                            selector: `td[data-col="date"]`,
+                            header: "Date",
+                          }),
+                        );
                       }}
                       align={allocAligns.aligns.date ?? "center"}
                       onAlign={(a) => allocAligns.setAlign("date", a)}
@@ -767,7 +846,14 @@ export function CustomerPayment({
                       onFit={() => {
                         const table = allocRef.current?.querySelector("table");
                         if (!table) return;
-                        allocCols.setWidth("number", fitColumnWidth({ table, selector: `td[data-col="number"]`, header: "Invoice no." }));
+                        allocCols.setWidth(
+                          "number",
+                          fitColumnWidth({
+                            table,
+                            selector: `td[data-col="number"]`,
+                            header: "Invoice no.",
+                          }),
+                        );
                       }}
                       align={allocAligns.aligns.number ?? "center"}
                       onAlign={(a) => allocAligns.setAlign("number", a)}
@@ -786,7 +872,14 @@ export function CustomerPayment({
                       onFit={() => {
                         const table = allocRef.current?.querySelector("table");
                         if (!table) return;
-                        allocCols.setWidth("orig", fitColumnWidth({ table, selector: `td[data-col="orig"]`, header: "Original" }));
+                        allocCols.setWidth(
+                          "orig",
+                          fitColumnWidth({
+                            table,
+                            selector: `td[data-col="orig"]`,
+                            header: "Original",
+                          }),
+                        );
                       }}
                     />
                     <SortHeader
@@ -803,7 +896,14 @@ export function CustomerPayment({
                       onFit={() => {
                         const table = allocRef.current?.querySelector("table");
                         if (!table) return;
-                        allocCols.setWidth("due", fitColumnWidth({ table, selector: `td[data-col="due"]`, header: "Amt. due" }));
+                        allocCols.setWidth(
+                          "due",
+                          fitColumnWidth({
+                            table,
+                            selector: `td[data-col="due"]`,
+                            header: "Amt. due",
+                          }),
+                        );
                       }}
                     />
                     <SortHeader
@@ -820,7 +920,14 @@ export function CustomerPayment({
                       onFit={() => {
                         const table = allocRef.current?.querySelector("table");
                         if (!table) return;
-                        allocCols.setWidth("payment", fitColumnWidth({ table, selector: `td[data-col="payment"]`, header: "Payment" }));
+                        allocCols.setWidth(
+                          "payment",
+                          fitColumnWidth({
+                            table,
+                            selector: `td[data-col="payment"]`,
+                            header: "Payment",
+                          }),
+                        );
                       }}
                     />
                   </tr>
@@ -844,22 +951,57 @@ export function CustomerPayment({
                               label={`Apply ${inv.number}`}
                             />
                           </td>
-                          <td className={cn("whitespace-nowrap", alignClass(allocAligns.aligns.date ?? "center"))} data-col="date" data-align={allocAligns.aligns.date ?? "center"}>{formatDate(inv.date)}</td>
-                          <td className={cn("font-medium", alignClass(allocAligns.aligns.number ?? "center"))} data-col="number" data-align={allocAligns.aligns.number ?? "center"}>{inv.number}</td>
-                          <td className={cn(alignClass(allocAligns.aligns.orig ?? "center"))} data-col="orig" data-align={allocAligns.aligns.orig ?? "center"}>
+                          <td
+                            className={cn(
+                              "whitespace-nowrap",
+                              alignClass(allocAligns.aligns.date ?? "center"),
+                            )}
+                            data-col="date"
+                            data-align={allocAligns.aligns.date ?? "center"}
+                          >
+                            {formatDate(inv.date)}
+                          </td>
+                          <td
+                            className={cn(
+                              "font-medium",
+                              alignClass(allocAligns.aligns.number ?? "center"),
+                            )}
+                            data-col="number"
+                            data-align={allocAligns.aligns.number ?? "center"}
+                          >
+                            {inv.number}
+                          </td>
+                          <td
+                            className={cn(alignClass(allocAligns.aligns.orig ?? "center"))}
+                            data-col="orig"
+                            data-align={allocAligns.aligns.orig ?? "center"}
+                          >
                             <Money amount={inv.orig} currency={data.settings.currency} />
                           </td>
-                          <td className={cn(alignClass(allocAligns.aligns.due ?? "center"))} data-col="due" data-align={allocAligns.aligns.due ?? "center"}>
+                          <td
+                            className={cn(alignClass(allocAligns.aligns.due ?? "center"))}
+                            data-col="due"
+                            data-align={allocAligns.aligns.due ?? "center"}
+                          >
                             <Money amount={inv.due} currency={data.settings.currency} />
                           </td>
-                          <td className={cn("col-actions", alignClass(allocAligns.aligns.payment ?? "center"))} data-col="payment" data-align={allocAligns.aligns.payment ?? "center"}>
+                          <td
+                            className={cn(
+                              "col-actions",
+                              alignClass(allocAligns.aligns.payment ?? "center"),
+                            )}
+                            data-col="payment"
+                            data-align={allocAligns.aligns.payment ?? "center"}
+                          >
                             <Input
                               className="ml-auto h-9 min-h-9 w-28 text-right"
                               value={applied[inv.id] ?? ""}
                               inputMode="decimal"
                               autoComplete="off"
                               aria-label={`Payment for ${inv.number}`}
-                              onChange={(e) => setApplied((prev) => ({ ...prev, [inv.id]: e.target.value }))}
+                              onChange={(e) =>
+                                setApplied((prev) => ({ ...prev, [inv.id]: e.target.value }))
+                              }
                               autoFocus={false}
                               tabIndex={index === 0 ? 0 : undefined}
                             />
@@ -888,7 +1030,9 @@ export function CustomerPayment({
         </div>
       ) : (
         <p className="mt-4 text-sm text-muted-foreground">
-          {customerId ? "No open invoices for this customer." : "Choose a customer to see open invoices."}
+          {customerId
+            ? "No open invoices for this customer."
+            : "Choose a customer to see open invoices."}
         </p>
       )}
 

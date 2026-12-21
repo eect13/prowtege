@@ -55,7 +55,11 @@ export function ShopTick({
               : "border-foreground/55 bg-background shadow-none dark:border-foreground/70 dark:bg-muted",
           )}
         >
-          {indeterminate ? <Minus className="size-3 stroke-[3]" /> : checked ? <Check className="size-3 stroke-[3]" /> : null}
+          {indeterminate ? (
+            <Minus className="size-3 stroke-[3]" />
+          ) : checked ? (
+            <Check className="size-3 stroke-[3]" />
+          ) : null}
         </span>
       )}
     </button>

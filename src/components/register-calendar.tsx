@@ -1,11 +1,32 @@
-import { CalendarDays, ChevronLeft, ChevronRight, Copy, ExternalLink, Search, Trash2 } from "lucide-react";
-import { addDays, eachDayOfInterval, endOfWeek, format, isValid, parseISO, startOfWeek } from "date-fns";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  ExternalLink,
+  Search,
+  Trash2,
+} from "lucide-react";
+import {
+  addDays,
+  eachDayOfInterval,
+  endOfWeek,
+  format,
+  isValid,
+  parseISO,
+  startOfWeek,
+} from "date-fns";
 import { useEffect, useMemo, useState, type MouseEvent } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { toast } from "sonner";
 import { CardMoreButton } from "@/components/card-actions";
 import { ConfirmDelete } from "@/components/confirm-delete";
-import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
+import {
+  copyMoneyEntries,
+  copyText,
+  useContextMenu,
+  type ContextMenuEntry,
+} from "@/components/context-menu-provider";
 import { DateInput } from "@/components/date-input";
 import { Money } from "@/components/money";
 import { useReportViewCount } from "@/components/status-bar";
@@ -19,7 +40,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tip } from "@/components/ui/tooltip";
 import { currentMonth, formatDate, todayIso } from "@/lib/finance/format";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
@@ -110,7 +137,11 @@ export function CashCalendar() {
   }, [viewMode, month, picked]);
 
   const raw = useMemo(
-    () => cashBook(data, effectiveBankId === "all" ? undefined : effectiveBankId, { dateFrom: gridRange.from, dateTo: gridRange.to }).lines,
+    () =>
+      cashBook(data, effectiveBankId === "all" ? undefined : effectiveBankId, {
+        dateFrom: gridRange.from,
+        dateTo: gridRange.to,
+      }).lines,
     [data, effectiveBankId, gridRange],
   );
   const lines = useMemo(
@@ -218,7 +249,8 @@ export function CashCalendar() {
 
   function lineMenu(e: MouseEvent, line: CashLine) {
     const cents = line.deposit || line.payment;
-    const isVoided = line.status === "void" || line.status === "voided" || line.status === "bounced";
+    const isVoided =
+      line.status === "void" || line.status === "voided" || line.status === "bounced";
     const movable = canReschedule(line);
     const items: ContextMenuEntry[] = [
       {
@@ -249,7 +281,12 @@ export function CashCalendar() {
               onSelect: () => {
                 try {
                   const next = line.recon === "cleared" ? "pending" : "cleared";
-                  setCashRecon({ kind: line.kind, sourceId: line.sourceId, bankId: line.bankId, recon: next });
+                  setCashRecon({
+                    kind: line.kind,
+                    sourceId: line.sourceId,
+                    bankId: line.bankId,
+                    recon: next,
+                  });
                   toast.success(next === "cleared" ? "Marked cleared." : "Marked pending.");
                 } catch (err) {
                   toast.error(err instanceof Error ? err.message : "Could not update status.");
@@ -284,7 +321,10 @@ export function CashCalendar() {
     openMenu(e, items);
   }
 
-  const gridColsStyle = viewMode !== "agenda" && hideWeekends ? { gridTemplateColumns: "repeat(5, minmax(0, 1fr))" } : undefined;
+  const gridColsStyle =
+    viewMode !== "agenda" && hideWeekends
+      ? { gridTemplateColumns: "repeat(5, minmax(0, 1fr))" }
+      : undefined;
   const headerWeekdays = hideWeekends ? WEEKDAYS.slice(1, 6) : WEEKDAYS;
 
   return (
@@ -304,7 +344,12 @@ export function CashCalendar() {
               Today
             </Button>
             <Tip label={viewMode === "week" ? "Previous week" : "Previous month"}>
-              <Button variant="ghost" size="icon" aria-label={viewMode === "week" ? "Previous week" : "Previous month"} onClick={() => stepPeriod(-1)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={viewMode === "week" ? "Previous week" : "Previous month"}
+                onClick={() => stepPeriod(-1)}
+              >
                 <ChevronLeft />
               </Button>
             </Tip>
@@ -312,14 +357,23 @@ export function CashCalendar() {
               {headingText()}
             </h2>
             <Tip label={viewMode === "week" ? "Next week" : "Next month"}>
-              <Button variant="ghost" size="icon" aria-label={viewMode === "week" ? "Next week" : "Next month"} onClick={() => stepPeriod(1)}>
+              <Button
+                variant="ghost"
+                size="icon"
+                aria-label={viewMode === "week" ? "Next week" : "Next month"}
+                onClick={() => stepPeriod(1)}
+              >
                 <ChevronRight />
               </Button>
             </Tip>
           </div>
 
           <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-end">
-            <div className="inline-flex h-11 items-center rounded-full bg-muted p-1" role="group" aria-label="Calendar view mode">
+            <div
+              className="inline-flex h-11 items-center rounded-full bg-muted p-1"
+              role="group"
+              aria-label="Calendar view mode"
+            >
               {(["month", "week", "agenda"] as const).map((m) => (
                 <button
                   key={m}
@@ -328,7 +382,9 @@ export function CashCalendar() {
                   onClick={() => setViewMode(m)}
                   className={cn(
                     "min-h-9 rounded-full px-3 py-1 text-xs font-medium capitalize transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    viewMode === m ? "bg-primary text-primary-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+                    viewMode === m
+                      ? "bg-primary text-primary-foreground shadow-xs"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   {m}
@@ -419,7 +475,9 @@ export function CashCalendar() {
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/60 bg-muted/30 px-4 py-2.5">
                     <div className="flex items-center gap-2">
                       <span className="font-medium">{formatDate(day.date)}</span>
-                      <span className="text-xs text-muted-foreground">{format(parseISO(day.date), "EEEE")}</span>
+                      <span className="text-xs text-muted-foreground">
+                        {format(parseISO(day.date), "EEEE")}
+                      </span>
                       {day.today ? (
                         <span className="rounded-full bg-primary/15 px-2 py-0.5 text-[10px] font-semibold text-primary">
                           Today
@@ -427,8 +485,20 @@ export function CashCalendar() {
                       ) : null}
                     </div>
                     <div className="flex items-center gap-3 text-xs tabular-nums">
-                      {inflow > 0 ? <Money amount={inflow} currency={data.settings.currency} className="text-credit font-medium" /> : null}
-                      {outflow > 0 ? <Money amount={outflow} currency={data.settings.currency} className="text-debit font-medium" /> : null}
+                      {inflow > 0 ? (
+                        <Money
+                          amount={inflow}
+                          currency={data.settings.currency}
+                          className="text-credit font-medium"
+                        />
+                      ) : null}
+                      {outflow > 0 ? (
+                        <Money
+                          amount={outflow}
+                          currency={data.settings.currency}
+                          className="text-debit font-medium"
+                        />
+                      ) : null}
                       <span className="text-muted-foreground">{day.lines.length} items</span>
                     </div>
                   </div>
@@ -444,7 +514,10 @@ export function CashCalendar() {
                           className="flex min-h-12 cursor-pointer items-center gap-2.5 px-4 py-2.5 hover:bg-accent/50"
                           onClick={() => openCashLine(line, data)}
                           onKeyDown={(e) => {
-                            if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                            if (
+                              (e.key === "Enter" || e.key === " ") &&
+                              e.target === e.currentTarget
+                            ) {
                               e.preventDefault();
                               openCashLine(line, data);
                             }
@@ -466,9 +539,17 @@ export function CashCalendar() {
                             </p>
                           </div>
                           {line.payment ? (
-                            <Money amount={line.payment} currency={data.settings.currency} className="shrink-0 font-medium text-debit tabular-nums" />
+                            <Money
+                              amount={line.payment}
+                              currency={data.settings.currency}
+                              className="shrink-0 font-medium text-debit tabular-nums"
+                            />
                           ) : (
-                            <Money amount={line.deposit} currency={data.settings.currency} className="shrink-0 font-medium text-credit tabular-nums" />
+                            <Money
+                              amount={line.deposit}
+                              currency={data.settings.currency}
+                              className="shrink-0 font-medium text-credit tabular-nums"
+                            />
                           )}
                           {movable ? (
                             <Tip label="Move to date…">
@@ -489,7 +570,10 @@ export function CashCalendar() {
                               </Button>
                             </Tip>
                           ) : null}
-                          <CardMoreButton onMenu={(e) => lineMenu(e, line)} label={`Actions for ${line.party}`} />
+                          <CardMoreButton
+                            onMenu={(e) => lineMenu(e, line)}
+                            label={`Actions for ${line.party}`}
+                          />
                         </li>
                       );
                     })}
@@ -501,7 +585,10 @@ export function CashCalendar() {
         </div>
       ) : viewMode === "week" ? (
         <div
-          className={cn("grid min-w-0 gap-3", phone ? "grid-cols-1" : hideWeekends ? "grid-cols-5" : "grid-cols-7")}
+          className={cn(
+            "grid min-w-0 gap-3",
+            phone ? "grid-cols-1" : hideWeekends ? "grid-cols-5" : "grid-cols-7",
+          )}
           data-coach="calendar-grid"
         >
           {weekDays.map((day) => {
@@ -518,12 +605,26 @@ export function CashCalendar() {
                 <div className="border-b border-border/60 px-3 py-2">
                   <div className="flex items-center justify-between gap-1">
                     <span className="text-xs font-semibold">{day.label}</span>
-                    <span className="text-xs text-muted-foreground tabular-nums">{formatDate(day.date)}</span>
+                    <span className="text-xs text-muted-foreground tabular-nums">
+                      {formatDate(day.date)}
+                    </span>
                   </div>
-                  {(inflow > 0 || outflow > 0) ? (
+                  {inflow > 0 || outflow > 0 ? (
                     <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] tabular-nums">
-                      {inflow > 0 ? <Money amount={inflow} currency={data.settings.currency} className="text-credit" /> : null}
-                      {outflow > 0 ? <Money amount={outflow} currency={data.settings.currency} className="text-debit" /> : null}
+                      {inflow > 0 ? (
+                        <Money
+                          amount={inflow}
+                          currency={data.settings.currency}
+                          className="text-credit"
+                        />
+                      ) : null}
+                      {outflow > 0 ? (
+                        <Money
+                          amount={outflow}
+                          currency={data.settings.currency}
+                          className="text-debit"
+                        />
+                      ) : null}
                     </div>
                   ) : null}
                 </div>
@@ -539,7 +640,10 @@ export function CashCalendar() {
                         className="group flex items-start justify-between gap-1 rounded-xl border border-border/50 bg-muted/35 p-2 text-xs hover:bg-accent/60"
                         onClick={() => openCashLine(line, data)}
                         onKeyDown={(e) => {
-                          if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+                          if (
+                            (e.key === "Enter" || e.key === " ") &&
+                            e.target === e.currentTarget
+                          ) {
                             e.preventDefault();
                             openCashLine(line, data);
                           }
@@ -548,14 +652,27 @@ export function CashCalendar() {
                       >
                         <div className="min-w-0 flex-1 cursor-pointer">
                           <p className="truncate font-medium">{line.party}</p>
-                          <p className="truncate text-[11px] text-muted-foreground">{cashLineTypeLabel(line)}</p>
+                          <p className="truncate text-[11px] text-muted-foreground">
+                            {cashLineTypeLabel(line)}
+                          </p>
                           {line.payment ? (
-                            <Money amount={line.payment} currency={data.settings.currency} className="mt-0.5 block text-debit tabular-nums" />
+                            <Money
+                              amount={line.payment}
+                              currency={data.settings.currency}
+                              className="mt-0.5 block text-debit tabular-nums"
+                            />
                           ) : (
-                            <Money amount={line.deposit} currency={data.settings.currency} className="mt-0.5 block text-credit tabular-nums" />
+                            <Money
+                              amount={line.deposit}
+                              currency={data.settings.currency}
+                              className="mt-0.5 block text-credit tabular-nums"
+                            />
                           )}
                         </div>
-                        <CardMoreButton onMenu={(e) => lineMenu(e, line)} label={`Actions for ${line.party}`} />
+                        <CardMoreButton
+                          onMenu={(e) => lineMenu(e, line)}
+                          label={`Actions for ${line.party}`}
+                        />
                       </div>
                     ))
                   )}
@@ -614,7 +731,9 @@ export function CashCalendar() {
                       >
                         {Number(day.date.slice(8))}
                       </button>
-                      {day.count > 0 ? <span className="notion-cal-count sm:hidden">{day.count}</span> : null}
+                      {day.count > 0 ? (
+                        <span className="notion-cal-count sm:hidden">{day.count}</span>
+                      ) : null}
                     </div>
                     <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-hidden">
                       {shown.map((line) => (
@@ -628,7 +747,9 @@ export function CashCalendar() {
                         />
                       ))}
                       {extra > 0 ? (
-                        <span className="notion-cal-more px-1 text-left text-xs font-medium text-muted-foreground">+{extra} more</span>
+                        <span className="notion-cal-more px-1 text-left text-xs font-medium text-muted-foreground">
+                          +{extra} more
+                        </span>
                       ) : null}
                     </div>
                   </div>
@@ -781,13 +902,19 @@ function DayPanel({
             ? "No cash this day"
             : `${lines.length} ${lines.length === 1 ? "entry" : "entries"}`}
           {inflow ? " · in " : ""}
-          {inflow ? <Money amount={inflow} currency={currency} className="inline text-credit" /> : null}
+          {inflow ? (
+            <Money amount={inflow} currency={currency} className="inline text-credit" />
+          ) : null}
           {outflow ? " · out " : ""}
-          {outflow ? <Money amount={outflow} currency={currency} className="inline text-debit" /> : null}
+          {outflow ? (
+            <Money amount={outflow} currency={currency} className="inline text-debit" />
+          ) : null}
         </p>
       </div>
       {lines.length === 0 ? (
-        <p className="px-4 py-5 text-center text-sm text-muted-foreground">No cash transactions on this day.</p>
+        <p className="px-4 py-5 text-center text-sm text-muted-foreground">
+          No cash transactions on this day.
+        </p>
       ) : (
         <ul className="max-h-[calc(100dvh-8rem)] overflow-y-auto">
           {lines.map((line) => {
@@ -823,9 +950,17 @@ function DayPanel({
                     </span>
                   </span>
                   {line.payment ? (
-                    <Money amount={line.payment} currency={currency} className="shrink-0 text-debit tabular-nums" />
+                    <Money
+                      amount={line.payment}
+                      currency={currency}
+                      className="shrink-0 text-debit tabular-nums"
+                    />
                   ) : (
-                    <Money amount={line.deposit} currency={currency} className="shrink-0 text-credit tabular-nums" />
+                    <Money
+                      amount={line.deposit}
+                      currency={currency}
+                      className="shrink-0 text-credit tabular-nums"
+                    />
                   )}
                   {movable ? (
                     <Tip label="Move to date…">
@@ -844,7 +979,10 @@ function DayPanel({
                       </Button>
                     </Tip>
                   ) : null}
-                  <CardMoreButton onMenu={(e) => onContextMenu(e, line)} label={`Actions for ${line.party}`} />
+                  <CardMoreButton
+                    onMenu={(e) => onContextMenu(e, line)}
+                    label={`Actions for ${line.party}`}
+                  />
                 </div>
               </li>
             );

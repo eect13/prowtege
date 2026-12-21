@@ -1,4 +1,14 @@
-import { endOfMonth, endOfWeek, endOfYear, format, isValid, parseISO, startOfMonth, startOfWeek, startOfYear } from "date-fns";
+import {
+  endOfMonth,
+  endOfWeek,
+  endOfYear,
+  format,
+  isValid,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+  startOfYear,
+} from "date-fns";
 
 /** Live prefs synced from FinanceData.settings (default: grouping on, 2 decimals). */
 export type MoneyFormatPrefs = {
@@ -77,7 +87,10 @@ function resolvePrefs(opts?: MoneyFormatOpts): MoneyFormatPrefs {
 const MAX_FORMATTERS = 64;
 const formatterCache = new Map<string, Intl.NumberFormat | null>();
 
-function getCachedFormatter(key: string, create: () => Intl.NumberFormat): Intl.NumberFormat | null {
+function getCachedFormatter(
+  key: string,
+  create: () => Intl.NumberFormat,
+): Intl.NumberFormat | null {
   if (formatterCache.has(key)) return formatterCache.get(key) ?? null;
   let fmt: Intl.NumberFormat | null;
   try {
@@ -116,9 +129,10 @@ export function formatMoney(amount: number, currency = "PHP", opts?: MoneyFormat
   const value = amount / 100;
   const code = (currency ?? "").trim();
   if (!code) return formatPlain(value, prefs);
-  const digits = code === "JPY" && opts?.decimalPlaces === undefined && moneyFormatPrefs.decimalPlaces === 2
-    ? 0
-    : prefs.decimalPlaces;
+  const digits =
+    code === "JPY" && opts?.decimalPlaces === undefined && moneyFormatPrefs.decimalPlaces === 2
+      ? 0
+      : prefs.decimalPlaces;
   const fmt = getCachedFormatter(
     `cur:${code}:${prefs.useThousandSeparators ? 1 : 0}:${digits}`,
     () =>
@@ -313,9 +327,7 @@ export function parseAmountToCents(raw: string | null | undefined): number {
   return neg ? -cents : cents;
 }
 
-export type StrictAmountResult =
-  | { ok: true; cents: number }
-  | { ok: false; error: string };
+export type StrictAmountResult = { ok: true; cents: number } | { ok: false; error: string };
 
 /** Strict money parser that rejects empty strings, invalid text, and disallowed signs/zero. */
 export function parseStrictAmountCents(
@@ -353,7 +365,8 @@ export function parseStrictAmountCents(
   if (!Number.isSafeInteger(cents)) return { ok: false, error: "Amount is too large." };
   if (neg && cents > 0) cents = -cents;
   if (cents < 0 && !opts?.allowNegative) return { ok: false, error: "Amount cannot be negative." };
-  if (cents === 0 && !opts?.allowZero) return { ok: false, error: "Amount must be greater than zero." };
+  if (cents === 0 && !opts?.allowZero)
+    return { ok: false, error: "Amount must be greater than zero." };
   return { ok: true, cents };
 }
 
@@ -435,7 +448,10 @@ function maskDigitGroups(digits: string, dmy: boolean, today: string): string {
 }
 
 function maskExplicitSlashes(raw: string, dmy: boolean, today: string): string {
-  const cleaned = raw.replace(/[^\d/]/g, "").replace(/\/{2,}/g, "/").replace(/^\/+/, "");
+  const cleaned = raw
+    .replace(/[^\d/]/g, "")
+    .replace(/\/{2,}/g, "/")
+    .replace(/^\/+/, "");
   if (!cleaned) return "";
   const trailing = cleaned.endsWith("/");
   const body = trailing ? cleaned.slice(0, -1) : cleaned;
@@ -464,7 +480,8 @@ function isoFromParts(year: number, month: number, day: number): string {
   const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   const date = parseISO(iso);
   if (!isValid(date)) return "";
-  if (date.getFullYear() !== year || date.getMonth() + 1 !== month || date.getDate() !== day) return "";
+  if (date.getFullYear() !== year || date.getMonth() + 1 !== month || date.getDate() !== day)
+    return "";
   return iso;
 }
 
@@ -476,7 +493,11 @@ function yearFromTyped(ys: string, today: string): number {
 
 /** Honor "/" as month/day/year separators (MDY unless DMY). */
 function isoFromSlashed(raw: string, today: string, dmy: boolean): string {
-  let cleaned = raw.trim().replace(/[^\d/]/g, "").replace(/\/{2,}/g, "/").replace(/^\/+/, "");
+  let cleaned = raw
+    .trim()
+    .replace(/[^\d/]/g, "")
+    .replace(/\/{2,}/g, "/")
+    .replace(/^\/+/, "");
   if (cleaned.endsWith("/")) cleaned = cleaned.slice(0, -1);
   if (!cleaned) return "";
   const parts = cleaned.split("/");
@@ -490,13 +511,17 @@ function isoFromSlashed(raw: string, today: string, dmy: boolean): string {
   if (parts.length === 2) {
     const [a, b] = parts;
     if (!a || !b || a.length > 2 || b.length > 2) return "";
-    return dmy ? isoFromParts(nowY, Number(b), Number(a)) : isoFromParts(nowY, Number(a), Number(b));
+    return dmy
+      ? isoFromParts(nowY, Number(b), Number(a))
+      : isoFromParts(nowY, Number(a), Number(b));
   }
   if (parts.length === 3) {
     const [a, b, ys] = parts;
     if (!a || !b || !ys || a.length > 2 || b.length > 2) return "";
     const year = yearFromTyped(ys, today);
-    return dmy ? isoFromParts(year, Number(b), Number(a)) : isoFromParts(year, Number(a), Number(b));
+    return dmy
+      ? isoFromParts(year, Number(b), Number(a))
+      : isoFromParts(year, Number(a), Number(b));
   }
   return "";
 }
@@ -517,12 +542,24 @@ function isoFromDigits(digits: string, today: string, dmy: boolean): string {
     return fromMdy(Number(digits[0]), Number(digits.slice(1)), nowY);
   }
   if (digits.length === 5) {
-    return fromMdy(Number(digits[0]), Number(digits.slice(1, 3)), expandYear(Number(digits.slice(3)), today));
+    return fromMdy(
+      Number(digits[0]),
+      Number(digits.slice(1, 3)),
+      expandYear(Number(digits.slice(3)), today),
+    );
   }
   if (digits.length === 6) {
-    const compact = fromMdy(Number(digits.slice(0, 2)), Number(digits.slice(2, 4)), expandYear(Number(digits.slice(4)), today));
+    const compact = fromMdy(
+      Number(digits.slice(0, 2)),
+      Number(digits.slice(2, 4)),
+      expandYear(Number(digits.slice(4)), today),
+    );
     if (compact) return compact;
-    return fromMdy(Number(digits[0]), Number(digits.slice(1, 3)), expandYear(Number(digits.slice(3)), today));
+    return fromMdy(
+      Number(digits[0]),
+      Number(digits.slice(1, 3)),
+      expandYear(Number(digits.slice(3)), today),
+    );
   }
   if (digits.length === 7) {
     return fromMdy(Number(digits[0]), Number(digits.slice(1, 3)), Number(digits.slice(3)));
@@ -545,8 +582,13 @@ function isoFromDigits(digits: string, today: string, dmy: boolean): string {
  * - M / H = start / end of montH
  * - Y / R = start / end of yeaR
  */
-export function applyQuickBooksDateKey(currentIso: string, key: string, today = todayIso()): string | null {
-  const baseStr = /^\d{4}-\d{2}-\d{2}$/.test(currentIso) && isValid(parseISO(currentIso)) ? currentIso : today;
+export function applyQuickBooksDateKey(
+  currentIso: string,
+  key: string,
+  today = todayIso(),
+): string | null {
+  const baseStr =
+    /^\d{4}-\d{2}-\d{2}$/.test(currentIso) && isValid(parseISO(currentIso)) ? currentIso : today;
   const baseDate = parseISO(baseStr);
   const k = key.toLowerCase();
   if (k === "t") return today;

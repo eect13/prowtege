@@ -120,7 +120,10 @@ try {
 
   await go(page, "/settings#tax");
   await page.waitForTimeout(350);
-  await page.getByText(/Tax formula autochecker/i).scrollIntoViewIfNeeded().catch(() => {});
+  await page
+    .getByText(/Tax formula autochecker/i)
+    .scrollIntoViewIfNeeded()
+    .catch(() => {});
   await page.waitForTimeout(250);
   await shot(page, "options.png");
 

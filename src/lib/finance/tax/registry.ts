@@ -140,7 +140,12 @@ function isoDayNum(iso: string): number {
  * Live golden-case mathematical self-verification for each statutory engine.
  * Ensures zero NaN, integer cent precision, and exact statutory floors/ceilings.
  */
-export function runFormulaMathSelfCheck(id: TaxScheduleId): { ok: boolean; passed: number; total: number; failures: string[] } {
+export function runFormulaMathSelfCheck(id: TaxScheduleId): {
+  ok: boolean;
+  passed: number;
+  total: number;
+  failures: string[];
+} {
   const failures: string[] = [];
   let passed = 0;
   let total = 0;
@@ -159,15 +164,27 @@ export function runFormulaMathSelfCheck(id: TaxScheduleId): { ok: boolean; passe
     check(high.sssEe === 175_000 && high.sssEr === 350_000, "PH SSS 15% ₱35k MSC cap");
     check(high.philEe === 250_000 && high.philEr === 250_000, "PH PhilHealth 5% ₱100k ceiling");
     check(high.pagEe === 20_000 && high.pagEr === 20_000, "PH Pag-IBIG ₱10k cap");
-    check(THIRTEENTH_MONTH_EXEMPT_CAP === 9_000_000 && high.bir > 0, "PH BIR ₱90k 13th-month cap & tax");
+    check(
+      THIRTEENTH_MONTH_EXEMPT_CAP === 9_000_000 && high.bir > 0,
+      "PH BIR ₱90k 13th-month cap & tax",
+    );
   } else if (id === "us") {
     // 1. $16,100 annual wages -> zero FIT (exact 2026 Single standard deduction)
     const exempt = computeUsPayroll(1_610_000);
-    check(exempt.fit === 0 && exempt.ssEe === Math.round(1_610_000 * 0.062), "US 2026 $16,100 std. deduction");
+    check(
+      exempt.fit === 0 && exempt.ssEe === Math.round(1_610_000 * 0.062),
+      "US 2026 $16,100 std. deduction",
+    );
     // 2. $250,000 annual wages -> SS capped at $184,500 wage base + 0.9% Additional Medicare above $200k
     const high = computeUsPayroll(25_000_000);
-    check(high.ssWages === 18_450_000 && high.ssEe === Math.round(18_450_000 * 0.062), "US 2026 $184,500 SS wage base");
-    check(high.additionalMedicare === Math.round(5_000_000 * 0.009) && high.fit > 0, "US Additional Medicare >$200k");
+    check(
+      high.ssWages === 18_450_000 && high.ssEe === Math.round(18_450_000 * 0.062),
+      "US 2026 $184,500 SS wage base",
+    );
+    check(
+      high.additionalMedicare === Math.round(5_000_000 * 0.009) && high.fit > 0,
+      "US Additional Medicare >$200k",
+    );
   } else if (id === "uk") {
     // 1. £12,570 -> zero PAYE & zero EE NI, ER NI 15% above £5,000 ST (£7,570 * 15% = £1,135.50)
     const pa = computeUkPaye(1_257_000);
@@ -179,20 +196,29 @@ export function runFormulaMathSelfCheck(id: TaxScheduleId): { ok: boolean; passe
   } else if (id === "au") {
     // 1. A$18,200 -> zero PAYG, zero Medicare (below A$28,011), 12% Super Guarantee
     const low = computeAuPayg(1_820_000);
-    check(low.payg === 0 && low.medicare === 0 && low.superGuarantee === Math.round(1_820_000 * 0.12), "AU tax-free threshold & 12% Super");
+    check(
+      low.payg === 0 && low.medicare === 0 && low.superGuarantee === Math.round(1_820_000 * 0.12),
+      "AU tax-free threshold & 12% Super",
+    );
     // 2. A$45,000 -> 15% second bracket = (45,000 - 18,200) * 15% = A$4,020 + 2% Medicare = A$900
     const mid = computeAuPayg(4_500_000);
     check(mid.payg === 402_000 && mid.medicare === 90_000, "AU 2026–27 15% bracket & 2% Medicare");
     // 3. A$300,000 -> Super Guarantee capped at A$270,830 * 12%
     const cap = computeAuPayg(30_000_000);
-    check(cap.superGuarantee === Math.round(27_083_000 * 0.12), "AU 2026–27 SG max contribution base");
+    check(
+      cap.superGuarantee === Math.round(27_083_000 * 0.12),
+      "AU 2026–27 SG max contribution base",
+    );
   } else if (id === "sg") {
     // 1. S$600/mo -> graduated EE = 0.6 * (600 - 500) = S$60, ER = 17% = S$102
     const grad = computeSgCpf(60_000);
     check(grad.ee === 6_000 && grad.er === 10_200, "SG graduated S$500–S$750 band");
     // 2. S$10,000/mo -> capped at S$8,000 OW ceiling (EE 20% = S$1,600, ER 17% = S$1,360)
     const capped = computeSgCpf(1_000_000);
-    check(capped.ordinaryWage === 800_000 && capped.ee === 160_000 && capped.er === 136_000, "SG 2026 S$8,000 OW ceiling");
+    check(
+      capped.ordinaryWage === 800_000 && capped.ee === 160_000 && capped.er === 136_000,
+      "SG 2026 S$8,000 OW ceiling",
+    );
   }
 
   return { ok: failures.length === 0, passed, total, failures };
@@ -224,7 +250,8 @@ export function auditTaxFormulas(data: FinanceData, asOf = todayIso()): TaxFormu
     const active = activeIds.has(schedule.id);
     const math = runFormulaMathSelfCheck(schedule.id);
     const endDay = isoDayNum(schedule.effectiveThrough);
-    const daysRemaining = Number.isFinite(checkDay) && Number.isFinite(endDay) ? endDay - checkDay : 0;
+    const daysRemaining =
+      Number.isFinite(checkDay) && Number.isFinite(endDay) ? endDay - checkDay : 0;
 
     let status: TaxFormulaStatus = "verified";
     let detail = `Effective ${formatDate(schedule.effectiveFrom)}–${formatDate(schedule.effectiveThrough)} · ${math.passed}/${math.total} formula checks passed.`;
@@ -273,7 +300,13 @@ export interface RemoteTaxCheckResult {
   checkedAt: string;
   localBundleVersion: string;
   remoteBundleVersion?: string;
-  updatedSchedules: Array<{ id: string; name: string; localYear: string; remoteYear: string; remoteThrough: string }>;
+  updatedSchedules: Array<{
+    id: string;
+    name: string;
+    localYear: string;
+    remoteYear: string;
+    remoteThrough: string;
+  }>;
   message: string;
 }
 
@@ -305,7 +338,13 @@ export async function checkRemoteTaxScheduleUpdates(
     const json = (await res.json()) as {
       schema?: string;
       bundleVersion?: string;
-      schedules?: Array<{ id: string; name?: string; taxYear?: string; scheduleVersion?: string; effectiveThrough?: string }>;
+      schedules?: Array<{
+        id: string;
+        name?: string;
+        taxYear?: string;
+        scheduleVersion?: string;
+        effectiveThrough?: string;
+      }>;
     };
     if (json?.schema !== "prowtege-tax-schedules" || !Array.isArray(json.schedules)) {
       return {
@@ -321,8 +360,12 @@ export async function checkRemoteTaxScheduleUpdates(
     for (const local of TAX_SCHEDULES) {
       const remote = json.schedules.find((s) => s.id === local.id);
       if (!remote) continue;
-      const newerDate = typeof remote.effectiveThrough === "string" && remote.effectiveThrough > local.effectiveThrough;
-      const newerVer = typeof remote.scheduleVersion === "string" && remote.scheduleVersion !== local.scheduleVersion;
+      const newerDate =
+        typeof remote.effectiveThrough === "string" &&
+        remote.effectiveThrough > local.effectiveThrough;
+      const newerVer =
+        typeof remote.scheduleVersion === "string" &&
+        remote.scheduleVersion !== local.scheduleVersion;
       if (newerDate || newerVer) {
         updatedSchedules.push({
           id: local.id,

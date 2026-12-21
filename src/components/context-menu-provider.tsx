@@ -1,6 +1,26 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
-import { Check, ChevronRight, Copy, Printer, Redo2, Search, Undo2, ArrowLeft, ArrowRight } from "lucide-react";
+import {
+  Check,
+  ChevronRight,
+  Copy,
+  Printer,
+  Redo2,
+  Search,
+  Undo2,
+  ArrowLeft,
+  ArrowRight,
+} from "lucide-react";
 import { toast } from "sonner";
 import { useFinanceStore } from "@/lib/finance/store";
 import { formatMoney } from "@/lib/finance/format";
@@ -20,10 +40,7 @@ export type ContextMenuItem = {
   children?: ContextMenuEntry[];
 };
 
-export type ContextMenuEntry =
-  | "separator"
-  | { type: "label"; label: string }
-  | ContextMenuItem;
+export type ContextMenuEntry = "separator" | { type: "label"; label: string } | ContextMenuItem;
 
 type OpenMenuState = {
   x: number;
@@ -32,7 +49,15 @@ type OpenMenuState = {
 };
 
 type ContextMenuApi = {
-  openMenu: (e: { clientX: number; clientY: number; preventDefault?: () => void; stopPropagation?: () => void }, entries: ContextMenuEntry[]) => void;
+  openMenu: (
+    e: {
+      clientX: number;
+      clientY: number;
+      preventDefault?: () => void;
+      stopPropagation?: () => void;
+    },
+    entries: ContextMenuEntry[],
+  ) => void;
   closeMenu: () => void;
 };
 
@@ -74,7 +99,11 @@ export async function copyText(text: string, label?: string): Promise<void> {
   toast.success(label ? `Copied ${label}` : "Copied to clipboard");
 }
 
-export function copyMoneyEntries(amountCents: number, currency: string, label = "amount"): ContextMenuEntry[] {
+export function copyMoneyEntries(
+  amountCents: number,
+  currency: string,
+  label = "amount",
+): ContextMenuEntry[] {
   const formatted = formatMoney(amountCents, currency);
   const raw = (amountCents / 100).toFixed(2);
   return [
@@ -102,7 +131,15 @@ function isEditableTextTarget(target: EventTarget | null): boolean {
   if (target instanceof HTMLTextAreaElement) return !target.disabled && !target.readOnly;
   if (target instanceof HTMLInputElement) {
     const t = (target.type || "text").toLowerCase();
-    return t !== "checkbox" && t !== "radio" && t !== "button" && t !== "submit" && t !== "reset" && t !== "range" && t !== "file";
+    return (
+      t !== "checkbox" &&
+      t !== "radio" &&
+      t !== "button" &&
+      t !== "submit" &&
+      t !== "reset" &&
+      t !== "range" &&
+      t !== "file"
+    );
   }
   return false;
 }
@@ -124,7 +161,12 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
 
   const openMenu = useCallback(
     (
-      e: { clientX: number; clientY: number; preventDefault?: () => void; stopPropagation?: () => void },
+      e: {
+        clientX: number;
+        clientY: number;
+        preventDefault?: () => void;
+        stopPropagation?: () => void;
+      },
       entries: ContextMenuEntry[],
     ) => {
       e.preventDefault?.();
@@ -210,7 +252,9 @@ export function ContextMenuProvider({ children }: { children: ReactNode }) {
   return (
     <ContextMenuCtx.Provider value={{ openMenu, closeMenu }}>
       {children}
-      {menu ? <FloatingContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={closeMenu} /> : null}
+      {menu ? (
+        <FloatingContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={closeMenu} />
+      ) : null}
     </ContextMenuCtx.Provider>
   );
 }
@@ -360,7 +404,10 @@ function FloatingContextMenu({
         }
         if (entry.type === "label") {
           return (
-            <div key={`lbl-${idx}`} className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <div
+              key={`lbl-${idx}`}
+              className="px-2.5 py-1.5 text-[11px] font-medium uppercase tracking-wider text-muted-foreground"
+            >
               {entry.label}
             </div>
           );
@@ -390,11 +437,17 @@ function FloatingContextMenu({
                 trigger(entry);
               }}
             >
-              {entry.icon ? <span className="flex size-4 shrink-0 items-center justify-center opacity-80">{entry.icon}</span> : null}
+              {entry.icon ? (
+                <span className="flex size-4 shrink-0 items-center justify-center opacity-80">
+                  {entry.icon}
+                </span>
+              ) : null}
               <span className="min-w-0 flex-1 truncate">{entry.label}</span>
               {entry.checked ? <Check className="ml-2 size-3.5 shrink-0" /> : null}
               {entry.shortcut ? (
-                <span className="ml-3 shrink-0 text-[11px] text-muted-foreground">{entry.shortcut}</span>
+                <span className="ml-3 shrink-0 text-[11px] text-muted-foreground">
+                  {entry.shortcut}
+                </span>
               ) : null}
               {hasSub ? <ChevronRight className="ml-1 size-3.5 shrink-0 opacity-70" /> : null}
             </button>
@@ -454,7 +507,10 @@ function SubMenu({
         }
         if (entry.type === "label") {
           return (
-            <div key={`sl-${idx}`} className="px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            <div
+              key={`sl-${idx}`}
+              className="px-2.5 py-1 text-[11px] font-medium uppercase tracking-wider text-muted-foreground"
+            >
               {entry.label}
             </div>
           );
@@ -477,7 +533,11 @@ function SubMenu({
               entry.onSelect?.();
             }}
           >
-            {entry.icon ? <span className="flex size-4 shrink-0 items-center justify-center opacity-80">{entry.icon}</span> : null}
+            {entry.icon ? (
+              <span className="flex size-4 shrink-0 items-center justify-center opacity-80">
+                {entry.icon}
+              </span>
+            ) : null}
             <span className="min-w-0 flex-1 truncate">{entry.label}</span>
             {entry.checked ? <Check className="ml-2 size-3.5 shrink-0" /> : null}
           </button>

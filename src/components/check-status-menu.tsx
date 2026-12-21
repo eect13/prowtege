@@ -44,7 +44,8 @@ export function CheckStatusControl({
   className?: string;
 }) {
   const locked = recon === "reconciled" || status === "voided" || status === "bounced";
-  const badge = recon === "reconciled" ? <ReconBadge recon="reconciled" /> : <CheckBadge status={status} />;
+  const badge =
+    recon === "reconciled" ? <ReconBadge recon="reconciled" /> : <CheckBadge status={status} />;
   if (locked) {
     return <span className={className}>{badge}</span>;
   }

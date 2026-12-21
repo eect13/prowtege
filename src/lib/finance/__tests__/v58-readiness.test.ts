@@ -15,7 +15,14 @@ import {
 } from "../actions";
 import { cpaHealthCheck } from "../cpa-check";
 import { balanceSheetRows, cashFlowRows, mergeBooks } from "../export";
-import { accountBalance, balanceSheet, cashFlowStatement, findAccount, incomeStatement, totalCash } from "../ledger";
+import {
+  accountBalance,
+  balanceSheet,
+  cashFlowStatement,
+  findAccount,
+  incomeStatement,
+  totalCash,
+} from "../ledger";
 import { reconcileSnapshot } from "../reconcile";
 import { createSeed } from "../seed";
 import { archiveClosedYear, restoreClosedYear } from "../year-archive";
@@ -152,13 +159,29 @@ describe("v5.8 production readiness invariants", () => {
     const ap = findAccount(data, "2000")!;
     const bankGl = data.accounts.find((a) => a.bankId === activeBank.id)!;
     expect(() =>
-      issueCheck(data, { bankId: activeBank.id, payee: "Test", accountId: ar.id, amount: 1000, issueDate: "2026-12-04" }),
+      issueCheck(data, {
+        bankId: activeBank.id,
+        payee: "Test",
+        accountId: ar.id,
+        amount: 1000,
+        issueDate: "2026-12-04",
+      }),
     ).toThrow(/subledger|control|receivable/i);
     expect(() =>
-      addExpense(data, { date: "2026-12-04", bankId: activeBank.id, amount: 1000, accountId: ap.id }),
+      addExpense(data, {
+        date: "2026-12-04",
+        bankId: activeBank.id,
+        amount: 1000,
+        accountId: ap.id,
+      }),
     ).toThrow(/subledger|control|payable/i);
     expect(() =>
-      addExpense(data, { date: "2026-12-04", bankId: activeBank.id, amount: 1000, accountId: bankGl.id }),
+      addExpense(data, {
+        date: "2026-12-04",
+        bankId: activeBank.id,
+        amount: 1000,
+        accountId: bankGl.id,
+      }),
     ).toThrow(/bank|transfer/i);
   });
 
@@ -166,7 +189,13 @@ describe("v5.8 production readiness invariants", () => {
     const local = createSeed();
     let incoming = createSeed();
     // Create an extra bank on incoming so its bank GL code stays unique upon merge.
-    incoming = addBank(incoming, { id: "bank-extra-inc", name: "Branch Incoming", accountNumber: "999", openingBalance: 25000, date: "2026-12-04" });
+    incoming = addBank(incoming, {
+      id: "bank-extra-inc",
+      name: "Branch Incoming",
+      accountNumber: "999",
+      openingBalance: 25000,
+      date: "2026-12-04",
+    });
     const merged = mergeBooks(local, incoming);
     const bankAccts = merged.data.accounts.filter((a) => Boolean(a.bankId));
     const codes = new Set(bankAccts.map((a) => a.code));
@@ -206,11 +235,19 @@ describe("v5.8 production readiness invariants", () => {
     const activeBdo = pruned.banks.find((b) => !b.archived && !b.isSafekeeping)!;
     const expAcct = pruned.accounts.find((a) => !a.bankId && a.type === "expense")!;
     pruned = updateSettings(pruned, { allowEditClosedPeriods: true });
-    pruned = addExpense(pruned, { date: "2025-12-20", bankId: activeBdo.id, amount: 5000, accountId: expAcct.id, description: "Late closed batch item" });
+    pruned = addExpense(pruned, {
+      date: "2025-12-20",
+      bankId: activeBdo.id,
+      amount: 5000,
+      accountId: expAcct.id,
+      description: "Late closed batch item",
+    });
     const extraJ = pruned.journals[pruned.journals.length - 1];
     pruned = {
       ...pruned,
-      journals: pruned.journals.map((j) => (j.id === extraJ.id ? { ...j, recon: "reconciled" as const } : j)),
+      journals: pruned.journals.map((j) =>
+        j.id === extraJ.id ? { ...j, recon: "reconciled" as const } : j,
+      ),
     };
     pruned = updateSettings(pruned, { allowEditClosedPeriods: false });
     const cashBeforeSecond = totalCash(pruned, "2026-12-31");
@@ -224,12 +261,16 @@ describe("v5.8 production readiness invariants", () => {
     expect(totalCash(restored2, "2026-12-31")).toBe(cashBeforeSecond);
 
     // Open-period edits & deletes log audit entries.
-    const inv = local.invoices.find((i) => i.status === "sent" && i.date > (local.settings.closedThrough ?? ""))!;
+    const inv = local.invoices.find(
+      (i) => i.status === "sent" && i.date > (local.settings.closedThrough ?? ""),
+    )!;
     const a0 = (local.audit ?? []).length;
     const edited = updateInvoiceRecord(local, inv.id, { notes: "Audit logged edit" });
     expect((edited.audit ?? []).length).toBeGreaterThan(a0);
 
-    const chk = local.checks.find((c) => c.recon !== "reconciled" && c.issueDate > (local.settings.closedThrough ?? ""))!;
+    const chk = local.checks.find(
+      (c) => c.recon !== "reconciled" && c.issueDate > (local.settings.closedThrough ?? ""),
+    )!;
     const a1 = (edited.audit ?? []).length;
     const removed = removeCheck(edited, chk.id);
     expect((removed.audit ?? []).length).toBeGreaterThan(a1);

@@ -10,14 +10,19 @@ import { Plus, Printer, Copy, ExternalLink, Trash2 } from "lucide-react";
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
-import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
+import {
+  copyMoneyEntries,
+  copyText,
+  useContextMenu,
+  type ContextMenuEntry,
+} from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { CsvButton } from "@/components/export-menu";
 import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue, useListPeriod } from "@/components/list-filters";
 import { useReportViewCount } from "@/components/status-bar";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
-import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
+import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { RowActions } from "@/components/row-actions";
 import { Field } from "@/components/field";
 import { ListPrint } from "@/components/list-print";
@@ -45,10 +50,20 @@ import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-di
 import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { checkRegisterRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { formatDate, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import {
+  formatDate,
+  formatMoney,
+  parseAmountToCents,
+  parseStrictAmountCents,
+  todayIso,
+} from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
-import { detectPreSaveDuplicate, nextUnusedCheckNumber, type DuplicateMatch } from "@/lib/finance/register";
+import {
+  detectPreSaveDuplicate,
+  nextUnusedCheckNumber,
+  type DuplicateMatch,
+} from "@/lib/finance/register";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { isEmployeeShadowVendor } from "@/lib/finance/types";
@@ -92,14 +107,19 @@ function ChecksPage() {
   const setCheckStatus = useFinanceStore((s) => s.setCheckStatus);
   const removeCheck = useFinanceStore((s) => s.removeCheck);
   const expenseAccounts = data.accounts.filter((a) => !a.bankId && a.type === "expense");
-  const defaultBankId = data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ?? data.banks.find((b) => !b.archived)?.id ?? "";
+  const defaultBankId =
+    data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
+    data.banks.find((b) => !b.archived)?.id ??
+    "";
   const defaultExpenseId = expenseAccounts[0]?.id ?? data.accounts.find((a) => !a.bankId)?.id ?? "";
 
   const [open, setOpen] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [pendingDup, setPendingDup] = useState<DuplicateMatch | null>(null);
   const [bankFilter, setBankFilter] = useState("all");
-  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "cleared" | "voided" | "bounced">("all");
+  const [statusFilter, setStatusFilter] = useState<
+    "all" | "pending" | "cleared" | "voided" | "bounced"
+  >("all");
   const period = useListPeriod("all");
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
@@ -156,10 +176,10 @@ function ChecksPage() {
         toast.error(parsed.error);
         return;
       }
-      const taxRate = data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const taxRate =
+        data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
       const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
-      const effectiveCheckNum =
-        form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
+      const effectiveCheckNum = form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
       if (!bypassDuplicate) {
         const dup = detectPreSaveDuplicate(data, {
           bankId: form.bankId,
@@ -242,9 +262,14 @@ function ChecksPage() {
   const gridRef = useRef<HTMLDivElement>(null);
   const openCheck = useCallback((id: string) => openTxn("check", id), []);
   function checkContextMenu(e: React.MouseEvent, check: CheckRecord) {
-    const locked = check.status === "voided" || check.status === "bounced" || check.recon === "reconciled";
+    const locked =
+      check.status === "voided" || check.status === "bounced" || check.recon === "reconciled";
     const items: ContextMenuEntry[] = [
-      { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("check", check.id) },
+      {
+        label: "Open / Edit",
+        icon: <ExternalLink className="size-3.5" />,
+        onSelect: () => openTxn("check", check.id),
+      },
       ...(check.vendorId
         ? [{ label: "Open vendor", onSelect: () => openTxn("vendor", check.vendorId!) }]
         : []),
@@ -252,28 +277,32 @@ function ChecksPage() {
         ? [
             "separator" as const,
             ...(check.status !== "cleared"
-              ? [{
-                  label: "Mark Cleared",
-                  onSelect: () => {
-                    try {
-                      setCheckStatus(check.id, "cleared");
-                      toast.success("Check cleared.");
-                    } catch (err) {
-                      toast.error(err instanceof Error ? err.message : "Could not update check.");
-                    }
+              ? [
+                  {
+                    label: "Mark Cleared",
+                    onSelect: () => {
+                      try {
+                        setCheckStatus(check.id, "cleared");
+                        toast.success("Check cleared.");
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not update check.");
+                      }
+                    },
                   },
-                }]
-              : [{
-                  label: "Mark Pending",
-                  onSelect: () => {
-                    try {
-                      setCheckStatus(check.id, "pending");
-                      toast.success("Check marked pending.");
-                    } catch (err) {
-                      toast.error(err instanceof Error ? err.message : "Could not update check.");
-                    }
+                ]
+              : [
+                  {
+                    label: "Mark Pending",
+                    onSelect: () => {
+                      try {
+                        setCheckStatus(check.id, "pending");
+                        toast.success("Check marked pending.");
+                      } catch (err) {
+                        toast.error(err instanceof Error ? err.message : "Could not update check.");
+                      }
+                    },
                   },
-                }]),
+                ]),
             {
               label: "Bounce check",
               onSelect: () => {
@@ -301,23 +330,45 @@ function ChecksPage() {
         : []),
       "separator",
       ...copyMoneyEntries(check.amount, data.settings.currency, "check amount"),
-      { label: "Copy check #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(check.checkNumber, "check number") },
-      { label: "Copy payee", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(check.payee, "payee") },
+      {
+        label: "Copy check #",
+        icon: <Copy className="size-3.5" />,
+        onSelect: () => void copyText(check.checkNumber, "check number"),
+      },
+      {
+        label: "Copy payee",
+        icon: <Copy className="size-3.5" />,
+        onSelect: () => void copyText(check.payee, "payee"),
+      },
       ...(check.recon !== "reconciled"
         ? [
             "separator" as const,
-            { label: "Delete check", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeleting(check) },
+            {
+              label: "Delete check",
+              icon: <Trash2 className="size-3.5" />,
+              destructive: true,
+              onSelect: () => setDeleting(check),
+            },
           ]
         : []),
     ];
     openMenu(e, items);
   }
-  const colAligns = useColAligns("prowtege-checks-col-aligns", Object.keys(CHK_COLS) as Array<keyof typeof CHK_COLS>);
+  const colAligns = useColAligns(
+    "prowtege-checks-col-aligns",
+    Object.keys(CHK_COLS) as Array<keyof typeof CHK_COLS>,
+  );
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((c) => c.id),
     onOpen: openCheck,
   });
-  const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.id ?? index, 48, view === "list");
+  const listVirt = useListVirtualizer(
+    sort.sorted.length,
+    gridRef,
+    (index) => sort.sorted[index]?.id ?? index,
+    48,
+    view === "list",
+  );
   function fit(id: keyof typeof CHK_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
     if (!table) return;
@@ -337,7 +388,11 @@ function ChecksPage() {
       wide
       actions={
         <>
-          <CsvButton filename="check-register.csv" rows={() => checkRegisterRows({ ...data, checks: sort.sorted })} visible={vis.on} />
+          <CsvButton
+            filename="check-register.csv"
+            rows={() => checkRegisterRows({ ...data, checks: sort.sorted })}
+            visible={vis.on}
+          />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -408,7 +463,8 @@ function ChecksPage() {
       {outsideOpenCount > 0 ? (
         <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
           <span>
-            {outsideOpenCount} pending {outsideOpenCount === 1 ? "check sits" : "checks sit"} outside this date period.
+            {outsideOpenCount} pending {outsideOpenCount === 1 ? "check sits" : "checks sit"}{" "}
+            outside this date period.
           </span>
           <button
             type="button"
@@ -422,11 +478,17 @@ function ChecksPage() {
 
       {view === "grid" ? (
         <DocCards
-          empty={data.checks.length === 0 ? "No checks yet." : "No checks match this search or filter."}
+          empty={
+            data.checks.length === 0 ? "No checks yet." : "No checks match this search or filter."
+          }
           rows={sort.sorted.map((check) => ({
             id: check.id,
             title: `#${check.checkNumber} · ${check.payee}`,
-            meta: [formatDate(check.issueDate), idx.banksById.get(check.bankId)?.nickname, check.memo?.trim()]
+            meta: [
+              formatDate(check.issueDate),
+              idx.banksById.get(check.bankId)?.nickname,
+              check.memo?.trim(),
+            ]
               .filter(Boolean)
               .join(" · "),
             amount: check.amount,
@@ -452,140 +514,292 @@ function ChecksPage() {
             onContextMenu: (e) => checkContextMenu(e, check),
           }))}
         />
-      ) : (() => {
-        const visibleChkKeys = (Object.keys(CHK_COLS) as Array<keyof typeof CHK_COLS>).filter((id) => vis.on[id] !== false);
-        const chkColSpan = Math.max(1, visibleChkKeys.length);
-        return (
-      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none">
-        <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
-          <colgroup>
-            {visibleChkKeys.map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              {vis.on.number !== false ? (
-                <SortHeader label="Check" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Check")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} fill={vis.on.payee === false} />
-              ) : null}
-              {vis.on.payee !== false ? (
-                <SortHeader label="Payee" column="payee" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.payee} onWidth={(n) => cols.setWidth("payee", n)} onFit={() => fit("payee", "Payee")} align={colAligns.aligns.payee ?? "center"} onAlign={(a) => colAligns.setAlign("payee", a)} fill />
-              ) : null}
-              {vis.on.bank !== false ? (
-                <SortHeader label="Bank" column="bank" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.bank} onWidth={(n) => cols.setWidth("bank", n)} onFit={() => fit("bank", "Bank")} align={colAligns.aligns.bank ?? "center"} onAlign={(a) => colAligns.setAlign("bank", a)} />
-              ) : null}
-              {vis.on.issued !== false ? (
-                <SortHeader label="Date" column="issued" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.issued} onWidth={(n) => cols.setWidth("issued", n)} onFit={() => fit("issued", "Date")} align={colAligns.aligns.issued ?? "center"} onAlign={(a) => colAligns.setAlign("issued", a)} />
-              ) : null}
-              {vis.on.amount !== false ? (
-                <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
-              ) : null}
-              {vis.on.status !== false ? (
-                <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-              ) : null}
-              {vis.on.actions !== false ? (
-                <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
-              ) : null}
-            </tr>
-          </thead>
-          <tbody>
-            {sort.sorted.length === 0 ? (
-              <tr>
-                <td colSpan={chkColSpan} className="px-4 py-8 text-center text-muted-foreground">
-                  {data.checks.length === 0 ? "No checks yet." : "No checks match this search or filter."}
-                </td>
-              </tr>
-            ) : (
-              <>
-            <VirtPad height={listVirt.padTop} colSpan={chkColSpan} />
-            {listVirt.items.map((v) => {
-              const check = sort.sorted[v.index];
-              if (!check) return null;
-              const bank = idx.banksById.get(check.bankId);
-              const applyStatus = (next: typeof check.status) => {
-                try {
-                  setCheckStatus(check.id, next);
-                  if (next === "voided") toast.success("Check voided and reversed.");
-                  else if (next === "bounced") toast.success("Marked bounced and reversed.");
-                  else if (next === "cleared") toast.success("Cleared.");
-                  else toast.success("Pending.");
-                } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not update status.");
-                }
-              };
-              const rowActions =
-                check.recon === "reconciled" ? null : (
-                  <RowActions items={[{ label: "Delete", danger: true, onSelect: () => setDeleting(check) }]} />
-                );
-              return (
-                  <tr
-                      key={check.id}
-                      className="border-b border-border/70 last:border-0"
-                      data-active={pointer.activeId === check.id ? "true" : undefined}
-                      data-focused={pointer.activeId === check.id ? "true" : undefined}
-                      data-row-id={check.id}
-                      aria-current={pointer.activeId === check.id ? "true" : undefined}
-                      {...openProps("check", check.id)}
-                      onClick={() => pointer.setActiveId(check.id)}
-                      onContextMenu={(e) => {
-                        pointer.setActiveId(check.id);
-                        checkContextMenu(e, check);
-                      }}
-                    >
-                      {vis.on.number !== false ? (
-                        <td className={cn("px-4 py-3 tabular-nums font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>#{check.checkNumber}</td>
-                      ) : null}
-                      {vis.on.payee !== false ? (
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.payee ?? "center"))} data-col="payee" data-align={colAligns.aligns.payee ?? "center"}>
-                          <p>{check.payee}</p>
-                          {check.memo ? <p className="text-xs text-muted-foreground">{check.memo}</p> : null}
-                        </td>
-                      ) : null}
-                      {vis.on.bank !== false ? (
-                        <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.bank ?? "center"))} data-col="bank" data-align={colAligns.aligns.bank ?? "center"}>{bank?.nickname}</td>
-                      ) : null}
-                      {vis.on.issued !== false ? (
-                        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.issued ?? "center"))} data-col="issued" data-align={colAligns.aligns.issued ?? "center"}>{formatDate(check.issueDate)}</td>
-                      ) : null}
-                      {vis.on.amount !== false ? (
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                          <Money amount={check.amount} currency={data.settings.currency} />
-                        </td>
-                      ) : null}
-                      {vis.on.status !== false ? (
-                        <td
-                          className={cn("px-3 py-3", alignClass(colAligns.aligns.status ?? "center"))}
-                          data-col="status"
-                          data-align={colAligns.aligns.status ?? "center"}
-                          onClick={stopOpen}
-                          onPointerDown={stopOpen}
-                          onDoubleClick={stopOpen}
-                        >
-                          <div className="flex w-full items-center justify-center gap-1.5">
-                            <CheckStatusControl
-                              status={check.status}
-                              recon={check.recon ?? "pending"}
-                              onSetStatus={applyStatus}
-                            />
-                          </div>
-                        </td>
-                      ) : null}
-                      {vis.on.actions !== false ? (
-                        <td className="col-actions" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen}>
-                          {rowActions}
-                        </td>
-                      ) : null}
+      ) : (
+        (() => {
+          const visibleChkKeys = (Object.keys(CHK_COLS) as Array<keyof typeof CHK_COLS>).filter(
+            (id) => vis.on[id] !== false,
+          );
+          const chkColSpan = Math.max(1, visibleChkKeys.length);
+          return (
+            <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none">
+              <table
+                ref={cols.tableRef}
+                className="text-sm"
+                style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}
+              >
+                <colgroup>
+                  {visibleChkKeys.map((id) => (
+                    <col
+                      key={id}
+                      className={listColClass(id)}
+                      style={listColWidthStyle(id, cols.widths[id], true)}
+                      data-col={id}
+                    />
+                  ))}
+                </colgroup>
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    {vis.on.number !== false ? (
+                      <SortHeader
+                        label="Check"
+                        column="number"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.number}
+                        onWidth={(n) => cols.setWidth("number", n)}
+                        onFit={() => fit("number", "Check")}
+                        align={colAligns.aligns.number ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("number", a)}
+                        fill={vis.on.payee === false}
+                      />
+                    ) : null}
+                    {vis.on.payee !== false ? (
+                      <SortHeader
+                        label="Payee"
+                        column="payee"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.payee}
+                        onWidth={(n) => cols.setWidth("payee", n)}
+                        onFit={() => fit("payee", "Payee")}
+                        align={colAligns.aligns.payee ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("payee", a)}
+                        fill
+                      />
+                    ) : null}
+                    {vis.on.bank !== false ? (
+                      <SortHeader
+                        label="Bank"
+                        column="bank"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.bank}
+                        onWidth={(n) => cols.setWidth("bank", n)}
+                        onFit={() => fit("bank", "Bank")}
+                        align={colAligns.aligns.bank ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("bank", a)}
+                      />
+                    ) : null}
+                    {vis.on.issued !== false ? (
+                      <SortHeader
+                        label="Date"
+                        column="issued"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.issued}
+                        onWidth={(n) => cols.setWidth("issued", n)}
+                        onFit={() => fit("issued", "Date")}
+                        align={colAligns.aligns.issued ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("issued", a)}
+                      />
+                    ) : null}
+                    {vis.on.amount !== false ? (
+                      <SortHeader
+                        label="Amount"
+                        column="amount"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.amount}
+                        onWidth={(n) => cols.setWidth("amount", n)}
+                        onFit={() => fit("amount", "Amount")}
+                        align={colAligns.aligns.amount ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("amount", a)}
+                      />
+                    ) : null}
+                    {vis.on.status !== false ? (
+                      <SortHeader
+                        label="Status"
+                        column="status"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.status}
+                        onWidth={(n) => cols.setWidth("status", n)}
+                        onFit={() => fit("status", "Status")}
+                        align={colAligns.aligns.status ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("status", a)}
+                      />
+                    ) : null}
+                    {vis.on.actions !== false ? (
+                      <ActionsHeader
+                        width={cols.widths.actions}
+                        onWidth={(n) => cols.setWidth("actions", n)}
+                        onFit={() => fit("actions", "Actions")}
+                      />
+                    ) : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sort.sorted.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={chkColSpan}
+                        className="px-4 py-8 text-center text-muted-foreground"
+                      >
+                        {data.checks.length === 0
+                          ? "No checks yet."
+                          : "No checks match this search or filter."}
+                      </td>
                     </tr>
-                );
-            })}
-            <VirtPad height={listVirt.padBottom} colSpan={chkColSpan} />
-              </>
-            )}
-          </tbody>
-        </table>
-      </ListCard>
-        );
-      })()}
+                  ) : (
+                    <>
+                      <VirtPad height={listVirt.padTop} colSpan={chkColSpan} />
+                      {listVirt.items.map((v) => {
+                        const check = sort.sorted[v.index];
+                        if (!check) return null;
+                        const bank = idx.banksById.get(check.bankId);
+                        const applyStatus = (next: typeof check.status) => {
+                          try {
+                            setCheckStatus(check.id, next);
+                            if (next === "voided") toast.success("Check voided and reversed.");
+                            else if (next === "bounced")
+                              toast.success("Marked bounced and reversed.");
+                            else if (next === "cleared") toast.success("Cleared.");
+                            else toast.success("Pending.");
+                          } catch (err) {
+                            toast.error(
+                              err instanceof Error ? err.message : "Could not update status.",
+                            );
+                          }
+                        };
+                        const rowActions =
+                          check.recon === "reconciled" ? null : (
+                            <RowActions
+                              items={[
+                                {
+                                  label: "Delete",
+                                  danger: true,
+                                  onSelect: () => setDeleting(check),
+                                },
+                              ]}
+                            />
+                          );
+                        return (
+                          <tr
+                            key={check.id}
+                            className="border-b border-border/70 last:border-0"
+                            data-active={pointer.activeId === check.id ? "true" : undefined}
+                            data-focused={pointer.activeId === check.id ? "true" : undefined}
+                            data-row-id={check.id}
+                            aria-current={pointer.activeId === check.id ? "true" : undefined}
+                            {...openProps("check", check.id)}
+                            onClick={() => pointer.setActiveId(check.id)}
+                            onContextMenu={(e) => {
+                              pointer.setActiveId(check.id);
+                              checkContextMenu(e, check);
+                            }}
+                          >
+                            {vis.on.number !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3 tabular-nums font-medium",
+                                  alignClass(colAligns.aligns.number ?? "center"),
+                                )}
+                                data-col="number"
+                                data-align={colAligns.aligns.number ?? "center"}
+                              >
+                                #{check.checkNumber}
+                              </td>
+                            ) : null}
+                            {vis.on.payee !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.payee ?? "center"),
+                                )}
+                                data-col="payee"
+                                data-align={colAligns.aligns.payee ?? "center"}
+                              >
+                                <p>{check.payee}</p>
+                                {check.memo ? (
+                                  <p className="text-xs text-muted-foreground">{check.memo}</p>
+                                ) : null}
+                              </td>
+                            ) : null}
+                            {vis.on.bank !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3 text-muted-foreground",
+                                  alignClass(colAligns.aligns.bank ?? "center"),
+                                )}
+                                data-col="bank"
+                                data-align={colAligns.aligns.bank ?? "center"}
+                              >
+                                {bank?.nickname}
+                              </td>
+                            ) : null}
+                            {vis.on.issued !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3 whitespace-nowrap",
+                                  alignClass(colAligns.aligns.issued ?? "center"),
+                                )}
+                                data-col="issued"
+                                data-align={colAligns.aligns.issued ?? "center"}
+                              >
+                                {formatDate(check.issueDate)}
+                              </td>
+                            ) : null}
+                            {vis.on.amount !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.amount ?? "center"),
+                                )}
+                                data-col="amount"
+                                data-align={colAligns.aligns.amount ?? "center"}
+                              >
+                                <Money amount={check.amount} currency={data.settings.currency} />
+                              </td>
+                            ) : null}
+                            {vis.on.status !== false ? (
+                              <td
+                                className={cn(
+                                  "px-3 py-3",
+                                  alignClass(colAligns.aligns.status ?? "center"),
+                                )}
+                                data-col="status"
+                                data-align={colAligns.aligns.status ?? "center"}
+                                onClick={stopOpen}
+                                onPointerDown={stopOpen}
+                                onDoubleClick={stopOpen}
+                              >
+                                <div className="flex w-full items-center justify-center gap-1.5">
+                                  <CheckStatusControl
+                                    status={check.status}
+                                    recon={check.recon ?? "pending"}
+                                    onSetStatus={applyStatus}
+                                  />
+                                </div>
+                              </td>
+                            ) : null}
+                            {vis.on.actions !== false ? (
+                              <td
+                                className="col-actions"
+                                data-col="actions"
+                                onClick={stopOpen}
+                                onDoubleClick={stopOpen}
+                              >
+                                {rowActions}
+                              </td>
+                            ) : null}
+                          </tr>
+                        );
+                      })}
+                      <VirtPad height={listVirt.padBottom} colSpan={chkColSpan} />
+                    </>
+                  )}
+                </tbody>
+              </table>
+            </ListCard>
+          );
+        })()
+      )}
       <ListPrint
         title="Check register"
         visible={vis.on}
@@ -604,16 +818,27 @@ function ChecksPage() {
             bank: idx.banksById.get(c.bankId)?.nickname ?? "",
             issued: formatDate(c.issueDate),
             amount: formatMoney(c.amount, data.settings.currency),
-            status: c.recon === "reconciled" ? "Reconciled" : c.status.charAt(0).toUpperCase() + c.status.slice(1),
+            status:
+              c.recon === "reconciled"
+                ? "Reconciled"
+                : c.status.charAt(0).toUpperCase() + c.status.slice(1),
           }))
         }
       />
 
-      <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (!next) setSubmitted(false); }}>
+      <Dialog
+        open={open}
+        onOpenChange={(next) => {
+          setOpen(next);
+          if (!next) setSubmitted(false);
+        }}
+      >
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Issue a check</DialogTitle>
-            <DialogDescription>Posts the expense immediately. Status stays pending until you clear it.</DialogDescription>
+            <DialogDescription>
+              Posts the expense immediately. Status stays pending until you clear it.
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
             <Field label="Bank">
@@ -632,14 +857,23 @@ function ChecksPage() {
                 />
               </Field>
               <Field label="Amount">
-                <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" placeholder="0.00" />
+                <Input
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                  inputMode="decimal"
+                  placeholder="0.00"
+                />
               </Field>
             </div>
             <Field label="Payee (vendor or one-time payee)">
               <PartyCombo
                 items={data.vendors.filter((v) => !isEmployeeShadowVendor(v))}
                 valueId={form.vendorId}
-                valueName={form.vendorId ? (data.vendors.find((v) => v.id === form.vendorId)?.name ?? form.payee) : form.payee}
+                valueName={
+                  form.vendorId
+                    ? (data.vendors.find((v) => v.id === form.vendorId)?.name ?? form.payee)
+                    : form.payee
+                }
                 label="Payee"
                 placeholder="Type any payee or pick a vendor"
                 invalid={submitted && !form.vendorId && !form.payee.trim()}
@@ -681,7 +915,10 @@ function ChecksPage() {
               />
             </Field>
             <Field label="Memo">
-              <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
+              <Input
+                value={form.memo}
+                onChange={(e) => setForm({ ...form, memo: e.target.value })}
+              />
             </Field>
             <TaxControl
               enabled={Boolean(data.settings.taxEnabled)}
@@ -702,9 +939,7 @@ function ChecksPage() {
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
               Cancel
             </Button>
-            <Button onClick={() => commitCheck(false)}>
-              Issue check
-            </Button>
+            <Button onClick={() => commitCheck(false)}>Issue check</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

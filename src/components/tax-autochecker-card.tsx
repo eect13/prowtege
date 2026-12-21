@@ -1,5 +1,12 @@
 import { useMemo, useState } from "react";
-import { AlertTriangle, CheckCircle2, ExternalLink, RefreshCw, ShieldCheck, XCircle } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ExternalLink,
+  RefreshCw,
+  ShieldCheck,
+  XCircle,
+} from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -49,14 +56,21 @@ function statusBadge(result: TaxFormulaCheckResult) {
   );
 }
 
-export function TaxAutocheckerCard({ data, asOf = todayIso() }: { data: FinanceData; asOf?: string }) {
+export function TaxAutocheckerCard({
+  data,
+  asOf = todayIso(),
+}: {
+  data: FinanceData;
+  asOf?: string;
+}) {
   const report = useMemo(() => auditTaxFormulas(data, asOf), [data, asOf]);
   const [showAll, setShowAll] = useState(false);
   const [checking, setChecking] = useState(false);
   const [remote, setRemote] = useState<RemoteTaxCheckResult | null>(null);
 
   const visible = useMemo(
-    () => (showAll || report.activeCount === 0 ? report.results : report.results.filter((r) => r.active)),
+    () =>
+      showAll || report.activeCount === 0 ? report.results : report.results.filter((r) => r.active),
     [report.results, report.activeCount, showAll],
   );
 
@@ -83,13 +97,9 @@ export function TaxAutocheckerCard({ data, asOf = todayIso() }: { data: FinanceD
         {report.outdatedCount} schedule{report.outdatedCount === 1 ? "" : "s"} outdated
       </Badge>
     ) : report.expiringCount > 0 ? (
-      <Badge variant="pending">
-        Verified · {report.expiringCount} ending soon
-      </Badge>
+      <Badge variant="pending">Verified · {report.expiringCount} ending soon</Badge>
     ) : (
-      <Badge variant="cleared">
-        Formulas verified ({TAX_MANIFEST_BUNDLE_VERSION})
-      </Badge>
+      <Badge variant="cleared">Formulas verified ({TAX_MANIFEST_BUNDLE_VERSION})</Badge>
     );
 
   return (
@@ -102,7 +112,8 @@ export function TaxAutocheckerCard({ data, asOf = todayIso() }: { data: FinanceD
             {headerBadge}
           </div>
           <p className="text-xs text-muted-foreground">
-            Runs offline math &amp; effective-year checks on every statutory engine. As of {formatDate(report.asOf)}.
+            Runs offline math &amp; effective-year checks on every statutory engine. As of{" "}
+            {formatDate(report.asOf)}.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

@@ -26,11 +26,15 @@ export interface PersistStatusState {
   setSaving: (label?: string, progress?: number | null) => void;
   setSaved: (
     elapsedMs: number,
-    extra?: Partial<Pick<PersistStatusState, "engine" | "dbPath" | "dbSizeBytes" | "journalCount" | "ftsCount">>,
+    extra?: Partial<
+      Pick<PersistStatusState, "engine" | "dbPath" | "dbSizeBytes" | "journalCount" | "ftsCount">
+    >,
   ) => void;
   setError: (message: string) => void;
   setEngineInfo: (
-    info: Partial<Pick<PersistStatusState, "engine" | "dbPath" | "dbSizeBytes" | "journalCount" | "ftsCount">>,
+    info: Partial<
+      Pick<PersistStatusState, "engine" | "dbPath" | "dbSizeBytes" | "journalCount" | "ftsCount">
+    >,
   ) => void;
   beginBusy: (label: string, progress?: number | null) => void;
   setBusyProgress: (progress: number | null, label?: string) => void;

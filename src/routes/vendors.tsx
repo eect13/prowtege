@@ -34,10 +34,14 @@ function VendorsPage() {
   const totalSpend = realVendors.reduce((sum, v) => sum + vendorTotalSpend(data, v.id), 0);
   const displayedVendors = useMemo(() => {
     if (!visibleIds) {
-      return [...realVendors].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+      return [...realVendors].sort((a, b) =>
+        a.name.localeCompare(b.name, "en", { sensitivity: "base" }),
+      );
     }
     const byId = new Map(realVendors.map((v) => [v.id, v]));
-    return visibleIds.map((id) => byId.get(id)).filter((v): v is NonNullable<typeof v> => Boolean(v));
+    return visibleIds
+      .map((id) => byId.get(id))
+      .filter((v): v is NonNullable<typeof v> => Boolean(v));
   }, [realVendors, visibleIds]);
   const csvVisible = useMemo(
     () => ({

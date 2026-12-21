@@ -14,15 +14,36 @@ import {
   subMonths,
 } from "date-fns";
 import { Calendar, ChevronLeft, ChevronRight, X } from "lucide-react";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { createPortal } from "react-dom";
 import { Input } from "@/components/ui/input";
-import { applyQuickBooksDateKey, currentMonth, getDateFormatPref, isoToTyped, todayIso, typedToIso } from "@/lib/finance/format";
-import { allowPortaledScroll, onViewportChange, placeFixedPopover, syncVisualViewportCss } from "@/lib/place-fixed";
+import {
+  applyQuickBooksDateKey,
+  currentMonth,
+  getDateFormatPref,
+  isoToTyped,
+  todayIso,
+  typedToIso,
+} from "@/lib/finance/format";
+import {
+  allowPortaledScroll,
+  onViewportChange,
+  placeFixedPopover,
+  syncVisualViewportCss,
+} from "@/lib/place-fixed";
 import { cn } from "@/lib/utils";
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
-const PICKER_MODAL_MQ = "(max-width: 767px), (pointer: coarse), ((orientation: landscape) and (max-height: 540px))";
+const PICKER_MODAL_MQ =
+  "(max-width: 767px), (pointer: coarse), ((orientation: landscape) and (max-height: 540px))";
 
 function usePickerModalMode(): boolean {
   const [modalMode, setModalMode] = useState(() =>
@@ -251,7 +272,9 @@ export function DateInput({
       const next = !v;
       if (next && !modalMode) {
         requestAnimationFrame(() => {
-          popRef.current?.querySelector<HTMLButtonElement>(".date-cal-grid button[tabindex='0']")?.focus();
+          popRef.current
+            ?.querySelector<HTMLButtonElement>(".date-cal-grid button[tabindex='0']")
+            ?.focus();
         });
       }
       return next;
@@ -320,7 +343,9 @@ export function DateInput({
             e.preventDefault();
             setOpen(true);
             requestAnimationFrame(() => {
-              popRef.current?.querySelector<HTMLButtonElement>(".date-cal-grid button[tabindex='0']")?.focus();
+              popRef.current
+                ?.querySelector<HTMLButtonElement>(".date-cal-grid button[tabindex='0']")
+                ?.focus();
             });
             return;
           }
@@ -371,7 +396,20 @@ export function DateInput({
   );
 }
 
-const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTH_NAMES = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 
 function DateCal({
   value,
@@ -484,7 +522,9 @@ function DateCal({
       <div className="date-cal-grid" role="grid" aria-label="Calendar dates">
         {days.map((day, idx) => {
           const iso = format(day, "yyyy-MM-dd");
-          const isFocusable = iso === activeIso || (!days.some((d) => format(d, "yyyy-MM-dd") === activeIso) && idx === 0);
+          const isFocusable =
+            iso === activeIso ||
+            (!days.some((d) => format(d, "yyyy-MM-dd") === activeIso) && idx === 0);
           return (
             <button
               key={iso}
@@ -775,7 +815,12 @@ export function MonthInput({
         >
           <div className="date-cal">
             <div className="date-cal-head">
-              <button type="button" aria-label="Previous year" onMouseDown={(e) => e.preventDefault()} onClick={() => setViewYear((y) => y - 1)}>
+              <button
+                type="button"
+                aria-label="Previous year"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setViewYear((y) => y - 1)}
+              >
                 <ChevronLeft className="size-4" />
               </button>
               <select
@@ -785,10 +830,17 @@ export function MonthInput({
                 onChange={(e) => setViewYear(Number(e.target.value))}
               >
                 {years.map((y) => (
-                  <option key={y} value={y}>{y}</option>
+                  <option key={y} value={y}>
+                    {y}
+                  </option>
                 ))}
               </select>
-              <button type="button" aria-label="Next year" onMouseDown={(e) => e.preventDefault()} onClick={() => setViewYear((y) => y + 1)}>
+              <button
+                type="button"
+                aria-label="Next year"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setViewYear((y) => y + 1)}
+              >
                 <ChevronRight className="size-4" />
               </button>
             </div>

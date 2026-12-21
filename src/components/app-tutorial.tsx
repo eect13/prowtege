@@ -1,5 +1,14 @@
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, ArrowRight, CheckCircle2, Compass, Maximize2, Minimize2, Sparkles, X } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  CheckCircle2,
+  Compass,
+  Maximize2,
+  Minimize2,
+  Sparkles,
+  X,
+} from "lucide-react";
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -173,7 +182,9 @@ function applyCoachSpotlight(target: string | undefined): () => void {
 
   const tryAttach = () => {
     if (cancelled) return;
-    const candidates = Array.from(document.querySelectorAll<HTMLElement>(`[data-coach="${target}"]`));
+    const candidates = Array.from(
+      document.querySelectorAll<HTMLElement>(`[data-coach="${target}"]`),
+    );
     const visible = candidates.find((el) => el.offsetParent !== null) ?? candidates[0];
     if (visible) {
       visible.setAttribute("data-coach-active", "true");
@@ -199,7 +210,11 @@ function applyCoachSpotlight(target: string | undefined): () => void {
 /** Non-blocking floating Coach Dock that stays open across routes and spotlights targets. */
 export function AppTutorial() {
   const navigate = useNavigate();
-  const { open, collapsed, mode, index } = useSyncExternalStore(subscribeCoach, getCoachSnapshot, getCoachSnapshot);
+  const { open, collapsed, mode, index } = useSyncExternalStore(
+    subscribeCoach,
+    getCoachSnapshot,
+    getCoachSnapshot,
+  );
   const closeRef = useRef<HTMLButtonElement>(null);
 
   const steps = mode === "full" ? FULL_STEPS : QUICK_STEPS;
@@ -277,17 +292,14 @@ export function AppTutorial() {
   }
 
   return (
-    <aside
-      role="region"
-      aria-label="Interactive Coach Dock"
-      className="coach-dock no-print p-4"
-    >
+    <aside role="region" aria-label="Interactive Coach Dock" className="coach-dock no-print p-4">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-primary">
             <Sparkles className="size-3.5 shrink-0" />
             <span>
-              {mode === "quick" ? "Quick Tour" : "Full Guide"} · Step {clampedIndex + 1} of {steps.length}
+              {mode === "quick" ? "Quick Tour" : "Full Guide"} · Step {clampedIndex + 1} of{" "}
+              {steps.length}
             </span>
           </div>
           <h2 className="mt-1 text-sm font-semibold leading-snug text-foreground">{step.title}</h2>
@@ -340,7 +352,9 @@ export function AppTutorial() {
             size="sm"
             variant="outline"
             disabled={clampedIndex === 0}
-            onClick={() => setCoachState((prev) => ({ ...prev, index: Math.max(0, prev.index - 1) }))}
+            onClick={() =>
+              setCoachState((prev) => ({ ...prev, index: Math.max(0, prev.index - 1) }))
+            }
           >
             <ArrowLeft className="mr-1 size-3.5" />
             Back
@@ -366,7 +380,9 @@ export function AppTutorial() {
                 type="button"
                 size="sm"
                 variant="outline"
-                onClick={() => setCoachState((prev) => ({ ...prev, mode: "full", index: QUICK_STEPS.length }))}
+                onClick={() =>
+                  setCoachState((prev) => ({ ...prev, mode: "full", index: QUICK_STEPS.length }))
+                }
               >
                 Continue: Full Guide
               </Button>
@@ -384,7 +400,12 @@ export function AppTutorial() {
             <Button
               type="button"
               size="sm"
-              onClick={() => setCoachState((prev) => ({ ...prev, index: Math.min(steps.length - 1, prev.index + 1) }))}
+              onClick={() =>
+                setCoachState((prev) => ({
+                  ...prev,
+                  index: Math.min(steps.length - 1, prev.index + 1),
+                }))
+              }
             >
               Next
               <ArrowRight className="ml-1 size-3.5" />

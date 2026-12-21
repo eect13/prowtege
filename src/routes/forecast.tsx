@@ -42,11 +42,29 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { bankDailyBalanceForecast, cashForecast, forecastAsOf, projectedCash } from "@/lib/finance/forecast";
+import {
+  bankDailyBalanceForecast,
+  cashForecast,
+  forecastAsOf,
+  projectedCash,
+} from "@/lib/finance/forecast";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { addDaysIso, currentMonth, formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import {
+  addDaysIso,
+  currentMonth,
+  formatDate,
+  formatMoney,
+  parseAmountToCents,
+  todayIso,
+} from "@/lib/finance/format";
 import { openPayables, openReceivables, pendingChecksTotal, totalCash } from "@/lib/finance/ledger";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
@@ -81,7 +99,6 @@ const BUDGET_SORT = [
   { value: "amount:desc", label: "Amount high–low" },
   { value: "amount:asc", label: "Amount low–high" },
 ];
-
 
 const BUDGET_QUERY_KEY = "prowtege-forecast-budget-query";
 const BUDGET_KIND_KEY = "prowtege-forecast-budget-kind";
@@ -162,7 +179,6 @@ function readBudgetKind(): BudgetKindFilter {
   return "all";
 }
 
-
 function ForecastPage() {
   const data = useFinanceData();
   const { openMenu } = useContextMenu();
@@ -174,7 +190,9 @@ function ForecastPage() {
   const days = parseForecastDays(settings.forecastDays);
   const defaultMatrixStart = useMemo(() => forecastAsOf(data), [data]);
   const [forecastTab, setForecastTab] = useState<"matrix" | "path">("matrix");
-  const [matrixStartDate, setMatrixStartDate] = useState<string>(() => readMatrixStartDate(defaultMatrixStart));
+  const [matrixStartDate, setMatrixStartDate] = useState<string>(() =>
+    readMatrixStartDate(defaultMatrixStart),
+  );
   const [matrixDays, setMatrixDays] = useState<number>(readMatrixDays);
   const [daysInput, setDaysInput] = useState<string>(() => String(readMatrixDays()));
   const [matrixQuery, setMatrixQuery] = useState("");
@@ -254,7 +272,11 @@ function ForecastPage() {
     for (const b of matrix.banks) out[`bank_${b.id}`] = "right";
     return out;
   }, [matrix.banks]);
-  const matrixAligns = useColAligns("prowtege-forecast-matrix-aligns", matrixColIds, matrixAlignDefaults);
+  const matrixAligns = useColAligns(
+    "prowtege-forecast-matrix-aligns",
+    matrixColIds,
+    matrixAlignDefaults,
+  );
 
   const visibleMatrixBanks = useMemo(
     () => matrix.banks.filter((b) => matrixVis.on[`bank_${b.id}`] !== false),
@@ -273,12 +295,15 @@ function ForecastPage() {
       const visMoved = visibleMatrixBanks.some((b) => (r.deltas[b.id] ?? 0) !== 0);
       if (rowMode === "active" && !visMoved) return false;
       if (rowMode === "negative") {
-        const hasNeg = visibleRowTotal(r) < 0 || visibleMatrixBanks.some((b) => (r.balances[b.id] ?? 0) < 0);
+        const hasNeg =
+          visibleRowTotal(r) < 0 || visibleMatrixBanks.some((b) => (r.balances[b.id] ?? 0) < 0);
         if (!hasNeg) return false;
       }
       if (!q) return true;
       const dayLabel = cachedDateFormat(r.date, "EEEE MMM yyyy").toLowerCase();
-      return r.date.includes(q) || formatDate(r.date).toLowerCase().includes(q) || dayLabel.includes(q);
+      return (
+        r.date.includes(q) || formatDate(r.date).toLowerCase().includes(q) || dayLabel.includes(q)
+      );
     });
   }, [matrix.rows, rowMode, visibleMatrixBanks, visibleRowTotal, deferredMatrixQuery]);
 
@@ -296,7 +321,8 @@ function ForecastPage() {
   }, [matrixBanks, visibleRowTotal]);
   const matrixSort = useEntrySort(matrixFilteredRows, "date", matrixSortGetters, "asc");
   const matrixVisibleRows = matrixSort.sorted;
-  const matrixVirtActive = forecastTab === "matrix" && matrixView === "list" && matrixVisibleRows.length > 60;
+  const matrixVirtActive =
+    forecastTab === "matrix" && matrixView === "list" && matrixVisibleRows.length > 60;
   const matrixListVirt = useListVirtualizer(
     matrixVisibleRows.length,
     matrixGridRef,
@@ -416,13 +442,20 @@ function ForecastPage() {
   }
   const matrixPrintColumns = useMemo(
     () => [
-      ...(matrixVis.on.date !== false ? [{ key: "date", label: "Date" }, { key: "day", label: "Day" }] : []),
+      ...(matrixVis.on.date !== false
+        ? [
+            { key: "date", label: "Date" },
+            { key: "day", label: "Day" },
+          ]
+        : []),
       ...visibleMatrixBanks.map((b) => ({
         key: `bank_${b.id}`,
         label: b.isSafekeeping ? `${b.nickname} (SK)` : b.nickname,
         align: "right" as const,
       })),
-      ...(matrixVis.on.total !== false ? [{ key: "total", label: "Total", align: "right" as const }] : []),
+      ...(matrixVis.on.total !== false
+        ? [{ key: "total", label: "Total", align: "right" as const }]
+        : []),
     ],
     [visibleMatrixBanks, matrixVis.on],
   );
@@ -441,7 +474,14 @@ function ForecastPage() {
             out.total = formatMoney(visibleRowTotal(row), settings.currency);
             return out;
           }),
-    [printOpen, forecastTab, matrixVisibleRows, visibleMatrixBanks, visibleRowTotal, settings.currency],
+    [
+      printOpen,
+      forecastTab,
+      matrixVisibleRows,
+      visibleMatrixBanks,
+      visibleRowTotal,
+      settings.currency,
+    ],
   );
   const budgetPrintRows = useMemo(
     () =>
@@ -451,7 +491,10 @@ function ForecastPage() {
             name: item.name,
             kind: item.kind === "inflow" ? "Inflow" : "Outflow",
             start: item.startMonth,
-            amount: formatMoney(item.kind === "outflow" ? -item.amount : item.amount, settings.currency),
+            amount: formatMoney(
+              item.kind === "outflow" ? -item.amount : item.amount,
+              settings.currency,
+            ),
           })),
     [printOpen, forecastTab, budgetSort.sorted, settings.currency],
   );
@@ -487,7 +530,10 @@ function ForecastPage() {
   function fit(id: keyof typeof BUDGET_COLS, label: string) {
     const table = budgetRef.current?.querySelector("table");
     if (!table) return;
-    budgetCols.setWidth(id, fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }));
+    budgetCols.setWidth(
+      id,
+      fitColumnWidth({ table, selector: `td[data-col="${id}"]`, header: label }),
+    );
   }
   function fitAll() {
     (Object.keys(BUDGET_COLS) as Array<keyof typeof BUDGET_COLS>).forEach((id) => {
@@ -568,7 +614,11 @@ function ForecastPage() {
         </>
       }
     >
-      <Tabs value={forecastTab} onValueChange={(v) => setForecastTab(v as "matrix" | "path")} className="min-w-0 max-w-full">
+      <Tabs
+        value={forecastTab}
+        onValueChange={(v) => setForecastTab(v as "matrix" | "path")}
+        className="min-w-0 max-w-full"
+      >
         <div className="no-print mb-3 flex flex-col items-center gap-2 text-center sm:flex-row sm:items-center sm:justify-between sm:text-left">
           <TabsList>
             <TabsTrigger value="matrix">Daily bank balances</TabsTrigger>
@@ -593,7 +643,10 @@ function ForecastPage() {
                   className="w-40"
                 />
               </div>
-              <label className="inline-flex items-center gap-1.5 text-xs text-muted-foreground" title="Number of days to show (1 to 1,825)">
+              <label
+                className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"
+                title="Number of days to show (1 to 1,825)"
+              >
                 <span>Days</span>
                 <Input
                   type="number"
@@ -614,11 +667,16 @@ function ForecastPage() {
                 />
               </label>
             </div>
-            <div className="inline-flex w-full flex-wrap items-center justify-center gap-1.5 sm:w-auto sm:flex-nowrap sm:justify-start sm:gap-1" role="group" aria-label="Quick date presets">
+            <div
+              className="inline-flex w-full flex-wrap items-center justify-center gap-1.5 sm:w-auto sm:flex-nowrap sm:justify-start sm:gap-1"
+              role="group"
+              aria-label="Quick date presets"
+            >
               {(() => {
                 const today = todayIso();
                 const isExplicitHorizon =
-                  matrixStartDate === today && (matrixDays === 30 || matrixDays === 90 || matrixDays === 365);
+                  matrixStartDate === today &&
+                  (matrixDays === 30 || matrixDays === 90 || matrixDays === 365);
                 return (
                   [
                     { id: "past30", label: "-30d" },
@@ -629,8 +687,12 @@ function ForecastPage() {
                   ] as const
                 ).map((p) => {
                   const isActive =
-                    (p.id === "past30" && matrixStartDate === addDaysIso(today, -30) && matrixDays === 30) ||
-                    (p.id === "today" && matrixStartDate === defaultMatrixStart && !isExplicitHorizon) ||
+                    (p.id === "past30" &&
+                      matrixStartDate === addDaysIso(today, -30) &&
+                      matrixDays === 30) ||
+                    (p.id === "today" &&
+                      matrixStartDate === defaultMatrixStart &&
+                      !isExplicitHorizon) ||
                     (p.id === "next30" && matrixStartDate === today && matrixDays === 30) ||
                     (p.id === "next90" && matrixStartDate === today && matrixDays === 90) ||
                     (p.id === "next365" && matrixStartDate === today && matrixDays === 365);
@@ -729,14 +791,19 @@ function ForecastPage() {
             >
               {(row) => {
                 const visMoved = visibleMatrixBanks.some((b) => (row.deltas[b.id] ?? 0) !== 0);
-                const visDelta = visibleMatrixBanks.reduce((s, b) => s + (row.deltas[b.id] ?? 0), 0);
+                const visDelta = visibleMatrixBanks.reduce(
+                  (s, b) => s + (row.deltas[b.id] ?? 0),
+                  0,
+                );
                 const visTotal = visibleRowTotal(row);
                 const tag = !visMoved ? "" : visDelta === 0 ? " · Transfer" : " · Activity";
                 return (
                   <div className="item-card text-left">
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
-                        <span className="item-card-title block font-medium tabular-nums">{formatDate(row.date)}</span>
+                        <span className="item-card-title block font-medium tabular-nums">
+                          {formatDate(row.date)}
+                        </span>
                         <span className="item-card-meta block text-muted-foreground">
                           {cachedDateFormat(row.date, "EEEE")}
                           {tag}
@@ -767,7 +834,12 @@ function ForecastPage() {
                                 {b.isSafekeeping ? `${b.nickname} (SK)` : b.nickname}
                               </Link>
                             </dt>
-                            <dd className={cn("shrink-0 tabular-nums font-medium", bal < 0 && "text-debit")}>
+                            <dd
+                              className={cn(
+                                "shrink-0 tabular-nums font-medium",
+                                bal < 0 && "text-debit",
+                              )}
+                            >
                               <Money amount={bal} currency={settings.currency} />
                             </dd>
                           </div>
@@ -852,420 +924,102 @@ function ForecastPage() {
                     <tbody>
                       {matrixVisibleRows.length === 0 ? (
                         <tr>
-                          <td colSpan={Math.max(1, visibleMatrixCols.length)} className="px-4 py-8 text-center text-muted-foreground">
+                          <td
+                            colSpan={Math.max(1, visibleMatrixCols.length)}
+                            className="px-4 py-8 text-center text-muted-foreground"
+                          >
                             No forecast days match this filter ({matrix.days}d horizon).
                           </td>
                         </tr>
-                      ) : (() => {
-                        const renderMatrixRow = (row: (typeof matrixVisibleRows)[number]) => {
-                          const visMoved = visibleMatrixBanks.some((b) => (row.deltas[b.id] ?? 0) !== 0);
-                          const visDelta = visibleMatrixBanks.reduce((s, b) => s + (row.deltas[b.id] ?? 0), 0);
-                          const tag = !visMoved ? "" : visDelta === 0 ? " · Transfer" : " · Activity";
-                          return (
-                            <tr key={row.date} className="border-b border-border/60 last:border-0 hover:bg-muted/35">
-                              {matrixVis.on.date !== false ? (
-                                <td
-                                  data-col="date"
-                                  data-align={matrixAligns.aligns.date ?? "left"}
-                                  className={cn(
-                                    "px-4 py-2.5 whitespace-nowrap tabular-nums",
-                                    alignClass(matrixAligns.aligns.date ?? "left"),
-                                  )}
-                                >
-                                  <span className="font-medium">{formatDate(row.date)}</span>
-                                  <span className="ml-2 text-xs text-muted-foreground">
-                                    {cachedDateFormat(row.date, "EEE")}
-                                    {tag}
-                                  </span>
-                                </td>
-                              ) : null}
-                              {visibleMatrixBanks.map((b) => {
-                                const colId = `bank_${b.id}`;
-                                const bal = row.balances[b.id] ?? 0;
-                                const align = matrixAligns.aligns[colId] ?? "right";
-                                return (
-                                  <td
-                                    key={b.id}
-                                    data-col={colId}
-                                    data-align={align}
-                                    className={cn(
-                                      "px-4 py-2.5 whitespace-nowrap tabular-nums",
-                                      alignClass(align),
-                                      bal < 0 && "bg-destructive/10 text-debit font-medium",
-                                    )}
-                                  >
-                                    <Money amount={bal} currency={settings.currency} />
-                                  </td>
-                                );
-                              })}
-                              {matrixVis.on.total !== false ? (
-                                <td
-                                  data-col="total"
-                                  data-align={matrixAligns.aligns.total ?? "right"}
-                                  className={cn(
-                                    "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
-                                    alignClass(matrixAligns.aligns.total ?? "right"),
-                                    visibleRowTotal(row) < 0 && "text-debit",
-                                  )}
-                                >
-                                  <Money amount={visibleRowTotal(row)} currency={settings.currency} />
-                                </td>
-                              ) : null}
-                            </tr>
-                          );
-                        };
-                        if (!matrixVirtActive) {
-                          return matrixVisibleRows.map(renderMatrixRow);
-                        }
-                        const colSpan = Math.max(1, visibleMatrixCols.length);
-                        return (
-                          <>
-                            <VirtPad height={matrixListVirt.padTop} colSpan={colSpan} />
-                            {matrixListVirt.items.map((v) => {
-                              const row = matrixVisibleRows[v.index];
-                              return row ? renderMatrixRow(row) : null;
-                            })}
-                            <VirtPad height={matrixListVirt.padBottom} colSpan={colSpan} />
-                          </>
-                        );
-                      })()}
-                    </tbody>
-                  </table>
-                );
-              })()}
-            </ListCard>
-          )}
-          <p className="text-xs text-muted-foreground">
-            Strict bank-assigned cash path from {formatDate(matrix.asOf)} through {formatDate(matrix.endDate)} — book balances plus dated pending checks, deposits, and transfers per bank.
-          </p>
-        </TabsContent>
-
-        <TabsContent value="path" className="min-w-0">
-          {forecastTab === "path" ? (
-            <>
-      <StatStrip columns={3}>
-        <StatCard
-          label="Book cash"
-          value={<Money amount={totalCash(data)} currency={settings.currency} />}
-        />
-        <StatCard
-          label="Now + AR − AP"
-          value={<Money amount={projectedCash(data)} currency={settings.currency} />}
-          hint={`Collect ${formatMoney(openReceivables(data), settings.currency)} · pay ${formatMoney(openPayables(data), settings.currency)} · pending checks ${formatMoney(pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true }), settings.currency)}`}
-        />
-        <StatCard
-          label={`In ${days} days`}
-          value={<Money amount={end?.cash ?? 0} currency={settings.currency} />}
-        />
-      </StatStrip>
-      <Card className="mt-3">
-        <CardContent className="p-4 sm:p-5">
-          <div className="flex flex-col items-center gap-2 sm:flex-row sm:items-center sm:justify-between">
-            <p className="eyebrow">{days}-day path</p>
-            <FilterPills
-              value={String(days)}
-              onChange={(v) => updateSettings({ forecastDays: parseForecastDays(v) })}
-              label="Horizon"
-              options={FORECAST_DAY_OPTIONS.map((n) => ({ id: String(n), label: `${n}d` }))}
-            />
-          </div>
-          <Sparkline
-            values={points.map((p) => p.cash)}
-            dates={points.map((p) => p.date)}
-            currency={settings.currency}
-            className="mt-2 h-12 w-full"
-            label={`${days}-day cash path`}
-          />
-        </CardContent>
-      </Card>
-
-      <Card className="mt-4">
-        <CardHeader>
-          <CardTitle>Monthly budget</CardTitle>
-          <p className="text-sm text-muted-foreground">
-            Applied on the first of each future month. Keep rent and payroll here so the forecast stays honest.
-          </p>
-        </CardHeader>
-        <CardContent>
-          <ListToolbar
-            query={query}
-            onQuery={setQuery}
-            placeholder="Search name, kind, or start month…"
-            label="Search budget items"
-          >
-            <ListFilters
-              selects={[
-                {
-                  label: "Budget",
-                  value: kindFilter,
-                  options: [
-                    { value: "all", label: "All" },
-                    { value: "outflow", label: "Outflow" },
-                    { value: "inflow", label: "Inflow" },
-                  ],
-                  onChange: (v) => setKindFilter(v as typeof kindFilter),
-                },
-              ]}
-              sortValue={`${budgetSort.key}:${budgetSort.dir}`}
-              sortOptions={BUDGET_SORT}
-              onSort={(v) => applySortValue(budgetSort.set, v)}
-              onClear={() => {
-                setQuery("");
-                setKindFilter("all");
-                budgetSort.set("name", "asc");
-              }}
-            />
-            <ListViewMenu
-              layout={view}
-              onLayout={setView}
-              hiddenCount={view === "list" ? vis.hiddenCount : undefined}
-              extra={view === "list" ? viewColumnExtra(BUDGET_CHIPS, vis) : undefined}
-              onFitAll={view === "list" ? fitAll : undefined}
-              onResetWidths={view === "list" ? budgetCols.resetWidths : undefined}
-            />
-          </ListToolbar>
-
-          {view === "grid" ? (
-            <CardGrid
-              items={budgetSort.sorted}
-              empty={emptyMessage}
-              getId={(i) => i.id}
-              estimateSize={160}
-            >
-              {(item) => {
-                const openBudgetMenu = (e: React.MouseEvent) => {
-                  openMenu(e, [
-                    { label: "Edit budget item", icon: <Edit className="size-3.5" />, onSelect: () => openEdit(item) },
-                    "separator",
-                    ...copyMoneyEntries(item.amount, settings.currency, "monthly amount"),
-                    { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
-                    "separator",
-                    { label: "Remove item", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDropId(item.id) },
-                  ]);
-                };
-                return (
-                  <div className="item-card text-left" onContextMenu={openBudgetMenu}>
-                    <button
-                      type="button"
-                      className="item-card-title block min-w-0 break-words text-left font-medium hover:underline"
-                      onClick={() => openEdit(item)}
-                    >
-                      {item.name}
-                      {budgetUntagged(item.name) ? <span className="text-muted-foreground"> · Untagged</span> : null}
-                    </button>
-                    <span className="item-card-meta block break-words text-muted-foreground">
-                      {item.kind === "inflow" ? "Inflow" : "Outflow"} · from {item.startMonth}
-                    </span>
-                    <div className="item-card-footer mt-auto flex items-baseline justify-between gap-3 border-t border-border/50 pt-2">
-                      <Money
-                        amount={signedAmount(item)}
-                        currency={settings.currency}
-                        signed
-                        className="item-card-amount font-semibold tabular-nums"
-                      />
-                      <div onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
-                        <RowActions
-                          items={[
-                            { label: "Edit", onSelect: () => openEdit(item) },
-                            { label: "Remove", onSelect: () => setDropId(item.id), danger: true },
-                          ]}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                );
-              }}
-            </CardGrid>
-          ) : (
-            <ListCard
-              ref={pointer.bindContainer(budgetRef)}
-              tabIndex={0}
-              className="outline-none"
-            >
-              {(() => {
-                const budgetVisibleCount =
-                  1 +
-                  (budgetVisOn.name !== false ? 1 : 0) +
-                  (budgetVisOn.kind !== false ? 1 : 0) +
-                  (budgetVisOn.start !== false ? 1 : 0) +
-                  (budgetVisOn.amount !== false ? 1 : 0);
-                return (
-                  <table
-                    ref={budgetCols.tableRef}
-                    className="text-sm"
-                    style={listTableStyle(visibleTableWidth(budgetCols.widths, budgetVisOn))}
-                  >
-                    <colgroup>
-                      {(Object.keys(BUDGET_COLS) as Array<keyof typeof BUDGET_COLS>)
-                        .filter((id) => budgetVisOn[id] !== false)
-                        .map((id) => (
-                          <col
-                            key={id}
-                            className={listColClass(id)}
-                            style={listColWidthStyle(id, budgetCols.widths[id], true)}
-                            data-col={id}
-                          />
-                        ))}
-                    </colgroup>
-                    <thead>
-                      <tr className="border-b border-border text-muted-foreground">
-                        {budgetVisOn.name !== false ? (
-                          <SortHeader
-                            label="Name"
-                            column="name"
-                            sortKey={budgetSort.key}
-                            dir={budgetSort.dir}
-                            onToggle={budgetSort.toggle}
-                            width={budgetCols.widths.name}
-                            onWidth={(n) => budgetCols.setWidth("name", n)}
-                            onFit={() => fit("name", "Name")}
-                            align={budgetAligns.aligns.name ?? "left"}
-                            onAlign={(a) => budgetAligns.setAlign("name", a)}
-                            fill
-                          />
-                        ) : null}
-                        {budgetVisOn.kind !== false ? (
-                          <SortHeader
-                            label="Kind"
-                            column="kind"
-                            sortKey={budgetSort.key}
-                            dir={budgetSort.dir}
-                            onToggle={budgetSort.toggle}
-                            width={budgetCols.widths.kind}
-                            onWidth={(n) => budgetCols.setWidth("kind", n)}
-                            onFit={() => fit("kind", "Kind")}
-                            align={budgetAligns.aligns.kind ?? "center"}
-                            onAlign={(a) => budgetAligns.setAlign("kind", a)}
-                          />
-                        ) : null}
-                        {budgetVisOn.start !== false ? (
-                          <SortHeader
-                            label="From"
-                            column="start"
-                            sortKey={budgetSort.key}
-                            dir={budgetSort.dir}
-                            onToggle={budgetSort.toggle}
-                            width={budgetCols.widths.start}
-                            onWidth={(n) => budgetCols.setWidth("start", n)}
-                            onFit={() => fit("start", "From")}
-                            align={budgetAligns.aligns.start ?? "center"}
-                            onAlign={(a) => budgetAligns.setAlign("start", a)}
-                          />
-                        ) : null}
-                        {budgetVisOn.amount !== false ? (
-                          <SortHeader
-                            label="Amount"
-                            column="amount"
-                            sortKey={budgetSort.key}
-                            dir={budgetSort.dir}
-                            onToggle={budgetSort.toggle}
-                            width={budgetCols.widths.amount}
-                            onWidth={(n) => budgetCols.setWidth("amount", n)}
-                            onFit={() => fit("amount", "Amount")}
-                            align={budgetAligns.aligns.amount ?? "right"}
-                            onAlign={(a) => budgetAligns.setAlign("amount", a)}
-                          />
-                        ) : null}
-                        <ActionsHeader
-                          width={budgetCols.widths.actions}
-                          onWidth={(n) => budgetCols.setWidth("actions", n)}
-                          onFit={() => fit("actions", "Actions")}
-                        />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {budgetSort.sorted.length === 0 ? (
-                        <tr>
-                          <td colSpan={budgetVisibleCount} className="px-4 py-10 text-center text-muted-foreground">
-                            {emptyMessage}
-                          </td>
-                        </tr>
                       ) : (
-                        <>
-                          <VirtPad height={listVirt.padTop} colSpan={budgetVisibleCount} />
-                          {listVirt.items.map((v) => {
-                            const item = budgetSort.sorted[v.index];
-                            if (!item) return null;
+                        (() => {
+                          const renderMatrixRow = (row: (typeof matrixVisibleRows)[number]) => {
+                            const visMoved = visibleMatrixBanks.some(
+                              (b) => (row.deltas[b.id] ?? 0) !== 0,
+                            );
+                            const visDelta = visibleMatrixBanks.reduce(
+                              (s, b) => s + (row.deltas[b.id] ?? 0),
+                              0,
+                            );
+                            const tag = !visMoved
+                              ? ""
+                              : visDelta === 0
+                                ? " · Transfer"
+                                : " · Activity";
                             return (
                               <tr
-                                key={item.id}
-                                className="border-b border-border/70 last:border-0"
-                                data-focused={pointer.activeId === item.id ? "true" : undefined}
-                                data-row-id={item.id}
-                                aria-current={pointer.activeId === item.id ? "true" : undefined}
-                                title="Double-tap, double-click, or press Enter to edit"
-                                onClick={() => pointer.setActiveId(item.id)}
-                                onDoubleClick={() => openEdit(item)}
-                                onContextMenu={(e) => {
-                                  pointer.setActiveId(item.id);
-                                  openMenu(e, [
-                                    { label: "Edit budget item", icon: <Edit className="size-3.5" />, onSelect: () => openEdit(item) },
-                                    "separator",
-                                    ...copyMoneyEntries(item.amount, settings.currency, "monthly amount"),
-                                    { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
-                                    "separator",
-                                    { label: "Remove item", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDropId(item.id) },
-                                  ]);
-                                }}
+                                key={row.date}
+                                className="border-b border-border/60 last:border-0 hover:bg-muted/35"
                               >
-                                {budgetVisOn.name !== false ? (
+                                {matrixVis.on.date !== false ? (
                                   <td
-                                    className={cn("px-4 py-2", alignClass(budgetAligns.aligns.name ?? "left"))}
-                                    data-col="name"
-                                    data-align={budgetAligns.aligns.name ?? "left"}
+                                    data-col="date"
+                                    data-align={matrixAligns.aligns.date ?? "left"}
+                                    className={cn(
+                                      "px-4 py-2.5 whitespace-nowrap tabular-nums",
+                                      alignClass(matrixAligns.aligns.date ?? "left"),
+                                    )}
                                   >
-                                    {item.name}
-                                    {budgetUntagged(item.name) ? (
-                                      <span className="text-muted-foreground"> · Untagged</span>
-                                    ) : null}
+                                    <span className="font-medium">{formatDate(row.date)}</span>
+                                    <span className="ml-2 text-xs text-muted-foreground">
+                                      {cachedDateFormat(row.date, "EEE")}
+                                      {tag}
+                                    </span>
                                   </td>
                                 ) : null}
-                                {budgetVisOn.kind !== false ? (
+                                {visibleMatrixBanks.map((b) => {
+                                  const colId = `bank_${b.id}`;
+                                  const bal = row.balances[b.id] ?? 0;
+                                  const align = matrixAligns.aligns[colId] ?? "right";
+                                  return (
+                                    <td
+                                      key={b.id}
+                                      data-col={colId}
+                                      data-align={align}
+                                      className={cn(
+                                        "px-4 py-2.5 whitespace-nowrap tabular-nums",
+                                        alignClass(align),
+                                        bal < 0 && "bg-destructive/10 text-debit font-medium",
+                                      )}
+                                    >
+                                      <Money amount={bal} currency={settings.currency} />
+                                    </td>
+                                  );
+                                })}
+                                {matrixVis.on.total !== false ? (
                                   <td
-                                    className={cn("px-4 py-2", alignClass(budgetAligns.aligns.kind ?? "center"))}
-                                    data-col="kind"
-                                    data-align={budgetAligns.aligns.kind ?? "center"}
+                                    data-col="total"
+                                    data-align={matrixAligns.aligns.total ?? "right"}
+                                    className={cn(
+                                      "px-4 py-2.5 font-semibold whitespace-nowrap tabular-nums",
+                                      alignClass(matrixAligns.aligns.total ?? "right"),
+                                      visibleRowTotal(row) < 0 && "text-debit",
+                                    )}
                                   >
-                                    {item.kind === "inflow" ? "Inflow" : "Outflow"}
+                                    <Money
+                                      amount={visibleRowTotal(row)}
+                                      currency={settings.currency}
+                                    />
                                   </td>
                                 ) : null}
-                                {budgetVisOn.start !== false ? (
-                                  <td
-                                    className={cn("px-4 py-2", alignClass(budgetAligns.aligns.start ?? "center"))}
-                                    data-col="start"
-                                    data-align={budgetAligns.aligns.start ?? "center"}
-                                  >
-                                    {item.startMonth}
-                                  </td>
-                                ) : null}
-                                {budgetVisOn.amount !== false ? (
-                                  <td
-                                    className={cn("px-4 py-2", alignClass(budgetAligns.aligns.amount ?? "right"))}
-                                    data-col="amount"
-                                    data-align={budgetAligns.aligns.amount ?? "right"}
-                                  >
-                                    <Money amount={signedAmount(item)} currency={settings.currency} signed />
-                                  </td>
-                                ) : null}
-                                <td
-                                  className="col-actions px-4 py-2"
-                                  data-col="actions"
-                                  onClick={stopOpen}
-                                  onDoubleClick={stopOpen}
-                                  onPointerDown={stopOpen}
-                                >
-                                  <RowActions
-                                    items={[
-                                      { label: "Edit", onSelect: () => openEdit(item) },
-                                      { label: "Remove", onSelect: () => setDropId(item.id), danger: true },
-                                    ]}
-                                  />
-                                </td>
                               </tr>
                             );
-                          })}
-                          <VirtPad height={listVirt.padBottom} colSpan={budgetVisibleCount} />
-                        </>
+                          };
+                          if (!matrixVirtActive) {
+                            return matrixVisibleRows.map(renderMatrixRow);
+                          }
+                          const colSpan = Math.max(1, visibleMatrixCols.length);
+                          return (
+                            <>
+                              <VirtPad height={matrixListVirt.padTop} colSpan={colSpan} />
+                              {matrixListVirt.items.map((v) => {
+                                const row = matrixVisibleRows[v.index];
+                                return row ? renderMatrixRow(row) : null;
+                              })}
+                              <VirtPad height={matrixListVirt.padBottom} colSpan={colSpan} />
+                            </>
+                          );
+                        })()
                       )}
                     </tbody>
                   </table>
@@ -1273,8 +1027,425 @@ function ForecastPage() {
               })()}
             </ListCard>
           )}
-        </CardContent>
-      </Card>
+          <p className="text-xs text-muted-foreground">
+            Strict bank-assigned cash path from {formatDate(matrix.asOf)} through{" "}
+            {formatDate(matrix.endDate)} — book balances plus dated pending checks, deposits, and
+            transfers per bank.
+          </p>
+        </TabsContent>
+
+        <TabsContent value="path" className="min-w-0">
+          {forecastTab === "path" ? (
+            <>
+              <StatStrip columns={3}>
+                <StatCard
+                  label="Book cash"
+                  value={<Money amount={totalCash(data)} currency={settings.currency} />}
+                />
+                <StatCard
+                  label="Now + AR − AP"
+                  value={<Money amount={projectedCash(data)} currency={settings.currency} />}
+                  hint={`Collect ${formatMoney(openReceivables(data), settings.currency)} · pay ${formatMoney(openPayables(data), settings.currency)} · pending checks ${formatMoney(pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true }), settings.currency)}`}
+                />
+                <StatCard
+                  label={`In ${days} days`}
+                  value={<Money amount={end?.cash ?? 0} currency={settings.currency} />}
+                />
+              </StatStrip>
+              <Card className="mt-3">
+                <CardContent className="p-4 sm:p-5">
+                  <div className="flex flex-col items-center gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <p className="eyebrow">{days}-day path</p>
+                    <FilterPills
+                      value={String(days)}
+                      onChange={(v) => updateSettings({ forecastDays: parseForecastDays(v) })}
+                      label="Horizon"
+                      options={FORECAST_DAY_OPTIONS.map((n) => ({ id: String(n), label: `${n}d` }))}
+                    />
+                  </div>
+                  <Sparkline
+                    values={points.map((p) => p.cash)}
+                    dates={points.map((p) => p.date)}
+                    currency={settings.currency}
+                    className="mt-2 h-12 w-full"
+                    label={`${days}-day cash path`}
+                  />
+                </CardContent>
+              </Card>
+
+              <Card className="mt-4">
+                <CardHeader>
+                  <CardTitle>Monthly budget</CardTitle>
+                  <p className="text-sm text-muted-foreground">
+                    Applied on the first of each future month. Keep rent and payroll here so the
+                    forecast stays honest.
+                  </p>
+                </CardHeader>
+                <CardContent>
+                  <ListToolbar
+                    query={query}
+                    onQuery={setQuery}
+                    placeholder="Search name, kind, or start month…"
+                    label="Search budget items"
+                  >
+                    <ListFilters
+                      selects={[
+                        {
+                          label: "Budget",
+                          value: kindFilter,
+                          options: [
+                            { value: "all", label: "All" },
+                            { value: "outflow", label: "Outflow" },
+                            { value: "inflow", label: "Inflow" },
+                          ],
+                          onChange: (v) => setKindFilter(v as typeof kindFilter),
+                        },
+                      ]}
+                      sortValue={`${budgetSort.key}:${budgetSort.dir}`}
+                      sortOptions={BUDGET_SORT}
+                      onSort={(v) => applySortValue(budgetSort.set, v)}
+                      onClear={() => {
+                        setQuery("");
+                        setKindFilter("all");
+                        budgetSort.set("name", "asc");
+                      }}
+                    />
+                    <ListViewMenu
+                      layout={view}
+                      onLayout={setView}
+                      hiddenCount={view === "list" ? vis.hiddenCount : undefined}
+                      extra={view === "list" ? viewColumnExtra(BUDGET_CHIPS, vis) : undefined}
+                      onFitAll={view === "list" ? fitAll : undefined}
+                      onResetWidths={view === "list" ? budgetCols.resetWidths : undefined}
+                    />
+                  </ListToolbar>
+
+                  {view === "grid" ? (
+                    <CardGrid
+                      items={budgetSort.sorted}
+                      empty={emptyMessage}
+                      getId={(i) => i.id}
+                      estimateSize={160}
+                    >
+                      {(item) => {
+                        const openBudgetMenu = (e: React.MouseEvent) => {
+                          openMenu(e, [
+                            {
+                              label: "Edit budget item",
+                              icon: <Edit className="size-3.5" />,
+                              onSelect: () => openEdit(item),
+                            },
+                            "separator",
+                            ...copyMoneyEntries(item.amount, settings.currency, "monthly amount"),
+                            {
+                              label: "Copy name",
+                              icon: <Copy className="size-3.5" />,
+                              onSelect: () => void copyText(item.name, "name"),
+                            },
+                            "separator",
+                            {
+                              label: "Remove item",
+                              icon: <Trash2 className="size-3.5" />,
+                              destructive: true,
+                              onSelect: () => setDropId(item.id),
+                            },
+                          ]);
+                        };
+                        return (
+                          <div className="item-card text-left" onContextMenu={openBudgetMenu}>
+                            <button
+                              type="button"
+                              className="item-card-title block min-w-0 break-words text-left font-medium hover:underline"
+                              onClick={() => openEdit(item)}
+                            >
+                              {item.name}
+                              {budgetUntagged(item.name) ? (
+                                <span className="text-muted-foreground"> · Untagged</span>
+                              ) : null}
+                            </button>
+                            <span className="item-card-meta block break-words text-muted-foreground">
+                              {item.kind === "inflow" ? "Inflow" : "Outflow"} · from{" "}
+                              {item.startMonth}
+                            </span>
+                            <div className="item-card-footer mt-auto flex items-baseline justify-between gap-3 border-t border-border/50 pt-2">
+                              <Money
+                                amount={signedAmount(item)}
+                                currency={settings.currency}
+                                signed
+                                className="item-card-amount font-semibold tabular-nums"
+                              />
+                              <div
+                                onClick={stopOpen}
+                                onDoubleClick={stopOpen}
+                                onPointerDown={stopOpen}
+                              >
+                                <RowActions
+                                  items={[
+                                    { label: "Edit", onSelect: () => openEdit(item) },
+                                    {
+                                      label: "Remove",
+                                      onSelect: () => setDropId(item.id),
+                                      danger: true,
+                                    },
+                                  ]}
+                                />
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }}
+                    </CardGrid>
+                  ) : (
+                    <ListCard
+                      ref={pointer.bindContainer(budgetRef)}
+                      tabIndex={0}
+                      className="outline-none"
+                    >
+                      {(() => {
+                        const budgetVisibleCount =
+                          1 +
+                          (budgetVisOn.name !== false ? 1 : 0) +
+                          (budgetVisOn.kind !== false ? 1 : 0) +
+                          (budgetVisOn.start !== false ? 1 : 0) +
+                          (budgetVisOn.amount !== false ? 1 : 0);
+                        return (
+                          <table
+                            ref={budgetCols.tableRef}
+                            className="text-sm"
+                            style={listTableStyle(
+                              visibleTableWidth(budgetCols.widths, budgetVisOn),
+                            )}
+                          >
+                            <colgroup>
+                              {(Object.keys(BUDGET_COLS) as Array<keyof typeof BUDGET_COLS>)
+                                .filter((id) => budgetVisOn[id] !== false)
+                                .map((id) => (
+                                  <col
+                                    key={id}
+                                    className={listColClass(id)}
+                                    style={listColWidthStyle(id, budgetCols.widths[id], true)}
+                                    data-col={id}
+                                  />
+                                ))}
+                            </colgroup>
+                            <thead>
+                              <tr className="border-b border-border text-muted-foreground">
+                                {budgetVisOn.name !== false ? (
+                                  <SortHeader
+                                    label="Name"
+                                    column="name"
+                                    sortKey={budgetSort.key}
+                                    dir={budgetSort.dir}
+                                    onToggle={budgetSort.toggle}
+                                    width={budgetCols.widths.name}
+                                    onWidth={(n) => budgetCols.setWidth("name", n)}
+                                    onFit={() => fit("name", "Name")}
+                                    align={budgetAligns.aligns.name ?? "left"}
+                                    onAlign={(a) => budgetAligns.setAlign("name", a)}
+                                    fill
+                                  />
+                                ) : null}
+                                {budgetVisOn.kind !== false ? (
+                                  <SortHeader
+                                    label="Kind"
+                                    column="kind"
+                                    sortKey={budgetSort.key}
+                                    dir={budgetSort.dir}
+                                    onToggle={budgetSort.toggle}
+                                    width={budgetCols.widths.kind}
+                                    onWidth={(n) => budgetCols.setWidth("kind", n)}
+                                    onFit={() => fit("kind", "Kind")}
+                                    align={budgetAligns.aligns.kind ?? "center"}
+                                    onAlign={(a) => budgetAligns.setAlign("kind", a)}
+                                  />
+                                ) : null}
+                                {budgetVisOn.start !== false ? (
+                                  <SortHeader
+                                    label="From"
+                                    column="start"
+                                    sortKey={budgetSort.key}
+                                    dir={budgetSort.dir}
+                                    onToggle={budgetSort.toggle}
+                                    width={budgetCols.widths.start}
+                                    onWidth={(n) => budgetCols.setWidth("start", n)}
+                                    onFit={() => fit("start", "From")}
+                                    align={budgetAligns.aligns.start ?? "center"}
+                                    onAlign={(a) => budgetAligns.setAlign("start", a)}
+                                  />
+                                ) : null}
+                                {budgetVisOn.amount !== false ? (
+                                  <SortHeader
+                                    label="Amount"
+                                    column="amount"
+                                    sortKey={budgetSort.key}
+                                    dir={budgetSort.dir}
+                                    onToggle={budgetSort.toggle}
+                                    width={budgetCols.widths.amount}
+                                    onWidth={(n) => budgetCols.setWidth("amount", n)}
+                                    onFit={() => fit("amount", "Amount")}
+                                    align={budgetAligns.aligns.amount ?? "right"}
+                                    onAlign={(a) => budgetAligns.setAlign("amount", a)}
+                                  />
+                                ) : null}
+                                <ActionsHeader
+                                  width={budgetCols.widths.actions}
+                                  onWidth={(n) => budgetCols.setWidth("actions", n)}
+                                  onFit={() => fit("actions", "Actions")}
+                                />
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {budgetSort.sorted.length === 0 ? (
+                                <tr>
+                                  <td
+                                    colSpan={budgetVisibleCount}
+                                    className="px-4 py-10 text-center text-muted-foreground"
+                                  >
+                                    {emptyMessage}
+                                  </td>
+                                </tr>
+                              ) : (
+                                <>
+                                  <VirtPad height={listVirt.padTop} colSpan={budgetVisibleCount} />
+                                  {listVirt.items.map((v) => {
+                                    const item = budgetSort.sorted[v.index];
+                                    if (!item) return null;
+                                    return (
+                                      <tr
+                                        key={item.id}
+                                        className="border-b border-border/70 last:border-0"
+                                        data-focused={
+                                          pointer.activeId === item.id ? "true" : undefined
+                                        }
+                                        data-row-id={item.id}
+                                        aria-current={
+                                          pointer.activeId === item.id ? "true" : undefined
+                                        }
+                                        title="Double-tap, double-click, or press Enter to edit"
+                                        onClick={() => pointer.setActiveId(item.id)}
+                                        onDoubleClick={() => openEdit(item)}
+                                        onContextMenu={(e) => {
+                                          pointer.setActiveId(item.id);
+                                          openMenu(e, [
+                                            {
+                                              label: "Edit budget item",
+                                              icon: <Edit className="size-3.5" />,
+                                              onSelect: () => openEdit(item),
+                                            },
+                                            "separator",
+                                            ...copyMoneyEntries(
+                                              item.amount,
+                                              settings.currency,
+                                              "monthly amount",
+                                            ),
+                                            {
+                                              label: "Copy name",
+                                              icon: <Copy className="size-3.5" />,
+                                              onSelect: () => void copyText(item.name, "name"),
+                                            },
+                                            "separator",
+                                            {
+                                              label: "Remove item",
+                                              icon: <Trash2 className="size-3.5" />,
+                                              destructive: true,
+                                              onSelect: () => setDropId(item.id),
+                                            },
+                                          ]);
+                                        }}
+                                      >
+                                        {budgetVisOn.name !== false ? (
+                                          <td
+                                            className={cn(
+                                              "px-4 py-2",
+                                              alignClass(budgetAligns.aligns.name ?? "left"),
+                                            )}
+                                            data-col="name"
+                                            data-align={budgetAligns.aligns.name ?? "left"}
+                                          >
+                                            {item.name}
+                                            {budgetUntagged(item.name) ? (
+                                              <span className="text-muted-foreground">
+                                                {" "}
+                                                · Untagged
+                                              </span>
+                                            ) : null}
+                                          </td>
+                                        ) : null}
+                                        {budgetVisOn.kind !== false ? (
+                                          <td
+                                            className={cn(
+                                              "px-4 py-2",
+                                              alignClass(budgetAligns.aligns.kind ?? "center"),
+                                            )}
+                                            data-col="kind"
+                                            data-align={budgetAligns.aligns.kind ?? "center"}
+                                          >
+                                            {item.kind === "inflow" ? "Inflow" : "Outflow"}
+                                          </td>
+                                        ) : null}
+                                        {budgetVisOn.start !== false ? (
+                                          <td
+                                            className={cn(
+                                              "px-4 py-2",
+                                              alignClass(budgetAligns.aligns.start ?? "center"),
+                                            )}
+                                            data-col="start"
+                                            data-align={budgetAligns.aligns.start ?? "center"}
+                                          >
+                                            {item.startMonth}
+                                          </td>
+                                        ) : null}
+                                        {budgetVisOn.amount !== false ? (
+                                          <td
+                                            className={cn(
+                                              "px-4 py-2",
+                                              alignClass(budgetAligns.aligns.amount ?? "right"),
+                                            )}
+                                            data-col="amount"
+                                            data-align={budgetAligns.aligns.amount ?? "right"}
+                                          >
+                                            <Money
+                                              amount={signedAmount(item)}
+                                              currency={settings.currency}
+                                              signed
+                                            />
+                                          </td>
+                                        ) : null}
+                                        <td
+                                          className="col-actions px-4 py-2"
+                                          data-col="actions"
+                                          onClick={stopOpen}
+                                          onDoubleClick={stopOpen}
+                                          onPointerDown={stopOpen}
+                                        >
+                                          <RowActions
+                                            items={[
+                                              { label: "Edit", onSelect: () => openEdit(item) },
+                                              {
+                                                label: "Remove",
+                                                onSelect: () => setDropId(item.id),
+                                                danger: true,
+                                              },
+                                            ]}
+                                          />
+                                        </td>
+                                      </tr>
+                                    );
+                                  })}
+                                  <VirtPad
+                                    height={listVirt.padBottom}
+                                    colSpan={budgetVisibleCount}
+                                  />
+                                </>
+                              )}
+                            </tbody>
+                          </table>
+                        );
+                      })()}
+                    </ListCard>
+                  )}
+                </CardContent>
+              </Card>
             </>
           ) : null}
         </TabsContent>
@@ -1285,15 +1456,22 @@ function ForecastPage() {
           <DialogHeader>
             <DialogTitle>{editId ? "Edit budget item" : "Budget item"}</DialogTitle>
             <DialogDescription>
-              Repeats every month from the start month onward. A name shorter than one word of three letters is Untagged — the forecast can only match it by an exact amount.
+              Repeats every month from the start month onward. A name shorter than one word of three
+              letters is Untagged — the forecast can only match it by an exact amount.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
             <Field label="Name">
-              <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+              <Input
+                value={form.name}
+                onChange={(e) => setForm({ ...form, name: e.target.value })}
+              />
             </Field>
             <Field label="Direction">
-              <Select value={form.kind} onValueChange={(v) => setForm({ ...form, kind: v as "inflow" | "outflow" })}>
+              <Select
+                value={form.kind}
+                onValueChange={(v) => setForm({ ...form, kind: v as "inflow" | "outflow" })}
+              >
                 <SelectTrigger>
                   <SelectValue />
                 </SelectTrigger>
@@ -1304,7 +1482,11 @@ function ForecastPage() {
               </Select>
             </Field>
             <Field label="Monthly amount">
-              <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
+              <Input
+                value={form.amount}
+                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                inputMode="decimal"
+              />
             </Field>
             <Field label="Start month">
               <MonthInput

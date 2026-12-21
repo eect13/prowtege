@@ -2,7 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowLeftRight } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import type { CashLine } from "@/lib/finance/register";
 import { useFinanceStore } from "@/lib/finance/store";
 import type { Bank } from "@/lib/finance/types";

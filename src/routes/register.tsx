@@ -1,7 +1,19 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronDown, Printer } from "lucide-react";
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject, type Ref, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  memo,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type RefObject,
+  type Ref,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
@@ -19,7 +31,11 @@ import {
   useNarrowUi,
   usePhoneUi,
 } from "@/lib/phone-layout";
-import { cardEstimateSize, listRowEstimateSize, observeNonZeroElementRect } from "@/components/use-list-virtualizer";
+import {
+  cardEstimateSize,
+  listRowEstimateSize,
+  observeNonZeroElementRect,
+} from "@/components/use-list-virtualizer";
 import { CsvButton } from "@/components/export-menu";
 import { ListFilters } from "@/components/list-filters";
 import { Money } from "@/components/money";
@@ -45,7 +61,13 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { cashRegisterRowsFromLines } from "@/lib/finance/export";
 import { packedThrough } from "@/lib/finance/year-archive";
@@ -96,7 +118,12 @@ import {
   Filter as FilterIcon,
   Trash2 as TrashIcon,
 } from "lucide-react";
-import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
+import {
+  copyMoneyEntries,
+  copyText,
+  useContextMenu,
+  type ContextMenuEntry,
+} from "@/components/context-menu-provider";
 import { ScrollableTabStrip } from "@/components/ui/tabs";
 import { CardMoreButton } from "@/components/card-actions";
 import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
@@ -154,7 +181,8 @@ function parseColWidths(raw: unknown): ColWidths {
   const next = defaultColWidths();
   for (const key of Object.keys(next) as Array<keyof ColWidths>) {
     const value = src[key];
-    if (typeof value === "number" && Number.isFinite(value) && key !== "check") next[key] = clampCol(value);
+    if (typeof value === "number" && Number.isFinite(value) && key !== "check")
+      next[key] = clampCol(value);
   }
   return next;
 }
@@ -274,7 +302,8 @@ function RegisterPage() {
       const raw = readStoragePref(UI_KEY);
       if (raw) {
         const saved = JSON.parse(raw) as Record<string, unknown>;
-        if (!routeBankParam && typeof saved.bankFilter === "string") setBankFilter(saved.bankFilter);
+        if (!routeBankParam && typeof saved.bankFilter === "string")
+          setBankFilter(saved.bankFilter);
         if (saved.colWidths && !forceContent && !isPhoneUi()) {
           const parsed = parseColWidths(saved.colWidths);
           setColWidths(parsed);
@@ -317,19 +346,25 @@ function RegisterPage() {
   }, [uiReady, bankFilter, colWidths]);
 
   function setRegisterCols(mutate: (current: RegisterCols) => RegisterCols) {
-    patch((d) => ({
-      ...d,
-      settings: {
-        ...d.settings,
-        registerColumns: mutate(d.settings.registerColumns ?? DEFAULT_REGISTER_COLS),
-      },
-    }), "change register columns");
+    patch(
+      (d) => ({
+        ...d,
+        settings: {
+          ...d.settings,
+          registerColumns: mutate(d.settings.registerColumns ?? DEFAULT_REGISTER_COLS),
+        },
+      }),
+      "change register columns",
+    );
   }
 
   const idx = getFinanceIndex(data);
   const deferredNameFilter = useDeferredValue(nameFilter);
   const bankId = bankFilter === "all" ? undefined : bankFilter;
-  const book = useMemo(() => cashBook(data, bankId, { dateFrom, dateTo }), [data, bankId, dateFrom, dateTo]);
+  const book = useMemo(
+    () => cashBook(data, bankId, { dateFrom, dateTo }),
+    [data, bankId, dateFrom, dateTo],
+  );
   const opening = book.opening;
   const raw = book.lines;
   const filtered = useMemo(
@@ -341,7 +376,11 @@ function RegisterPage() {
   const asOf = useMemo(
     () =>
       dateFrom
-        ? { date: dateFrom, forward: opening !== bankOpen, closedThrough: book.freezeThrough || undefined }
+        ? {
+            date: dateFrom,
+            forward: opening !== bankOpen,
+            closedThrough: book.freezeThrough || undefined,
+          }
         : undefined,
     [dateFrom, opening, bankOpen, book.freezeThrough],
   );
@@ -395,14 +434,20 @@ function RegisterPage() {
     [openingRow, searching, sort.sorted],
   );
   const liveBanks = data.banks.filter((b) => !b.archived);
-  const bankLabel = bankFilter === "all" ? "All banks" : (idx.banksById.get(bankFilter)?.nickname ?? "");
+  const bankLabel =
+    bankFilter === "all" ? "All banks" : (idx.banksById.get(bankFilter)?.nickname ?? "");
   const scrollToRow = useRef<(index: number) => void>(() => {});
   const displayRef = useRef(display);
   displayRef.current = display;
   const filteredRef = useRef(filtered);
   filteredRef.current = filtered;
   const draggingLine = useMemo(
-    () => (dragging ? (display.find((l) => l.id === dragging) ?? filtered.find((l) => l.id === dragging) ?? null) : null),
+    () =>
+      dragging
+        ? (display.find((l) => l.id === dragging) ??
+          filtered.find((l) => l.id === dragging) ??
+          null)
+        : null,
     [dragging, display, filtered],
   );
   const draggingSourceId = draggingLine?.kind === "transfer" ? draggingLine.sourceId : null;
@@ -434,11 +479,19 @@ function RegisterPage() {
           return;
         }
         if (meta.dateChanged && meta.orderChanged) {
-          if (line.kind === "transfer") toast.success(`Transfer moved to ${formatDate(target.date)} — both banks.`);
-          else toast.success(`${line.number || cashLineTypeLabel(line)} moved to ${formatDate(target.date)}.`);
+          if (line.kind === "transfer")
+            toast.success(`Transfer moved to ${formatDate(target.date)} — both banks.`);
+          else
+            toast.success(
+              `${line.number || cashLineTypeLabel(line)} moved to ${formatDate(target.date)}.`,
+            );
         } else if (meta.dateChanged) {
-          if (line.kind === "transfer") toast.success(`Transfer moved to ${formatDate(target.date)} — both banks.`);
-          else toast.success(`${line.number || cashLineTypeLabel(line)} moved to ${formatDate(target.date)}.`);
+          if (line.kind === "transfer")
+            toast.success(`Transfer moved to ${formatDate(target.date)} — both banks.`);
+          else
+            toast.success(
+              `${line.number || cashLineTypeLabel(line)} moved to ${formatDate(target.date)}.`,
+            );
         } else {
           toast.success("Passbook order updated.");
         }
@@ -454,7 +507,12 @@ function RegisterPage() {
       if (!line.reassignable || line.bankId === nextBankId) return;
       const dest = banksRef.current.find((b) => b.id === nextBankId);
       try {
-        reassignCashBank({ kind: line.kind, sourceId: line.sourceId, bankId: nextBankId, fromBankId: line.bankId });
+        reassignCashBank({
+          kind: line.kind,
+          sourceId: line.sourceId,
+          bankId: nextBankId,
+          fromBankId: line.bankId,
+        });
         toast.success(`${line.party} moved to ${dest?.nickname ?? "bank"}.`);
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Could not swap bank.");
@@ -491,14 +549,25 @@ function RegisterPage() {
 
   const cycleRecon = useCallback(
     (line: CashLine) => {
-      if (line.kind === "opening" || line.status === "voided" || line.status === "bounced" || line.status === "void") return;
+      if (
+        line.kind === "opening" ||
+        line.status === "voided" ||
+        line.status === "bounced" ||
+        line.status === "void"
+      )
+        return;
       if (line.recon === "reconciled") {
         toast.error("On a finished statement. Undo that rec to change it.");
         return;
       }
       const next = line.recon === "cleared" ? "pending" : "cleared";
       try {
-        setCashRecon({ kind: line.kind, sourceId: line.sourceId, bankId: line.bankId, recon: next });
+        setCashRecon({
+          kind: line.kind,
+          sourceId: line.sourceId,
+          bankId: line.bankId,
+          recon: next,
+        });
         toast.success(next === "cleared" ? "Cleared." : "Pending.");
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "Could not update status.");
@@ -571,7 +640,11 @@ function RegisterPage() {
   const setActiveId = kb.setFocusedId;
 
   const resolveLine = useCallback((id: string) => {
-    return displayRef.current.find((l) => l.id === id) ?? filteredRef.current.find((l) => l.id === id) ?? null;
+    return (
+      displayRef.current.find((l) => l.id === id) ??
+      filteredRef.current.find((l) => l.id === id) ??
+      null
+    );
   }, []);
 
   useEffect(() => {
@@ -598,7 +671,9 @@ function RegisterPage() {
   });
 
   function targets(ids: string[]) {
-    return deletable.filter((l) => ids.includes(l.id)).map((l) => ({ kind: l.kind, sourceId: l.sourceId }));
+    return deletable
+      .filter((l) => ids.includes(l.id))
+      .map((l) => ({ kind: l.kind, sourceId: l.sourceId }));
   }
 
   function runDelete(mode: "all" | "selected") {
@@ -626,13 +701,19 @@ function RegisterPage() {
       wide
       actions={
         <>
-          <CsvButton filename="bank-register.csv" rows={() => cashRegisterRowsFromLines(data, display)} visible={cols} />
+          <CsvButton
+            filename="bank-register.csv"
+            rows={() => cashRegisterRowsFromLines(data, display)}
+            visible={cols}
+          />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
           </Button>
           <Button asChild variant="outline" className="hidden xl:inline-flex">
-            <Link to="/reconcile" search={bankId ? { bank: bankId } : undefined}>Reconcile</Link>
+            <Link to="/reconcile" search={bankId ? { bank: bankId } : undefined}>
+              Reconcile
+            </Link>
           </Button>
           <Button asChild variant="outline" className="hidden xl:inline-flex">
             <Link to="/checks">Issue check</Link>
@@ -649,7 +730,9 @@ function RegisterPage() {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuItem asChild>
-                <Link to="/reconcile" search={bankId ? { bank: bankId } : undefined}>Reconcile</Link>
+                <Link to="/reconcile" search={bankId ? { bank: bankId } : undefined}>
+                  Reconcile
+                </Link>
               </DropdownMenuItem>
               <DropdownMenuItem asChild>
                 <Link to="/checks">Issue check</Link>
@@ -661,9 +744,10 @@ function RegisterPage() {
           </DropdownMenu>
           {(() => {
             const activeBankObj = bankId ? data.banks.find((b) => b.id === bankId) : undefined;
-            const parentBank = activeBankObj?.isSafekeeping && activeBankObj.parentBankId
-              ? data.banks.find((b) => b.id === activeBankObj.parentBankId && !b.archived)
-              : undefined;
+            const parentBank =
+              activeBankObj?.isSafekeeping && activeBankObj.parentBankId
+                ? data.banks.find((b) => b.id === activeBankObj.parentBankId && !b.archived)
+                : undefined;
             if (!activeBankObj || !parentBank) return null;
             return (
               <Button
@@ -683,7 +767,11 @@ function RegisterPage() {
               </Button>
             );
           })()}
-          <RegisterPost defaultBankId={bankId} edit={editLine} onClearEdit={() => setEditLine(null)} />
+          <RegisterPost
+            defaultBankId={bankId}
+            edit={editLine}
+            onClearEdit={() => setEditLine(null)}
+          />
         </>
       }
     >
@@ -710,157 +798,192 @@ function RegisterPage() {
           bankFilter={bankFilter}
           onSelectBank={setBankFilter}
         />
-        {bankId ? (() => {
-          const b = data.banks.find((x) => x.id === bankId);
-          if (!b) return null;
-          return (
-            <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 text-xs">
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="font-semibold text-foreground">{b.name}</span>
-                {b.isSafekeeping ? (
-                  <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">SK</span>
-                ) : null}
-                <span className="truncate text-muted-foreground">#{b.accountNumber}</span>
-              </div>
-              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
-                <span className="text-muted-foreground">
-                  Opening <Money amount={opening} currency={data.settings.currency} className="inline font-medium text-foreground" />
-                </span>
-                <span className="text-muted-foreground">
-                  Ending <Money amount={ending} currency={data.settings.currency} className="inline font-semibold text-foreground" />
-                </span>
-              </div>
-            </div>
-          );
-        })() : null}
-      <section className="register-summary flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-center text-xs sm:justify-start sm:text-left">
-        <span>
-          In <Money amount={stats.inflow} currency={data.settings.currency} className="text-credit font-medium" />
-        </span>
-        <span>
-          Out <Money amount={stats.outflow} currency={data.settings.currency} className="text-debit font-medium" />
-        </span>
-        <span>
-          Last balance <Money amount={ending} currency={data.settings.currency} className="font-medium" />
-        </span>
-        <span className="text-muted-foreground tabular-nums">
-          {dataRows.length} {dataRows.length === 1 ? "line" : "lines"}
-        </span>
-        {dateFrom || dateTo ? (
-          <span className="text-muted-foreground">
-            {dateFrom ? formatShortDate(dateFrom) : "…"} – {dateTo ? formatShortDate(dateTo) : "…"}
-          </span>
-        ) : null}
-      </section>
-
-      <div className="register-sticky-chrome">
-      <div className="register-toolbar">
-        <Input
-          value={nameFilter}
-          onChange={(e) => setNameFilter(e.target.value)}
-          placeholder="Payee, number, memo"
-          aria-label="Search register"
-          className="register-toolbar-search h-11 min-h-11"
-        />
-        <div className="register-toolbar-actions">
-          <RegisterFilters
-            typeFilter={typeFilter}
-            direction={direction}
-            datePreset={datePreset}
-            dateFrom={dateFrom}
-            dateTo={dateTo}
-            sortValue={`${sort.key}:${sort.dir}`}
-            onType={setTypeFilter}
-            onDirection={setDirection}
-            onPreset={applyPreset}
-            onDateFrom={setDateFrom}
-            onDateTo={setDateTo}
-            onSort={(v) => {
-              if (dragOn) {
-                sort.set("passbook", "asc");
-                toast.message("Passbook order while Move dates is on.");
-                return;
-              }
-              const [key, dir] = v.split(":");
-              sort.set(key ?? "passbook", dir === "desc" ? "desc" : "asc");
-            }}
-            onClear={() => {
-              setTypeFilter("all");
-              setDirection("all");
-              applyPreset("month");
-            }}
-          />
-          <ListViewMenu
-            layout={phoneLayout}
-            onLayout={(next) => {
-              setPhoneLayout(next);
-              writePhoneLayout(REGISTER_PHONE_LAYOUT_KEY, next);
-            }}
-            hiddenCount={REGISTER_COLS.filter((col) => !cols[col.id]).length}
-            lead={
-              <div className="mb-3 flex min-h-10 items-center justify-between gap-3">
-                <div className="min-w-0">
-                  <Label htmlFor="drag-dates" className="text-sm">
-                    Move dates
-                  </Label>
-                  <p className="text-[0.7rem] text-muted-foreground">
-                    {isPhoneUi()
-                      ? "Drag above/below a row (same-day order or new date)"
-                      : "Drag above/below a row — passbook order + date"}
-                  </p>
+        {bankId
+          ? (() => {
+              const b = data.banks.find((x) => x.id === bankId);
+              if (!b) return null;
+              return (
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/35 px-3 py-2 text-xs">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="font-semibold text-foreground">{b.name}</span>
+                    {b.isSafekeeping ? (
+                      <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                        SK
+                      </span>
+                    ) : null}
+                    <span className="truncate text-muted-foreground">#{b.accountNumber}</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 tabular-nums">
+                    <span className="text-muted-foreground">
+                      Opening{" "}
+                      <Money
+                        amount={opening}
+                        currency={data.settings.currency}
+                        className="inline font-medium text-foreground"
+                      />
+                    </span>
+                    <span className="text-muted-foreground">
+                      Ending{" "}
+                      <Money
+                        amount={ending}
+                        currency={data.settings.currency}
+                        className="inline font-semibold text-foreground"
+                      />
+                    </span>
+                  </div>
                 </div>
-                <Switch
-                  id="drag-dates"
-                  checked={dragOn}
-                  onCheckedChange={(on) => {
-                    setDragOn(on);
-                    if (on) sort.set("passbook", "asc");
-                    if (!on) {
-                      setDragging(null);
-                      setOverPlace(null);
-                      setOverRow(null);
-                      phoneMove.clear();
-                    }
-                  }}
-                />
-              </div>
-            }
-            extra={
-              <>
-                <ColumnChips
-                  cols={cols}
-                  onToggle={(id) => setRegisterCols((current) => toggleRegisterCol(current, id as typeof REGISTER_COLS[number]["id"]))}
-                  onShowAll={() => setRegisterCols(() => ({ ...DEFAULT_REGISTER_COLS }))}
-                />
-                {phoneLayout !== "grid" ? (
-                  <p className="mt-2 text-[0.7rem] text-muted-foreground">
-                    Right-click or long-press a column header: align left / center / right. Smart Gestalt defaults apply; prefs persist.
-                  </p>
-                ) : null}
-              </>
-            }
-            onFitAll={phoneLayout !== "grid" ? () => fitAllRef.current?.() : undefined}
-            onResetWidths={phoneLayout !== "grid" ? resetRegisterWidths : undefined}
-          />
-        </div>
-      </div>
+              );
+            })()
+          : null}
+        <section className="register-summary flex flex-wrap items-center justify-center gap-x-5 gap-y-1 text-center text-xs sm:justify-start sm:text-left">
+          <span>
+            In{" "}
+            <Money
+              amount={stats.inflow}
+              currency={data.settings.currency}
+              className="text-credit font-medium"
+            />
+          </span>
+          <span>
+            Out{" "}
+            <Money
+              amount={stats.outflow}
+              currency={data.settings.currency}
+              className="text-debit font-medium"
+            />
+          </span>
+          <span>
+            Last balance{" "}
+            <Money amount={ending} currency={data.settings.currency} className="font-medium" />
+          </span>
+          <span className="text-muted-foreground tabular-nums">
+            {dataRows.length} {dataRows.length === 1 ? "line" : "lines"}
+          </span>
+          {dateFrom || dateTo ? (
+            <span className="text-muted-foreground">
+              {dateFrom ? formatShortDate(dateFrom) : "…"} –{" "}
+              {dateTo ? formatShortDate(dateTo) : "…"}
+            </span>
+          ) : null}
+        </section>
 
-      <p className="mb-2 text-center text-xs text-muted-foreground no-print register-count-hint">
-        {dataRows.length} {dataRows.length === 1 ? "entry" : "entries"}
-        {searching ? " match" : ""}
-        {selectedIds.length ? ` · ${selectedIds.length} selected` : ""}
-        <span className="hidden sm:inline">
-          {selectedIds.length ? "" : " · tick to delete or reassign bank — finished statements stay locked"}
-        </span>
-      </p>
-      </div>
+        <div className="register-sticky-chrome">
+          <div className="register-toolbar">
+            <Input
+              value={nameFilter}
+              onChange={(e) => setNameFilter(e.target.value)}
+              placeholder="Payee, number, memo"
+              aria-label="Search register"
+              className="register-toolbar-search h-11 min-h-11"
+            />
+            <div className="register-toolbar-actions">
+              <RegisterFilters
+                typeFilter={typeFilter}
+                direction={direction}
+                datePreset={datePreset}
+                dateFrom={dateFrom}
+                dateTo={dateTo}
+                sortValue={`${sort.key}:${sort.dir}`}
+                onType={setTypeFilter}
+                onDirection={setDirection}
+                onPreset={applyPreset}
+                onDateFrom={setDateFrom}
+                onDateTo={setDateTo}
+                onSort={(v) => {
+                  if (dragOn) {
+                    sort.set("passbook", "asc");
+                    toast.message("Passbook order while Move dates is on.");
+                    return;
+                  }
+                  const [key, dir] = v.split(":");
+                  sort.set(key ?? "passbook", dir === "desc" ? "desc" : "asc");
+                }}
+                onClear={() => {
+                  setTypeFilter("all");
+                  setDirection("all");
+                  applyPreset("month");
+                }}
+              />
+              <ListViewMenu
+                layout={phoneLayout}
+                onLayout={(next) => {
+                  setPhoneLayout(next);
+                  writePhoneLayout(REGISTER_PHONE_LAYOUT_KEY, next);
+                }}
+                hiddenCount={REGISTER_COLS.filter((col) => !cols[col.id]).length}
+                lead={
+                  <div className="mb-3 flex min-h-10 items-center justify-between gap-3">
+                    <div className="min-w-0">
+                      <Label htmlFor="drag-dates" className="text-sm">
+                        Move dates
+                      </Label>
+                      <p className="text-[0.7rem] text-muted-foreground">
+                        {isPhoneUi()
+                          ? "Drag above/below a row (same-day order or new date)"
+                          : "Drag above/below a row — passbook order + date"}
+                      </p>
+                    </div>
+                    <Switch
+                      id="drag-dates"
+                      checked={dragOn}
+                      onCheckedChange={(on) => {
+                        setDragOn(on);
+                        if (on) sort.set("passbook", "asc");
+                        if (!on) {
+                          setDragging(null);
+                          setOverPlace(null);
+                          setOverRow(null);
+                          phoneMove.clear();
+                        }
+                      }}
+                    />
+                  </div>
+                }
+                extra={
+                  <>
+                    <ColumnChips
+                      cols={cols}
+                      onToggle={(id) =>
+                        setRegisterCols((current) =>
+                          toggleRegisterCol(current, id as (typeof REGISTER_COLS)[number]["id"]),
+                        )
+                      }
+                      onShowAll={() => setRegisterCols(() => ({ ...DEFAULT_REGISTER_COLS }))}
+                    />
+                    {phoneLayout !== "grid" ? (
+                      <p className="mt-2 text-[0.7rem] text-muted-foreground">
+                        Right-click or long-press a column header: align left / center / right.
+                        Smart Gestalt defaults apply; prefs persist.
+                      </p>
+                    ) : null}
+                  </>
+                }
+                onFitAll={phoneLayout !== "grid" ? () => fitAllRef.current?.() : undefined}
+                onResetWidths={phoneLayout !== "grid" ? resetRegisterWidths : undefined}
+              />
+            </div>
+          </div>
+
+          <p className="mb-2 text-center text-xs text-muted-foreground no-print register-count-hint">
+            {dataRows.length} {dataRows.length === 1 ? "entry" : "entries"}
+            {searching ? " match" : ""}
+            {selectedIds.length ? ` · ${selectedIds.length} selected` : ""}
+            <span className="hidden sm:inline">
+              {selectedIds.length
+                ? ""
+                : " · tick to delete or reassign bank — finished statements stay locked"}
+            </span>
+          </p>
+        </div>
       </div>
 
       <div style={{ ["--register-font" as string]: `${fontSize}px` }}>
         {display.length === 0 ? (
           <div className="phone-empty no-print mb-3">
             <p className="text-sm font-medium">No register lines in this view</p>
-            <p className="mt-1 text-xs text-muted-foreground">Widen the date range, clear filters, or post a check.</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Widen the date range, clear filters, or post a check.
+            </p>
             <div className="mt-3 flex flex-wrap justify-center gap-2">
               <Button asChild size="sm">
                 <Link to="/checks">Issue check</Link>
@@ -931,7 +1054,9 @@ function RegisterPage() {
       {selectedIds.length > 0 ? (
         <div className="register-select-bar no-print mt-3">
           <div className="register-select-bar-inner mx-auto flex w-full max-w-5xl flex-wrap items-center gap-2">
-            <span className="text-sm font-medium tabular-nums shrink-0">{selectedIds.length} selected</span>
+            <span className="text-sm font-medium tabular-nums shrink-0">
+              {selectedIds.length} selected
+            </span>
             <RegisterSwap
               banks={data.banks}
               lines={filtered}
@@ -943,7 +1068,12 @@ function RegisterPage() {
             <Button size="sm" variant="ghost" className="shrink-0" onClick={() => setSelected([])}>
               Clear
             </Button>
-            <Button size="sm" variant="destructive" className="shrink-0" onClick={() => setConfirm("selected")}>
+            <Button
+              size="sm"
+              variant="destructive"
+              className="shrink-0"
+              onClick={() => setConfirm("selected")}
+            >
               Delete
             </Button>
           </div>
@@ -1127,7 +1257,12 @@ function RegisterFilters({
       onDateTo={onDateTo}
       defaultPreset="month"
       selects={[
-        { label: "Type", value: typeFilter, options: TYPE_FILTERS, onChange: (v) => onType(v as CashTypeFilter) },
+        {
+          label: "Type",
+          value: typeFilter,
+          options: TYPE_FILTERS,
+          onChange: (v) => onType(v as CashTypeFilter),
+        },
         {
           label: "Direction",
           value: direction,
@@ -1147,7 +1282,13 @@ function RegisterFilters({
   );
 }
 
-type BankLite = { id: string; nickname: string; archived?: boolean; isSafekeeping?: boolean; parentBankId?: string };
+type BankLite = {
+  id: string;
+  nickname: string;
+  archived?: boolean;
+  isSafekeeping?: boolean;
+  parentBankId?: string;
+};
 
 function RegisterTable({
   lines,
@@ -1236,14 +1377,15 @@ function RegisterTable({
   const routerNavigate = useRouterNavigate();
   const wrapRef = useRef<HTMLDivElement>(null);
   const [scrollMargin, setScrollMargin] = useState(0);
-  const colAlignIds = useMemo(() => REGISTER_COLS.map((c) => c.id) as Array<(typeof REGISTER_COLS)[number]["id"]>, []);
+  const colAlignIds = useMemo(
+    () => REGISTER_COLS.map((c) => c.id) as Array<(typeof REGISTER_COLS)[number]["id"]>,
+    [],
+  );
   const colAligns = useColAligns("prowtege-register-col-aligns", colAlignIds);
   const phone = usePhoneUi();
   const narrow = useNarrowUi();
   const cardMode = phoneLayout === "grid";
-  const rowEstimate = cardMode
-    ? cardEstimateSize(narrow ? 132 : 148)
-    : listRowEstimateSize(narrow);
+  const rowEstimate = cardMode ? cardEstimateSize(narrow ? 132 : 148) : listRowEstimateSize(narrow);
   const keyRef = useRef<(i: number) => string | number>((i) => lines[i]?.id ?? i);
   keyRef.current = (i) => lines[i]?.id ?? i;
   const sizeRef = useRef(rowEstimate);
@@ -1361,29 +1503,41 @@ function RegisterTable({
               {
                 id: "check-status",
                 label: "Check status",
-                children: (["pending", "cleared", "bounced", "voided"] as CheckStatus[]).map((st) => ({
-                  id: `chk-${st}`,
-                  label: st[0].toUpperCase() + st.slice(1),
-                  checked: line.status === st,
-                  onSelect: () => onSetCheckStatus(line, st),
-                })),
+                children: (["pending", "cleared", "bounced", "voided"] as CheckStatus[]).map(
+                  (st) => ({
+                    id: `chk-${st}`,
+                    label: st[0].toUpperCase() + st.slice(1),
+                    checked: line.status === st,
+                    onSelect: () => onSetCheckStatus(line, st),
+                  }),
+                ),
               },
             ]
           : line.kind !== "check"
             ? [
                 {
                   id: "toggle-recon",
-                  label: line.recon === "cleared" ? "Mark pending" : line.recon === "reconciled" ? "Reconciled (unlock in Reconcile)" : "Mark cleared",
+                  label:
+                    line.recon === "cleared"
+                      ? "Mark pending"
+                      : line.recon === "reconciled"
+                        ? "Reconciled (unlock in Reconcile)"
+                        : "Mark cleared",
                   disabled: locked,
                   onSelect: () => onCycleRecon(line),
                 },
               ]
             : []),
-        ...((line.kind === "receipt" || line.kind === "payment") && line.status !== "void" && !locked
+        ...((line.kind === "receipt" || line.kind === "payment") &&
+        line.status !== "void" &&
+        !locked
           ? [
               {
                 id: "void-receipt",
-                label: line.kind === "payment" ? "Void payment" : `Void ${cashLineTypeLabel(line).toLowerCase()}`,
+                label:
+                  line.kind === "payment"
+                    ? "Void payment"
+                    : `Void ${cashLineTypeLabel(line).toLowerCase()}`,
                 destructive: true,
                 onSelect: () => onReceiptAction(line, "void"),
               },
@@ -1445,8 +1599,26 @@ function RegisterTable({
           : []),
         "separator",
         ...copyMoneyEntries(amt, currency, line.payment ? "payment" : "deposit"),
-        ...(line.party ? [{ id: "copy-party", label: "Copy payee", icon: <CopyIcon className="size-3.5" />, onSelect: () => void copyText(line.party, "payee") }] : []),
-        ...(line.number ? [{ id: "copy-num", label: "Copy reference #", icon: <CopyIcon className="size-3.5" />, onSelect: () => void copyText(line.number, "reference number") }] : []),
+        ...(line.party
+          ? [
+              {
+                id: "copy-party",
+                label: "Copy payee",
+                icon: <CopyIcon className="size-3.5" />,
+                onSelect: () => void copyText(line.party, "payee"),
+              },
+            ]
+          : []),
+        ...(line.number
+          ? [
+              {
+                id: "copy-num",
+                label: "Copy reference #",
+                icon: <CopyIcon className="size-3.5" />,
+                onSelect: () => void copyText(line.number, "reference number"),
+              },
+            ]
+          : []),
         ...(line.sourceId && !locked
           ? [
               "separator" as const,
@@ -1462,7 +1634,25 @@ function RegisterTable({
       ];
       openMenu(e, items);
     },
-    [banks, currency, lines, moveLineStep, onActivate, onAskDelete, onCycleRecon, onFilterPayee, onOpen, onReceiptAction, onSetCheckStatus, onSwap, onToggle, openMenu, routerNavigate, selected, sortKey],
+    [
+      banks,
+      currency,
+      lines,
+      moveLineStep,
+      onActivate,
+      onAskDelete,
+      onCycleRecon,
+      onFilterPayee,
+      onOpen,
+      onReceiptAction,
+      onSetCheckStatus,
+      onSwap,
+      onToggle,
+      openMenu,
+      routerNavigate,
+      selected,
+      sortKey,
+    ],
   );
   scrollToRow.current = (index) => {
     virtualizer.scrollToIndex(index, { align: "auto" });
@@ -1540,10 +1730,13 @@ function RegisterTable({
   const first = vItems[0];
   const last = vItems[vItems.length - 1];
   const padTop = first ? Math.max(0, first.start - scrollMargin) : 0;
-  const padBottom = last ? Math.max(0, virtualizer.getTotalSize() - Math.max(0, last.end - scrollMargin)) : 0;
+  const padBottom = last
+    ? Math.max(0, virtualizer.getTotalSize() - Math.max(0, last.end - scrollMargin))
+    : 0;
   const hidden = REGISTER_COLS.filter((col) => !cols[col.id]);
   const tableWidth =
-    colWidths.check + REGISTER_COLS.reduce((sum, col) => sum + (cols[col.id] ? colWidths[col.id] : 0), 0);
+    colWidths.check +
+    REGISTER_COLS.reduce((sum, col) => sum + (cols[col.id] ? colWidths[col.id] : 0), 0);
   const firstLabel = REGISTER_COLS.find(
     (col) => cols[col.id] && col.id !== "payment" && col.id !== "deposit" && col.id !== "balance",
   )?.id;
@@ -1590,20 +1783,30 @@ function RegisterTable({
             checked={allOn}
             indeterminate={someOn}
             locked={!hasSelectable}
-            onLockedClick={() => toast.error("On a finished statement. Undo that rec to change this line.")}
+            onLockedClick={() =>
+              toast.error("On a finished statement. Undo that rec to change this line.")
+            }
             onChange={(on) => onToggleAll(on)}
             label="Select all"
           />
           <span className="text-xs text-muted-foreground">Select</span>
         </span>
         <span className="text-xs text-muted-foreground tabular-nums">
-          Balance <Money amount={lastBalance} currency={currency} className="inline font-medium text-foreground" copyable copyLabel="ending balance" />
+          Balance{" "}
+          <Money
+            amount={lastBalance}
+            currency={currency}
+            className="inline font-medium text-foreground"
+            copyable
+            copyLabel="ending balance"
+          />
         </span>
       </div>
     );
     const moveHint = dragOn ? (
       <p className="phone-card-meta mb-2 text-muted-foreground no-print">
-        Move on: drag a grip above or below another row (same day reorders; other day adopts that date).
+        Move on: drag a grip above or below another row (same day reorders; other day adopts that
+        date).
       </p>
     ) : null;
 
@@ -1680,232 +1883,299 @@ function RegisterTable({
           {toolbar}
           {moveHint}
           <div className="list-card register-phone-table min-w-0">
-          <div
-            ref={kbBindContainer(wrapRef)}
-            tabIndex={0}
-            className="list-grid min-w-0 outline-none"
-            onMouseDown={(e) => {
-              const t = e.target as HTMLElement | null;
-              if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
-              (e.currentTarget as HTMLElement).focus({ preventScroll: true });
-            }}
-          >
-            <table style={{ width: "max-content", minWidth: phoneListMinWidth }}>
-              <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="col-check w-10 px-0 py-2.5 no-print whitespace-nowrap" aria-label="Select" />
-                  {dragOn ? <th className="w-9 px-1 py-2.5 no-print whitespace-nowrap" aria-label="Move" /> : null}
-                  {visibleCols.map((col) => (
-                    <SortHeader
-                      key={col.id}
-                      compact
-                      label={COL_LABELS[col.id]}
-                      column={col.id}
-                      sortable={col.id !== "status"}
-                      sortKey={sortKey}
-                      dir={sortDir}
-                      onToggle={requestSort}
-                      align={colAligns.aligns[col.id] ?? "center"}
-                      onAlign={(a) => colAligns.setAlign(col.id, a)}
-                      {...resizeProps(col.id)}
-                      className="whitespace-nowrap px-2"
+            <div
+              ref={kbBindContainer(wrapRef)}
+              tabIndex={0}
+              className="list-grid min-w-0 outline-none"
+              onMouseDown={(e) => {
+                const t = e.target as HTMLElement | null;
+                if (t?.closest("input, textarea, select, button, a, [role='checkbox']")) return;
+                (e.currentTarget as HTMLElement).focus({ preventScroll: true });
+              }}
+            >
+              <table style={{ width: "max-content", minWidth: phoneListMinWidth }}>
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    <th
+                      className="col-check w-10 px-0 py-2.5 no-print whitespace-nowrap"
+                      aria-label="Select"
                     />
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {padTop > 0 ? (
-                  <tr aria-hidden className="register-virt-pad">
-                    <td colSpan={1 + (dragOn ? 1 : 0) + visibleCols.length} style={{ height: padTop, padding: 0, border: 0, background: "transparent" }} />
+                    {dragOn ? (
+                      <th
+                        className="w-9 px-1 py-2.5 no-print whitespace-nowrap"
+                        aria-label="Move"
+                      />
+                    ) : null}
+                    {visibleCols.map((col) => (
+                      <SortHeader
+                        key={col.id}
+                        compact
+                        label={COL_LABELS[col.id]}
+                        column={col.id}
+                        sortable={col.id !== "status"}
+                        sortKey={sortKey}
+                        dir={sortDir}
+                        onToggle={requestSort}
+                        align={colAligns.aligns[col.id] ?? "center"}
+                        onAlign={(a) => colAligns.setAlign(col.id, a)}
+                        {...resizeProps(col.id)}
+                        className="whitespace-nowrap px-2"
+                      />
+                    ))}
                   </tr>
-                ) : null}
-                {vItems.map((item) => {
-                  const line = lines[item.index];
-                  if (!line) return null;
-                  const isOpening = line.kind === "opening";
-                  const locked = line.recon === "reconciled";
-                  const isOn = selected.has(line.id);
-                  const canDrag = dragOn && line.reschedulable;
-                  const isDragging = dragging === line.id || isTransferMate(line, draggingSourceId);
-                  return (
-                    <tr
-                      key={line.id}
-                      ref={virtualizer.measureElement}
-                      data-index={item.index}
-                      data-move-row={dragOn && !isOpening ? line.id : undefined}
-                      data-move-row-date={dragOn && !isOpening ? line.date : undefined}
-                      data-dragging={isDragging ? "true" : undefined}
-                      data-drop-place={overRow === line.id && dragOn ? overPlace ?? undefined : undefined}
-                      data-opening={isOpening ? "true" : undefined}
-                      data-focused={!isOpening && activeId === line.id ? "true" : undefined}
-                      data-row-id={isOpening ? undefined : line.id}
-                      aria-current={!isOpening && activeId === line.id ? "true" : undefined}
-                      data-selected={!isOpening && isOn ? "true" : undefined}
-                      className={cn(
-                        "border-b border-border/70 last:border-0 touch-manipulation",
-                        isDragging && "ring-1 ring-inset ring-primary opacity-60",
-                        overRow === line.id && dragOn && "bg-accent/50",
-                      )}
-                      onClick={() => {
-                        if (isOpening) return;
-                        if (dragOn && dragging) return;
-                        onActivate(line.id);
-                        if (phone) onOpen(line);
-                      }}
-                      onDoubleClick={() => {
-                        if (isOpening || phone) return;
-                        if (dragOn && dragging) return;
-                        onOpen(line);
-                      }}
-                      onContextMenu={(e) => openLineMenu(e, line)}
-                      title={
-                        isOpening
-                          ? undefined
-                          : phone
-                            ? "Tap to open and edit"
-                            : "Double-tap or double-click to open"
-                      }
-                    >
+                </thead>
+                <tbody>
+                  {padTop > 0 ? (
+                    <tr aria-hidden className="register-virt-pad">
                       <td
-                        className="col-check px-0 py-3 no-print"
-                        onClick={(e) => e.stopPropagation()}
-                        onDoubleClick={(e) => e.stopPropagation()}
-                        onPointerDown={(e) => e.stopPropagation()}
-                      >
-                        {isOpening ? (
-                          <span className="inline-block size-8" />
-                        ) : (
-                          <ShopTick
-                            checked={isOn}
-                            locked={locked}
-                            onChange={() => onToggle(line.id)}
-                            label={`Select ${line.party}`}
-                          />
+                        colSpan={1 + (dragOn ? 1 : 0) + visibleCols.length}
+                        style={{ height: padTop, padding: 0, border: 0, background: "transparent" }}
+                      />
+                    </tr>
+                  ) : null}
+                  {vItems.map((item) => {
+                    const line = lines[item.index];
+                    if (!line) return null;
+                    const isOpening = line.kind === "opening";
+                    const locked = line.recon === "reconciled";
+                    const isOn = selected.has(line.id);
+                    const canDrag = dragOn && line.reschedulable;
+                    const isDragging =
+                      dragging === line.id || isTransferMate(line, draggingSourceId);
+                    return (
+                      <tr
+                        key={line.id}
+                        ref={virtualizer.measureElement}
+                        data-index={item.index}
+                        data-move-row={dragOn && !isOpening ? line.id : undefined}
+                        data-move-row-date={dragOn && !isOpening ? line.date : undefined}
+                        data-dragging={isDragging ? "true" : undefined}
+                        data-drop-place={
+                          overRow === line.id && dragOn ? (overPlace ?? undefined) : undefined
+                        }
+                        data-opening={isOpening ? "true" : undefined}
+                        data-focused={!isOpening && activeId === line.id ? "true" : undefined}
+                        data-row-id={isOpening ? undefined : line.id}
+                        aria-current={!isOpening && activeId === line.id ? "true" : undefined}
+                        data-selected={!isOpening && isOn ? "true" : undefined}
+                        className={cn(
+                          "border-b border-border/70 last:border-0 touch-manipulation",
+                          isDragging && "ring-1 ring-inset ring-primary opacity-60",
+                          overRow === line.id && dragOn && "bg-accent/50",
                         )}
-                      </td>
-                      {dragOn ? (
+                        onClick={() => {
+                          if (isOpening) return;
+                          if (dragOn && dragging) return;
+                          onActivate(line.id);
+                          if (phone) onOpen(line);
+                        }}
+                        onDoubleClick={() => {
+                          if (isOpening || phone) return;
+                          if (dragOn && dragging) return;
+                          onOpen(line);
+                        }}
+                        onContextMenu={(e) => openLineMenu(e, line)}
+                        title={
+                          isOpening
+                            ? undefined
+                            : phone
+                              ? "Tap to open and edit"
+                              : "Double-tap or double-click to open"
+                        }
+                      >
                         <td
-                          className="px-1 py-3 no-print"
+                          className="col-check px-0 py-3 no-print"
                           onClick={(e) => e.stopPropagation()}
+                          onDoubleClick={(e) => e.stopPropagation()}
                           onPointerDown={(e) => e.stopPropagation()}
                         >
-                          {canDrag ? (
-                            <button
-                              type="button"
-                              className={cn(
-                                "register-phone-grip inline-flex size-8 items-center justify-center rounded-md border border-border text-muted-foreground",
-                                isDragging && "border-primary bg-primary/10 text-foreground",
-                              )}
-                              aria-label="Drag to rearrange"
-                              aria-pressed={isDragging}
-                              onPointerDown={(e) => {
-                                e.stopPropagation();
-                                onPhoneMoveGrip(line.id, e);
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <DragHandle enabled className="pointer-events-none" />
-                            </button>
+                          {isOpening ? (
+                            <span className="inline-block size-8" />
                           ) : (
-                            <button
-                              type="button"
-                              className="register-phone-grip inline-flex size-8 items-center justify-center rounded-md border border-border/50 text-muted-foreground/50"
-                              aria-label="Date locked — can't move"
-                              onPointerDown={(e) => {
-                                e.stopPropagation();
-                              }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toast.error("Reconciled or locked lines can't move.");
-                              }}
-                            >
-                              <DragHandle enabled className="pointer-events-none opacity-50" />
-                            </button>
+                            <ShopTick
+                              checked={isOn}
+                              locked={locked}
+                              onChange={() => onToggle(line.id)}
+                              label={`Select ${line.party}`}
+                            />
                           )}
                         </td>
-                      ) : null}
-                      {visibleCols.map((col) => {
-                        const a = colAligns.aligns[col.id] ?? "center";
-                        const interactiveCell =
-                          col.id === "status" || (col.id === "bank" && !isOpening && line.reassignable);
+                        {dragOn ? (
+                          <td
+                            className="px-1 py-3 no-print"
+                            onClick={(e) => e.stopPropagation()}
+                            onPointerDown={(e) => e.stopPropagation()}
+                          >
+                            {canDrag ? (
+                              <button
+                                type="button"
+                                className={cn(
+                                  "register-phone-grip inline-flex size-8 items-center justify-center rounded-md border border-border text-muted-foreground",
+                                  isDragging && "border-primary bg-primary/10 text-foreground",
+                                )}
+                                aria-label="Drag to rearrange"
+                                aria-pressed={isDragging}
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                  onPhoneMoveGrip(line.id, e);
+                                }}
+                                onClick={(e) => e.stopPropagation()}
+                              >
+                                <DragHandle enabled className="pointer-events-none" />
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                className="register-phone-grip inline-flex size-8 items-center justify-center rounded-md border border-border/50 text-muted-foreground/50"
+                                aria-label="Date locked — can't move"
+                                onPointerDown={(e) => {
+                                  e.stopPropagation();
+                                }}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  toast.error("Reconciled or locked lines can't move.");
+                                }}
+                              >
+                                <DragHandle enabled className="pointer-events-none opacity-50" />
+                              </button>
+                            )}
+                          </td>
+                        ) : null}
+                        {visibleCols.map((col) => {
+                          const a = colAligns.aligns[col.id] ?? "center";
+                          const interactiveCell =
+                            col.id === "status" ||
+                            (col.id === "bank" && !isOpening && line.reassignable);
+                          return (
+                            <td
+                              key={col.id}
+                              className={cn(
+                                REGISTER_COL_CLASS[col.id],
+                                "px-2 py-3 align-middle whitespace-nowrap",
+                                alignClass(a),
+                                (col.id === "date" ||
+                                  col.id === "number" ||
+                                  col.id === "type" ||
+                                  col.id === "payment" ||
+                                  col.id === "deposit" ||
+                                  col.id === "balance") &&
+                                  "tabular-nums",
+                                (col.id === "payee" || col.id === "memo" || col.id === "bank") &&
+                                  "min-w-[10rem] whitespace-normal break-words",
+                                col.id === "date" && "text-muted-foreground",
+                              )}
+                              data-col={col.id}
+                              data-align={a}
+                              onClick={interactiveCell ? (e) => e.stopPropagation() : undefined}
+                              onDoubleClick={interactiveCell ? stopOpen : undefined}
+                              onPointerDown={interactiveCell ? stopOpen : undefined}
+                            >
+                              {col.id === "payee" ? (
+                                <p className="font-medium break-words">{phoneCell(line, col.id)}</p>
+                              ) : (
+                                phoneCell(line, col.id)
+                              )}
+                            </td>
+                          );
+                        })}
+                      </tr>
+                    );
+                  })}
+                  {padBottom > 0 ? (
+                    <tr aria-hidden className="register-virt-pad">
+                      <td
+                        colSpan={1 + (dragOn ? 1 : 0) + visibleCols.length}
+                        style={{
+                          height: padBottom,
+                          padding: 0,
+                          border: 0,
+                          background: "transparent",
+                        }}
+                      />
+                    </tr>
+                  ) : null}
+                </tbody>
+                <tfoot>
+                  <tr className="border-t-2 border-border bg-muted/40 font-semibold">
+                    <td className="col-check no-print" />
+                    {dragOn ? <td className="no-print" /> : null}
+                    {visibleCols.map((col) => {
+                      const a = colAligns.aligns[col.id] ?? "center";
+                      const firstPhoneLabel = visibleCols.find(
+                        (c) => c.id !== "payment" && c.id !== "deposit" && c.id !== "balance",
+                      )?.id;
+                      if (col.id === firstPhoneLabel) {
+                        return (
+                          <td
+                            key={col.id}
+                            className={cn(REGISTER_COL_CLASS[col.id], "px-2 py-2.5", alignClass(a))}
+                          >
+                            Totals
+                          </td>
+                        );
+                      }
+                      if (col.id === "payment") {
                         return (
                           <td
                             key={col.id}
                             className={cn(
-                              REGISTER_COL_CLASS[col.id],
-                              "px-2 py-3 align-middle whitespace-nowrap",
+                              "col-money col-payment px-2 py-2.5 tabular-nums",
                               alignClass(a),
-                              (col.id === "date" || col.id === "number" || col.id === "type" || col.id === "payment" || col.id === "deposit" || col.id === "balance") && "tabular-nums",
-                              (col.id === "payee" || col.id === "memo" || col.id === "bank") &&
-                                "min-w-[10rem] whitespace-normal break-words",
-                              col.id === "date" && "text-muted-foreground",
                             )}
-                            data-col={col.id}
-                            data-align={a}
-                            onClick={interactiveCell ? (e) => e.stopPropagation() : undefined}
-                            onDoubleClick={interactiveCell ? stopOpen : undefined}
-                            onPointerDown={interactiveCell ? stopOpen : undefined}
                           >
-                            {col.id === "payee" ? (
-                              <p className="font-medium break-words">{phoneCell(line, col.id)}</p>
-                            ) : (
-                              phoneCell(line, col.id)
-                            )}
+                            <Money
+                              amount={outTotal}
+                              currency={currency}
+                              className="text-debit"
+                              copyable
+                              copyLabel="total payments"
+                            />
                           </td>
                         );
-                      })}
-                    </tr>
-                  );
-                })}
-                {padBottom > 0 ? (
-                  <tr aria-hidden className="register-virt-pad">
-                    <td colSpan={1 + (dragOn ? 1 : 0) + visibleCols.length} style={{ height: padBottom, padding: 0, border: 0, background: "transparent" }} />
+                      }
+                      if (col.id === "deposit") {
+                        return (
+                          <td
+                            key={col.id}
+                            className={cn(
+                              "col-money col-deposit px-2 py-2.5 tabular-nums",
+                              alignClass(a),
+                            )}
+                          >
+                            <Money
+                              amount={inTotal}
+                              currency={currency}
+                              className="text-credit"
+                              copyable
+                              copyLabel="total deposits"
+                            />
+                          </td>
+                        );
+                      }
+                      if (col.id === "balance") {
+                        return (
+                          <td
+                            key={col.id}
+                            className={cn(
+                              "col-money col-balance px-2 py-2.5 tabular-nums",
+                              alignClass(a),
+                            )}
+                          >
+                            <Money
+                              amount={lastBalance}
+                              currency={currency}
+                              copyable
+                              copyLabel="ending balance"
+                            />
+                          </td>
+                        );
+                      }
+                      return <td key={col.id} className={REGISTER_COL_CLASS[col.id]} />;
+                    })}
                   </tr>
-                ) : null}
-              </tbody>
-              <tfoot>
-                <tr className="border-t-2 border-border bg-muted/40 font-semibold">
-                  <td className="col-check no-print" />
-                  {dragOn ? <td className="no-print" /> : null}
-                  {visibleCols.map((col) => {
-                    const a = colAligns.aligns[col.id] ?? "center";
-                    const firstPhoneLabel = visibleCols.find(
-                      (c) => c.id !== "payment" && c.id !== "deposit" && c.id !== "balance",
-                    )?.id;
-                    if (col.id === firstPhoneLabel) {
-                      return (
-                        <td key={col.id} className={cn(REGISTER_COL_CLASS[col.id], "px-2 py-2.5", alignClass(a))}>
-                          Totals
-                        </td>
-                      );
-                    }
-                    if (col.id === "payment") {
-                      return (
-                        <td key={col.id} className={cn("col-money col-payment px-2 py-2.5 tabular-nums", alignClass(a))}>
-                          <Money amount={outTotal} currency={currency} className="text-debit" copyable copyLabel="total payments" />
-                        </td>
-                      );
-                    }
-                    if (col.id === "deposit") {
-                      return (
-                        <td key={col.id} className={cn("col-money col-deposit px-2 py-2.5 tabular-nums", alignClass(a))}>
-                          <Money amount={inTotal} currency={currency} className="text-credit" copyable copyLabel="total deposits" />
-                        </td>
-                      );
-                    }
-                    if (col.id === "balance") {
-                      return (
-                        <td key={col.id} className={cn("col-money col-balance px-2 py-2.5 tabular-nums", alignClass(a))}>
-                          <Money amount={lastBalance} currency={currency} copyable copyLabel="ending balance" />
-                        </td>
-                      );
-                    }
-                    return <td key={col.id} className={REGISTER_COL_CLASS[col.id]} />;
-                  })}
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+                </tfoot>
+              </table>
+            </div>
           </div>
         </div>
       );
@@ -1930,7 +2200,15 @@ function RegisterTable({
             <li
               aria-hidden
               className="register-virt-pad"
-              style={{ height: padTop, margin: 0, padding: 0, border: 0, overflow: "hidden", listStyle: "none", background: "transparent" }}
+              style={{
+                height: padTop,
+                margin: 0,
+                padding: 0,
+                border: 0,
+                overflow: "hidden",
+                listStyle: "none",
+                background: "transparent",
+              }}
             />
           ) : null}
           {vItems.map((item) => {
@@ -1944,232 +2222,243 @@ function RegisterTable({
             const isDragging = dragging === line.id || isTransferMate(line, draggingSourceId);
             return (
               <li key={line.id} ref={virtualizer.measureElement} data-index={item.index}>
-                  <div
-                    role="button"
-                    tabIndex={isOpening ? undefined : 0}
-                    data-move-row={dragOn && !isOpening ? line.id : undefined}
-                    data-move-row-date={dragOn && !isOpening ? line.date : undefined}
-                    data-dragging={isDragging ? "true" : undefined}
-                    data-drop-place={overRow === line.id && dragOn ? overPlace ?? undefined : undefined}
-                    data-opening={isOpening ? "true" : undefined}
-                    data-focused={!isOpening && activeId === line.id ? "true" : undefined}
-                    data-row-id={isOpening ? undefined : line.id}
-                    aria-current={!isOpening && activeId === line.id ? "true" : undefined}
-                    data-selected={!isOpening && isOn ? "true" : undefined}
-                    className={cn(
-                      "register-phone-card rounded-2xl border border-border/40 bg-card touch-manipulation shadow-none",
-                      isDragging && "ring-2 ring-primary opacity-60",
-                      overRow === line.id && dragOn && "bg-accent/50",
-                    )}
-                    onClick={() => {
-                      if (isOpening) return;
-                      if (dragOn && dragging) return;
-                      onActivate(line.id);
-                      if (phone) onOpen(line);
-                    }}
-                    onDoubleClick={() => {
-                      if (isOpening || phone) return;
-                      if (dragOn && dragging) return;
-                      onOpen(line);
-                    }}
-                    onContextMenu={(e) => openLineMenu(e, line)}
-                    title={
-                      isOpening
-                        ? undefined
-                        : phone
-                          ? "Tap to open and edit"
-                          : "Double-click to open"
+                <div
+                  role="button"
+                  tabIndex={isOpening ? undefined : 0}
+                  data-move-row={dragOn && !isOpening ? line.id : undefined}
+                  data-move-row-date={dragOn && !isOpening ? line.date : undefined}
+                  data-dragging={isDragging ? "true" : undefined}
+                  data-drop-place={
+                    overRow === line.id && dragOn ? (overPlace ?? undefined) : undefined
+                  }
+                  data-opening={isOpening ? "true" : undefined}
+                  data-focused={!isOpening && activeId === line.id ? "true" : undefined}
+                  data-row-id={isOpening ? undefined : line.id}
+                  aria-current={!isOpening && activeId === line.id ? "true" : undefined}
+                  data-selected={!isOpening && isOn ? "true" : undefined}
+                  className={cn(
+                    "register-phone-card rounded-2xl border border-border/40 bg-card touch-manipulation shadow-none",
+                    isDragging && "ring-2 ring-primary opacity-60",
+                    overRow === line.id && dragOn && "bg-accent/50",
+                  )}
+                  onClick={() => {
+                    if (isOpening) return;
+                    if (dragOn && dragging) return;
+                    onActivate(line.id);
+                    if (phone) onOpen(line);
+                  }}
+                  onDoubleClick={() => {
+                    if (isOpening || phone) return;
+                    if (dragOn && dragging) return;
+                    onOpen(line);
+                  }}
+                  onContextMenu={(e) => openLineMenu(e, line)}
+                  title={
+                    isOpening ? undefined : phone ? "Tap to open and edit" : "Double-click to open"
+                  }
+                  onKeyDown={(e) => {
+                    if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !isOpening) {
+                      e.preventDefault();
+                      moveLineStep(line, e.key === "ArrowUp" ? -1 : 1);
+                      return;
                     }
-                    onKeyDown={(e) => {
-                      if (e.altKey && (e.key === "ArrowUp" || e.key === "ArrowDown") && !isOpening) {
-                        e.preventDefault();
-                        moveLineStep(line, e.key === "ArrowUp" ? -1 : 1);
-                        return;
-                      }
-                      if (e.key === "Enter" && !isOpening) {
-                        onActivate(line.id);
-                        onOpen(line);
-                      }
-                    }}
-                  >
-                    <div className="flex items-start gap-2">
-                      <div
-                        className="flex shrink-0 flex-col items-center gap-1 pt-0.5"
-                        onClick={(e) => e.stopPropagation()}
-                        onPointerDown={(e) => e.stopPropagation()}
-                      >
-                        {isOpening ? (
-                          <span className="inline-block size-10" />
-                        ) : (
-                          <ShopTick
-                            checked={isOn}
-                            locked={locked}
-                            onChange={() => onToggle(line.id)}
-                            label={`Select ${line.party}`}
-                          />
-                        )}
-                        {dragOn && !isOpening ? (
-                          canDrag ? (
-                            <button
-                              type="button"
-                              className={cn(
-                                "register-phone-grip inline-flex size-9 items-center justify-center rounded-lg border border-border text-muted-foreground",
-                                isDragging && "border-primary bg-primary/10 text-foreground",
-                              )}
-                              aria-label="Drag to rearrange"
-                              aria-pressed={isDragging}
-                              onPointerDown={(e) => {
-                                e.stopPropagation();
-                                onPhoneMoveGrip(line.id, e);
-                              }}
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <DragHandle enabled className="pointer-events-none" />
-                            </button>
-                          ) : (
-                            <button
-                              type="button"
-                              className="register-phone-grip inline-flex size-9 items-center justify-center rounded-lg border border-border/50 text-muted-foreground/50"
-                              aria-label="Date locked — can't move"
-                              onPointerDown={(e) => {
-                                e.stopPropagation();
-                              }}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                toast.error("Reconciled or locked lines can't move.");
-                              }}
-                            >
-                              <DragHandle enabled className="pointer-events-none opacity-50" />
-                            </button>
-                          )
-                        ) : null}
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-baseline justify-between gap-2">
-                          {cols.payee ? (
-                            <p className="phone-card-party min-w-0 break-words font-medium">
-                              {line.party || (isOpening ? "Opening balance" : "—")}
-                            </p>
-                          ) : (
-                            <span />
-                          )}
-                          <div className="flex shrink-0 items-center gap-1">
-                            {cols.date ? (
-                              <p className="phone-card-date shrink-0 text-muted-foreground tabular-nums">
-                                {isOpening && !line.date ? "Opening" : formatRegisterDate(line.date)}
-                              </p>
-                            ) : null}
-                            {!isOpening ? (
-                              <CardMoreButton
-                                onMenu={(e) => openLineMenu(e, line)}
-                                label={`Actions for ${line.party || "entry"}`}
-                              />
-                            ) : null}
-                          </div>
-                        </div>
-                        {(cols.type || cols.number || cols.bank) ? (
-                          <p className="phone-card-meta mt-1 break-words text-muted-foreground">
-                            {cols.type ? <span>{cashLineTypeLabel(line)}</span> : null}
-                            {cols.number && line.number ? (
-                              <span>
-                                {cols.type ? " · " : ""}
-                                {line.number}
-                              </span>
-                            ) : null}
-                            {cols.bank && bank ? (
-                              <span>
-                                {cols.type || (cols.number && line.number) ? " · " : ""}
-                                {bank.nickname}
-                              </span>
-                            ) : null}
-                          </p>
-                        ) : null}
-                        {cols.memo ? (
-                          <div className="phone-card-memo mt-1.5">
-                            <p className="phone-card-label text-muted-foreground">Memo</p>
-                            <p className="break-words text-muted-foreground/90">
-                              {line.memo?.trim() ? line.memo : "—"}
-                            </p>
-                          </div>
-                        ) : null}
-                        {(cols.payment || cols.deposit || cols.balance) ? (
-                          <div
+                    if (e.key === "Enter" && !isOpening) {
+                      onActivate(line.id);
+                      onOpen(line);
+                    }
+                  }}
+                >
+                  <div className="flex items-start gap-2">
+                    <div
+                      className="flex shrink-0 flex-col items-center gap-1 pt-0.5"
+                      onClick={(e) => e.stopPropagation()}
+                      onPointerDown={(e) => e.stopPropagation()}
+                    >
+                      {isOpening ? (
+                        <span className="inline-block size-10" />
+                      ) : (
+                        <ShopTick
+                          checked={isOn}
+                          locked={locked}
+                          onChange={() => onToggle(line.id)}
+                          label={`Select ${line.party}`}
+                        />
+                      )}
+                      {dragOn && !isOpening ? (
+                        canDrag ? (
+                          <button
+                            type="button"
                             className={cn(
-                              "phone-card-money mt-2 grid gap-2 tabular-nums",
-                              [cols.payment, cols.deposit, cols.balance].filter(Boolean).length === 1
-                                ? "grid-cols-1"
-                                : [cols.payment, cols.deposit, cols.balance].filter(Boolean).length === 2
-                                  ? "grid-cols-2"
-                                  : "grid-cols-3",
+                              "register-phone-grip inline-flex size-9 items-center justify-center rounded-lg border border-border text-muted-foreground",
+                              isDragging && "border-primary bg-primary/10 text-foreground",
                             )}
-                          >
-                            {cols.payment ? (
-                              <div>
-                                <p className="phone-card-label text-muted-foreground">Out</p>
-                                {line.payment ? (
-                                  <Money amount={line.payment} currency={currency} className="text-debit" />
-                                ) : (
-                                  <span className="text-muted-foreground">—</span>
-                                )}
-                              </div>
-                            ) : null}
-                            {cols.deposit ? (
-                              <div>
-                                <p className="phone-card-label text-muted-foreground">In</p>
-                                {line.deposit ? (
-                                  <Money amount={line.deposit} currency={currency} className="text-credit" />
-                                ) : (
-                                  <span className="text-muted-foreground">—</span>
-                                )}
-                              </div>
-                            ) : null}
-                            {cols.balance ? (
-                              <div className="text-right">
-                                <p className="phone-card-label text-muted-foreground">Balance</p>
-                                <Money amount={line.balance} currency={currency} className="font-medium" />
-                              </div>
-                            ) : null}
-                          </div>
-                        ) : null}
-                        {!isOpening && (cols.status || line.reassignable) ? (
-                          <div
-                            className="mt-2 flex flex-wrap items-center gap-2"
+                            aria-label="Drag to rearrange"
+                            aria-pressed={isDragging}
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                              onPhoneMoveGrip(line.id, e);
+                            }}
                             onClick={(e) => e.stopPropagation()}
-                            onPointerDown={(e) => e.stopPropagation()}
                           >
-                            {cols.status ? (
-                              <LineStatusControl
-                                line={line}
-                                onCycleRecon={onCycleRecon}
-                                onSetCheckStatus={onSetCheckStatus}
-                                onReceiptAction={onReceiptAction}
-                                className="phone-card-chip inline-flex h-8 min-h-8 items-center gap-1 rounded-lg border border-border px-2"
-                              />
-                            ) : null}
-                            {line.reassignable ? (
-                              <Select value={line.bankId} onValueChange={(v) => onSwap(line, v)}>
-                                <SelectTrigger
-                                  className="h-8 min-h-8 w-auto max-w-[9rem] border-border bg-transparent phone-card-chip px-2 shadow-none"
-                                  aria-label={`Bank for ${line.party}`}
-                                >
-                                  <SelectValue placeholder="Bank" />
-                                </SelectTrigger>
-                                <SelectContent>
-                                  {banks
-                                    .filter((b) => !b.archived)
-                                    .map((b) => (
-                                      <SelectItem key={b.id} value={b.id}>
-                                        {b.nickname}
-                                      </SelectItem>
-                                    ))}
-                                </SelectContent>
-                              </Select>
-                            ) : null}
-                          </div>
-                        ) : null}
+                            <DragHandle enabled className="pointer-events-none" />
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="register-phone-grip inline-flex size-9 items-center justify-center rounded-lg border border-border/50 text-muted-foreground/50"
+                            aria-label="Date locked — can't move"
+                            onPointerDown={(e) => {
+                              e.stopPropagation();
+                            }}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toast.error("Reconciled or locked lines can't move.");
+                            }}
+                          >
+                            <DragHandle enabled className="pointer-events-none opacity-50" />
+                          </button>
+                        )
+                      ) : null}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-baseline justify-between gap-2">
+                        {cols.payee ? (
+                          <p className="phone-card-party min-w-0 break-words font-medium">
+                            {line.party || (isOpening ? "Opening balance" : "—")}
+                          </p>
+                        ) : (
+                          <span />
+                        )}
+                        <div className="flex shrink-0 items-center gap-1">
+                          {cols.date ? (
+                            <p className="phone-card-date shrink-0 text-muted-foreground tabular-nums">
+                              {isOpening && !line.date ? "Opening" : formatRegisterDate(line.date)}
+                            </p>
+                          ) : null}
+                          {!isOpening ? (
+                            <CardMoreButton
+                              onMenu={(e) => openLineMenu(e, line)}
+                              label={`Actions for ${line.party || "entry"}`}
+                            />
+                          ) : null}
+                        </div>
                       </div>
+                      {cols.type || cols.number || cols.bank ? (
+                        <p className="phone-card-meta mt-1 break-words text-muted-foreground">
+                          {cols.type ? <span>{cashLineTypeLabel(line)}</span> : null}
+                          {cols.number && line.number ? (
+                            <span>
+                              {cols.type ? " · " : ""}
+                              {line.number}
+                            </span>
+                          ) : null}
+                          {cols.bank && bank ? (
+                            <span>
+                              {cols.type || (cols.number && line.number) ? " · " : ""}
+                              {bank.nickname}
+                            </span>
+                          ) : null}
+                        </p>
+                      ) : null}
+                      {cols.memo ? (
+                        <div className="phone-card-memo mt-1.5">
+                          <p className="phone-card-label text-muted-foreground">Memo</p>
+                          <p className="break-words text-muted-foreground/90">
+                            {line.memo?.trim() ? line.memo : "—"}
+                          </p>
+                        </div>
+                      ) : null}
+                      {cols.payment || cols.deposit || cols.balance ? (
+                        <div
+                          className={cn(
+                            "phone-card-money mt-2 grid gap-2 tabular-nums",
+                            [cols.payment, cols.deposit, cols.balance].filter(Boolean).length === 1
+                              ? "grid-cols-1"
+                              : [cols.payment, cols.deposit, cols.balance].filter(Boolean)
+                                    .length === 2
+                                ? "grid-cols-2"
+                                : "grid-cols-3",
+                          )}
+                        >
+                          {cols.payment ? (
+                            <div>
+                              <p className="phone-card-label text-muted-foreground">Out</p>
+                              {line.payment ? (
+                                <Money
+                                  amount={line.payment}
+                                  currency={currency}
+                                  className="text-debit"
+                                />
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </div>
+                          ) : null}
+                          {cols.deposit ? (
+                            <div>
+                              <p className="phone-card-label text-muted-foreground">In</p>
+                              {line.deposit ? (
+                                <Money
+                                  amount={line.deposit}
+                                  currency={currency}
+                                  className="text-credit"
+                                />
+                              ) : (
+                                <span className="text-muted-foreground">—</span>
+                              )}
+                            </div>
+                          ) : null}
+                          {cols.balance ? (
+                            <div className="text-right">
+                              <p className="phone-card-label text-muted-foreground">Balance</p>
+                              <Money
+                                amount={line.balance}
+                                currency={currency}
+                                className="font-medium"
+                              />
+                            </div>
+                          ) : null}
+                        </div>
+                      ) : null}
+                      {!isOpening && (cols.status || line.reassignable) ? (
+                        <div
+                          className="mt-2 flex flex-wrap items-center gap-2"
+                          onClick={(e) => e.stopPropagation()}
+                          onPointerDown={(e) => e.stopPropagation()}
+                        >
+                          {cols.status ? (
+                            <LineStatusControl
+                              line={line}
+                              onCycleRecon={onCycleRecon}
+                              onSetCheckStatus={onSetCheckStatus}
+                              onReceiptAction={onReceiptAction}
+                              className="phone-card-chip inline-flex h-8 min-h-8 items-center gap-1 rounded-lg border border-border px-2"
+                            />
+                          ) : null}
+                          {line.reassignable ? (
+                            <Select value={line.bankId} onValueChange={(v) => onSwap(line, v)}>
+                              <SelectTrigger
+                                className="h-8 min-h-8 w-auto max-w-[9rem] border-border bg-transparent phone-card-chip px-2 shadow-none"
+                                aria-label={`Bank for ${line.party}`}
+                              >
+                                <SelectValue placeholder="Bank" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {banks
+                                  .filter((b) => !b.archived)
+                                  .map((b) => (
+                                    <SelectItem key={b.id} value={b.id}>
+                                      {b.nickname}
+                                    </SelectItem>
+                                  ))}
+                              </SelectContent>
+                            </Select>
+                          ) : null}
+                        </div>
+                      ) : null}
                     </div>
                   </div>
+                </div>
               </li>
             );
           })}
@@ -2177,7 +2466,15 @@ function RegisterTable({
             <li
               aria-hidden
               className="register-virt-pad"
-              style={{ height: padBottom, margin: 0, padding: 0, border: 0, overflow: "hidden", listStyle: "none", background: "transparent" }}
+              style={{
+                height: padBottom,
+                margin: 0,
+                padding: 0,
+                border: 0,
+                overflow: "hidden",
+                listStyle: "none",
+                background: "transparent",
+              }}
             />
           ) : null}
         </ul>
@@ -2185,14 +2482,15 @@ function RegisterTable({
     );
   }
 
-
-
   return (
     <div className="register-card list-card">
       <div
         ref={kbBindContainer(wrapRef)}
         tabIndex={0}
-        className={cn("list-grid register-matrix min-w-0 outline-none", hidden.map((col) => `hide-${col.id}`))}
+        className={cn(
+          "list-grid register-matrix min-w-0 outline-none",
+          hidden.map((col) => `hide-${col.id}`),
+        )}
         style={{
           ["--reg-align-date" as string]: colAligns.aligns.date ?? "center",
           ["--reg-align-type" as string]: colAligns.aligns.type ?? "center",
@@ -2241,7 +2539,9 @@ function RegisterTable({
                     checked={allOn}
                     indeterminate={someOn}
                     locked={!hasSelectable}
-                    onLockedClick={() => toast.error("On a finished statement. Undo that rec to change this line.")}
+                    onLockedClick={() =>
+                      toast.error("On a finished statement. Undo that rec to change this line.")
+                    }
                     onChange={(on) => onToggleAll(on)}
                     label="Select all"
                   />
@@ -2381,7 +2681,10 @@ function RegisterTable({
           <tbody>
             {padTop > 0 ? (
               <tr aria-hidden className="register-virt-pad">
-                <td colSpan={11} style={{ height: padTop, padding: 0, border: 0, background: "transparent" }} />
+                <td
+                  colSpan={11}
+                  style={{ height: padTop, padding: 0, border: 0, background: "transparent" }}
+                />
               </tr>
             ) : null}
             {vItems.map((item) => {
@@ -2416,7 +2719,10 @@ function RegisterTable({
             })}
             {padBottom > 0 ? (
               <tr aria-hidden className="register-virt-pad">
-                <td colSpan={11} style={{ height: padBottom, padding: 0, border: 0, background: "transparent" }} />
+                <td
+                  colSpan={11}
+                  style={{ height: padBottom, padding: 0, border: 0, background: "transparent" }}
+                />
               </tr>
             ) : null}
           </tbody>
@@ -2424,7 +2730,8 @@ function RegisterTable({
             <tr>
               <td className="col-check no-print" />
               {REGISTER_COLS.map((col) => {
-                if (!cols[col.id]) return <td key={col.id} className={REGISTER_COL_CLASS[col.id]} />;
+                if (!cols[col.id])
+                  return <td key={col.id} className={REGISTER_COL_CLASS[col.id]} />;
                 if (col.id === firstLabel)
                   return (
                     <td key={col.id} className={`${REGISTER_COL_CLASS[col.id]} font-medium`}>
@@ -2434,19 +2741,36 @@ function RegisterTable({
                 if (col.id === "payment")
                   return (
                     <td key={col.id} className="col-money col-payment">
-                      <Money amount={outTotal} currency={currency} className="text-debit" copyable copyLabel="total payments" />
+                      <Money
+                        amount={outTotal}
+                        currency={currency}
+                        className="text-debit"
+                        copyable
+                        copyLabel="total payments"
+                      />
                     </td>
                   );
                 if (col.id === "deposit")
                   return (
                     <td key={col.id} className="col-money col-deposit">
-                      <Money amount={inTotal} currency={currency} className="text-credit" copyable copyLabel="total deposits" />
+                      <Money
+                        amount={inTotal}
+                        currency={currency}
+                        className="text-credit"
+                        copyable
+                        copyLabel="total deposits"
+                      />
                     </td>
                   );
                 if (col.id === "balance")
                   return (
                     <td key={col.id} className="col-money col-balance">
-                      <Money amount={lastBalance} currency={currency} copyable copyLabel="ending balance" />
+                      <Money
+                        amount={lastBalance}
+                        currency={currency}
+                        copyable
+                        copyLabel="ending balance"
+                      />
                     </td>
                   );
                 return <td key={col.id} className={REGISTER_COL_CLASS[col.id]} />;
@@ -2480,7 +2804,10 @@ function sameLine(a: BalancedCashLine, b: BalancedCashLine) {
 }
 
 function sameBanks(a: BankLite[], b: BankLite[]) {
-  return a.length === b.length && a.every((bank, i) => bank.id === b[i]?.id && bank.nickname === b[i]?.nickname);
+  return (
+    a.length === b.length &&
+    a.every((bank, i) => bank.id === b[i]?.id && bank.nickname === b[i]?.nickname)
+  );
 }
 
 const RegisterRow = memo(
@@ -2565,7 +2892,12 @@ const RegisterRow = memo(
           if (e.key === "Enter" && e.currentTarget === e.target) onOpen(line);
         }}
       >
-        <td className="col-check no-print" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
+        <td
+          className="col-check no-print"
+          onClick={stopOpen}
+          onDoubleClick={stopOpen}
+          onPointerDown={stopOpen}
+        >
           {isOpening ? null : (
             <span className="register-check-cell">
               <ShopTick
@@ -2628,7 +2960,12 @@ const RegisterRow = memo(
           <span className="font-medium">{line.party}</span>
         </td>
         <td className="col-memo">{line.memo}</td>
-        <td className="col-bank" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
+        <td
+          className="col-bank"
+          onClick={stopOpen}
+          onDoubleClick={stopOpen}
+          onPointerDown={stopOpen}
+        >
           {isOpening || !line.reassignable ? (
             <span>{bank?.nickname ?? "—"}</span>
           ) : (
@@ -2655,10 +2992,14 @@ const RegisterRow = memo(
           )}
         </td>
         <td className="col-money col-payment">
-          {line.payment ? <Money amount={line.payment} currency={currency} className="text-debit" /> : null}
+          {line.payment ? (
+            <Money amount={line.payment} currency={currency} className="text-debit" />
+          ) : null}
         </td>
         <td className="col-money col-deposit">
-          {line.deposit ? <Money amount={line.deposit} currency={currency} className="text-credit" /> : null}
+          {line.deposit ? (
+            <Money amount={line.deposit} currency={currency} className="text-credit" />
+          ) : null}
         </td>
         <td className="col-money col-balance">
           <Money amount={line.balance} currency={currency} />

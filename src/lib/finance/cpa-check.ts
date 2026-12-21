@@ -111,13 +111,19 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
     const snap = reconcileSnapshot(data, bank.id, asOf);
     const glBal = byBank[bank.id] ?? 0;
     if (snap.book !== glBal) {
-      bookErrors.push(`${bank.nickname} (book vs GL ${formatMoney(Math.abs(snap.book - glBal), currency)})`);
+      bookErrors.push(
+        `${bank.nickname} (book vs GL ${formatMoney(Math.abs(snap.book - glBal), currency)})`,
+      );
     }
-    const latestThrough = recsForBank(data, bank.id).filter((r) => r.statementDate <= asOf).at(-1);
+    const latestThrough = recsForBank(data, bank.id)
+      .filter((r) => r.statementDate <= asOf)
+      .at(-1);
     const anchorEnding =
       latestThrough && latestThrough.statementDate === asOf
         ? latestThrough.statementEnding
-        : bank.lastStatementDate === asOf && typeof bank.lastStatementEnding === "number" && Number.isFinite(bank.lastStatementEnding)
+        : bank.lastStatementDate === asOf &&
+            typeof bank.lastStatementEnding === "number" &&
+            Number.isFinite(bank.lastStatementEnding)
           ? bank.lastStatementEnding
           : null;
     const bankDrift = anchorEnding !== null ? anchorEnding - snap.reconBeg : snap.drift;
@@ -145,7 +151,10 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
 
   // 6. Spendable cash / overdraft warning
   const spendable = spendableCash(data, asOf);
-  const pendingOut = spendable < 0 ? pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true, asOf }) : 0;
+  const pendingOut =
+    spendable < 0
+      ? pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true, asOf })
+      : 0;
   checks.push({
     id: "spendable",
     status: spendable < 0 ? "warn" : "ok",
@@ -164,9 +173,12 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
   const priorEnd = `${Number(fyStart.slice(0, 4)) - 1}${fyStart.slice(4)}`;
   const dPrior = new Date(`${fyStart}T00:00:00Z`);
   dPrior.setUTCDate(dPrior.getUTCDate() - 1);
-  const prevFyEnd = Number.isFinite(dPrior.getTime()) ? dPrior.toISOString().slice(0, 10) : priorEnd;
+  const prevFyEnd = Number.isFinite(dPrior.getTime())
+    ? dPrior.toISOString().slice(0, 10)
+    : priorEnd;
   const priorPl = incomeStatement(data, prevFyEnd, undefined, { excludeClosing: false });
-  const hasPriorActivity = priorPl.byAccount.length > 0 || priorPl.income !== 0 || priorPl.expense !== 0;
+  const hasPriorActivity =
+    priorPl.byAccount.length > 0 || priorPl.income !== 0 || priorPl.expense !== 0;
   checks.push({
     id: "fiscal-close",
     status: hasPriorActivity ? "warn" : "ok",
@@ -203,7 +215,12 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
     let cSum = 0;
     for (const l of j.lines) {
       if (!accountIds.has(l.accountId)) orphanedAccountLines += 1;
-      if (!Number.isSafeInteger(l.debit) || !Number.isSafeInteger(l.credit) || l.debit < 0 || l.credit < 0) {
+      if (
+        !Number.isSafeInteger(l.debit) ||
+        !Number.isSafeInteger(l.credit) ||
+        l.debit < 0 ||
+        l.credit < 0
+      ) {
         unbalancedJournals += 1;
         dSum = -1;
         break;
@@ -215,7 +232,8 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
   }
   let missingDocJournals = 0;
   for (const inv of data.invoices) {
-    if (inv.status !== "draft" && inv.journalId && !journalIds.has(inv.journalId)) missingDocJournals += 1;
+    if (inv.status !== "draft" && inv.journalId && !journalIds.has(inv.journalId))
+      missingDocJournals += 1;
   }
   for (const bill of data.bills) {
     if (bill.journalId && !journalIds.has(bill.journalId)) missingDocJournals += 1;
@@ -228,10 +246,14 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
   }
   const integrityIssues: string[] = [];
   if (unbalancedJournals > 0) integrityIssues.push(`${unbalancedJournals} unbalanced journal(s)`);
-  if (orphanedAccountLines > 0) integrityIssues.push(`${orphanedAccountLines} line(s) pointing to missing accounts`);
-  if (duplicateCodes.length > 0) integrityIssues.push(`duplicate account code(s): ${[...new Set(duplicateCodes)].join(", ")}`);
-  if (sharedBankAcctCount > 0) integrityIssues.push(`${sharedBankAcctCount} bank(s) sharing a GL cash account`);
-  if (missingDocJournals > 0) integrityIssues.push(`${missingDocJournals} posted document(s) missing a GL journal`);
+  if (orphanedAccountLines > 0)
+    integrityIssues.push(`${orphanedAccountLines} line(s) pointing to missing accounts`);
+  if (duplicateCodes.length > 0)
+    integrityIssues.push(`duplicate account code(s): ${[...new Set(duplicateCodes)].join(", ")}`);
+  if (sharedBankAcctCount > 0)
+    integrityIssues.push(`${sharedBankAcctCount} bank(s) sharing a GL cash account`);
+  if (missingDocJournals > 0)
+    integrityIssues.push(`${missingDocJournals} posted document(s) missing a GL journal`);
   checks.push({
     id: "ledger-integrity",
     status: integrityIssues.length === 0 ? "ok" : "error",
@@ -279,8 +301,12 @@ export function cpaHealthCheck(data: FinanceData, asOf = todayIso()): CpaHealthR
         failed.length > 0
           ? failed.map((r) => `${r.schedule.name}: ${r.detail}`).join(" ")
           : outdated.length > 0
-            ? outdated.map((r) => `${r.schedule.name} (${r.schedule.taxYear}) ended ${formatDate(r.schedule.effectiveThrough)}.`).join(" ") +
-              " Review in Options → Tax & modules or verify rates with your CPA."
+            ? outdated
+                .map(
+                  (r) =>
+                    `${r.schedule.name} (${r.schedule.taxYear}) ended ${formatDate(r.schedule.effectiveThrough)}.`,
+                )
+                .join(" ") + " Review in Options → Tax & modules or verify rates with your CPA."
             : `Active statutory schedules verified (${activeTax.map((r) => `${r.schedule.id.toUpperCase()} ${r.schedule.taxYear}`).join(", ")}). Estimates only — verify filings with your CPA.`,
       href: "/settings",
     });

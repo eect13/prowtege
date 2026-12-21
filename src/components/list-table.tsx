@@ -7,7 +7,11 @@ export function listColClass(id: string) {
 }
 
 /** Inline width for <col>: every list column is a stored px width (drag/auto-fit apply). */
-export function listColWidthStyle(_id: string, width: number, visible = true): CSSProperties | undefined {
+export function listColWidthStyle(
+  _id: string,
+  width: number,
+  visible = true,
+): CSSProperties | undefined {
   if (!visible) return { width: 0, minWidth: 0, overflow: "hidden" };
   return { width, minWidth: width };
 }
@@ -28,7 +32,5 @@ export function ListCard({ className, children, ref, ...rest }: React.ComponentP
 }
 
 export function ListEmpty({ children }: { children: ReactNode }) {
-  return (
-    <div className="list-card px-4 py-6 text-center text-muted-foreground">{children}</div>
-  );
+  return <div className="list-card px-4 py-6 text-center text-muted-foreground">{children}</div>;
 }

@@ -1,5 +1,5 @@
 import { formatDate, formatMoney } from "@/lib/finance/format";
-import { invoiceSubtotal, invoiceTax, invoiceTotal, taxFieldVisible } from "@/lib/finance/ledger";
+import { invoiceSubtotal, invoiceTax, taxFieldVisible } from "@/lib/finance/ledger";
 import type { Customer, Invoice, Settings } from "@/lib/finance/types";
 
 function contactLine(address?: string, phone?: string, email?: string) {
@@ -19,31 +19,11 @@ export function InvoiceDocument({
   const sub = invoiceSubtotal(invoice.lines);
   const showTax = taxFieldVisible(settings.taxEnabled, invoice.taxRate);
   const tax = invoiceTax(sub, invoice.taxRate, showTax);
-  const total = invoiceTotal(
-    {
-      settings,
-      invoices: [invoice],
-      banks: [],
-      accounts: [],
-      customers: [],
-      employees: [],
-      checks: [],
-      journals: [],
-      budgetItems: [],
-      recurrences: [],
-      reconHistory: [],
-      closeHistory: [],
-      audit: [],
-      registerOrder: {},
-      nextNumbers: { invoice: 0, check: {}, receipt: 1, bill: 1 },
-      vendors: [],
-      bills: [],
-      receipts: [],
-    },
-    invoice.id,
-  );
+  const total = sub + tax;
   const paid = invoice.payments.reduce((s, p) => s + p.amount, 0);
   const meta = contactLine(settings.companyAddress, settings.companyPhone, settings.companyEmail);
+  const taxId = (settings.companyTaxId ?? "").trim();
+  const paymentInstructions = (settings.paymentInstructions ?? "").trim();
   const status = invoice.status === "sent" ? "Open" : invoice.status;
 
   return (
@@ -52,12 +32,14 @@ export function InvoiceDocument({
         <div className="invoice-doc-who">
           <p className="invoice-doc-company">{settings.companyName}</p>
           {meta ? <p className="invoice-doc-meta">{meta}</p> : null}
+          {taxId ? <p className="invoice-doc-meta">Tax ID / TIN: {taxId}</p> : null}
         </div>
         <div className="invoice-doc-what">
           <p className="invoice-doc-kicker">Invoice</p>
           <h1>{invoice.number}</h1>
           <p>
-            {formatDate(invoice.date)} · Due {formatDate(invoice.dueDate)} · <span className="capitalize">{status}</span>
+            {formatDate(invoice.date)} · Due {formatDate(invoice.dueDate)} ·{" "}
+            <span className="capitalize">{status}</span>
           </p>
         </div>
       </header>
@@ -65,8 +47,12 @@ export function InvoiceDocument({
       <section className="invoice-doc-billto">
         <p className="invoice-doc-kicker">Bill to</p>
         <p className="font-medium">{customer.name}</p>
-        {customer.contact ? <p className="text-sm text-muted-foreground">{customer.contact}</p> : null}
-        {customer.address ? <p className="text-sm text-muted-foreground">{customer.address}</p> : null}
+        {customer.contact ? (
+          <p className="text-sm text-muted-foreground">{customer.contact}</p>
+        ) : null}
+        {customer.address ? (
+          <p className="text-sm text-muted-foreground">{customer.address}</p>
+        ) : null}
         {customer.email ? <p className="text-sm text-muted-foreground">{customer.email}</p> : null}
       </section>
 
@@ -85,7 +71,9 @@ export function InvoiceDocument({
               <td>{line.description}</td>
               <td className="num">{line.quantity}</td>
               <td className="num">{formatMoney(line.unitPrice, settings.currency)}</td>
-              <td className="num">{formatMoney(Math.round(line.quantity * line.unitPrice), settings.currency)}</td>
+              <td className="num">
+                {formatMoney(Math.round(line.quantity * line.unitPrice), settings.currency)}
+              </td>
             </tr>
           ))}
         </tbody>
@@ -114,7 +102,9 @@ export function InvoiceDocument({
         ) : null}
         <div className="invoice-doc-total">
           <span>Balance due</span>
-          <span className="tabular-nums">{formatMoney(Math.max(0, total - paid), settings.currency)}</span>
+          <span className="tabular-nums">
+            {formatMoney(Math.max(0, total - paid), settings.currency)}
+          </span>
         </div>
       </div>
 
@@ -126,6 +116,13 @@ export function InvoiceDocument({
       ) : null}
 
       {customer.terms ? <p className="invoice-doc-notes">Terms: {customer.terms}</p> : null}
+
+      {paymentInstructions ? (
+        <div className="invoice-doc-notes mt-3 border-t border-border/70 pt-3">
+          <p className="font-medium text-foreground">Payment instructions</p>
+          <p className="mt-1 whitespace-pre-line text-muted-foreground">{paymentInstructions}</p>
+        </div>
+      ) : null}
     </article>
   );
 }

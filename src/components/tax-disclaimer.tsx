@@ -1,5 +1,10 @@
 import { Info } from "lucide-react";
-import { getTaxSchedule, TAX_DISCLAIMER_FULL, TAX_DISCLAIMER_SHORT, type TaxScheduleId } from "@/lib/finance/tax/registry";
+import {
+  getTaxSchedule,
+  TAX_DISCLAIMER_FULL,
+  TAX_DISCLAIMER_SHORT,
+  type TaxScheduleId,
+} from "@/lib/finance/tax/registry";
 import type { PayrollRegime } from "@/lib/finance/types";
 import { cn } from "@/lib/utils";
 
@@ -25,7 +30,9 @@ export function TaxDisclaimer({
       <Info className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
       <div className="min-w-0 space-y-0.5 leading-relaxed">
         <p className="font-medium text-foreground/90">
-          {spec ? `${spec.name} (${spec.taxYear} · ${spec.authority})` : "Tax & statutory bookkeeping disclaimer"}
+          {spec
+            ? `${spec.name} (${spec.taxYear} · ${spec.authority})`
+            : "Tax & statutory bookkeeping disclaimer"}
         </p>
         <p>{compact ? (spec?.disclaimer ?? TAX_DISCLAIMER_SHORT) : TAX_DISCLAIMER_FULL}</p>
       </div>

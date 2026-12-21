@@ -33,9 +33,26 @@ describe("v5.8.8 audit fixes", () => {
   it("cashForecast includes posted operating-bank activity dated on/after asOf", () => {
     let d = makeBaseBooks();
     const bankId = d.banks[0]!.id;
-    d = addCustomer(d, { name: "Acme Corp", email: "", phone: "", contact: "", address: "", terms: "Net 30", notes: "" });
+    d = addCustomer(d, {
+      name: "Acme Corp",
+      email: "",
+      phone: "",
+      contact: "",
+      address: "",
+      terms: "Net 30",
+      notes: "",
+    });
     const customerId = d.customers[0]!.id;
-    d = addVendor(d, { name: "Supply Co", email: "", phone: "", contact: "", address: "", terms: "Net 30", notes: "", accountNumber: "" });
+    d = addVendor(d, {
+      name: "Supply Co",
+      email: "",
+      phone: "",
+      contact: "",
+      address: "",
+      terms: "Net 30",
+      notes: "",
+      accountNumber: "",
+    });
     const vendorId = d.vendors[0]!.id;
 
     // Post a cash deposit (+₱25,000) and a paid bill (-₱10,000) on "today" (2026-12-04).
@@ -90,7 +107,15 @@ describe("v5.8.8 audit fixes", () => {
   it("rescheduleCashLine updates payment dates across all invoices in a grouped receipt", () => {
     let d = makeBaseBooks();
     const bankId = d.banks[0]!.id;
-    d = addCustomer(d, { name: "Multi Inv Co", email: "", phone: "", contact: "", address: "", terms: "Net 30", notes: "" });
+    d = addCustomer(d, {
+      name: "Multi Inv Co",
+      email: "",
+      phone: "",
+      contact: "",
+      address: "",
+      terms: "Net 30",
+      notes: "",
+    });
     const customerId = d.customers[0]!.id;
 
     d = createInvoice(d, {
@@ -163,7 +188,11 @@ describe("v5.8.8 audit fixes", () => {
     });
 
     const spendable = spendableCash(d, "2026-12-04");
-    const pending = pendingChecksTotal(d, undefined, { activeOnly: true, excludeSafekeeping: true, asOf: "2026-12-04" });
+    const pending = pendingChecksTotal(d, undefined, {
+      activeOnly: true,
+      excludeSafekeeping: true,
+      asOf: "2026-12-04",
+    });
     const byBank = pendingByBankId(d, "2026-12-04");
 
     // Book spendable dropped by 12k (the issued PDC), NOT by 8k (future-issued).

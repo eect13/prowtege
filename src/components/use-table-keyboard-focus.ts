@@ -1,4 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent as ReactMouseEvent, type Ref } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type Ref,
+} from "react";
 
 function isTypingTarget(target: EventTarget | null) {
   const el = target as HTMLElement | null;
@@ -11,7 +19,11 @@ function isTypingTarget(target: EventTarget | null) {
 
 function isInteractive(target: EventTarget | null) {
   const el = target as HTMLElement | null;
-  return Boolean(el?.closest("input, textarea, select, button, a, [role='checkbox'], [role='menuitem'], [data-radix-select-trigger]"));
+  return Boolean(
+    el?.closest(
+      "input, textarea, select, button, a, [role='checkbox'], [role='menuitem'], [data-radix-select-trigger]",
+    ),
+  );
 }
 
 export type TableKeyboardFocusOptions = {
@@ -106,7 +118,9 @@ export function useTableKeyboardFocus({
       const id = cur && list.includes(cur) ? cur : list[0];
       if (!id) return;
       const targetEl = e.target instanceof Element ? e.target : null;
-      const interactiveChild = targetEl?.closest("button, a, [role='button'], [role='checkbox'], [role='menuitem'], summary");
+      const interactiveChild = targetEl?.closest(
+        "button, a, [role='button'], [role='checkbox'], [role='menuitem'], summary",
+      );
       if (interactiveChild && interactiveChild !== root) return;
       if (e.key === "Enter") {
         e.preventDefault();
@@ -137,27 +151,27 @@ export function useTableKeyboardFocus({
     return () => window.removeEventListener("keydown", onWinKey);
   }, [enabled, onKeyDown]);
 
-  const onMouseDown = useCallback((e: ReactMouseEvent) => {
-    if (isInteractive(e.target)) return;
-    focusContainer();
-  }, [focusContainer]);
+  const onMouseDown = useCallback(
+    (e: ReactMouseEvent) => {
+      if (isInteractive(e.target)) return;
+      focusContainer();
+    },
+    [focusContainer],
+  );
 
   const setContainerRef = useCallback((node: HTMLElement | null) => {
     containerRef.current = node;
   }, []);
 
   /** Merge with an existing ref (e.g. gridRef for column fit). */
-  const bindContainer = useCallback(
-    <T extends HTMLElement>(outer?: Ref<T> | null) => {
-      return (node: T | null) => {
-        containerRef.current = node;
-        if (!outer) return;
-        if (typeof outer === "function") outer(node);
-        else (outer as { current: T | null }).current = node;
-      };
-    },
-    [],
-  );
+  const bindContainer = useCallback(<T extends HTMLElement>(outer?: Ref<T> | null) => {
+    return (node: T | null) => {
+      containerRef.current = node;
+      if (!outer) return;
+      if (typeof outer === "function") outer(node);
+      else (outer as { current: T | null }).current = node;
+    };
+  }, []);
 
   const containerProps = {
     ref: setContainerRef,

@@ -18,11 +18,7 @@ function appManualChunks(id: string): string | undefined {
   const norm = id.replace(/\\/g, "/");
   if (norm.includes("/src/lib/finance/")) return "finance";
   if (!norm.includes("node_modules")) return undefined;
-  if (
-    norm.includes("/react-dom/") ||
-    norm.includes("/react/") ||
-    norm.includes("/scheduler/")
-  ) {
+  if (norm.includes("/react-dom/") || norm.includes("/react/") || norm.includes("/scheduler/")) {
     return "vendor-react";
   }
   if (norm.includes("/@tanstack/")) return "vendor-tanstack";
@@ -36,11 +32,7 @@ function appManualChunks(id: string): string | undefined {
   ) {
     return "vendor-ui";
   }
-  if (
-    norm.includes("/date-fns/") ||
-    norm.includes("/zod/") ||
-    norm.includes("/zustand/")
-  ) {
+  if (norm.includes("/date-fns/") || norm.includes("/zod/") || norm.includes("/zustand/")) {
     return "vendor-utils";
   }
   return "vendor";

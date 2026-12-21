@@ -42,7 +42,9 @@ export function AppearancePicker() {
             onClick={() => setTheme(opt.id)}
             className={cn(
               "flex min-h-11 items-center justify-center rounded-xl px-3 text-sm font-medium",
-              on ? "bg-primary text-primary-foreground" : "bg-muted text-foreground hover:bg-accent",
+              on
+                ? "bg-primary text-primary-foreground"
+                : "bg-muted text-foreground hover:bg-accent",
             )}
           >
             {opt.label}

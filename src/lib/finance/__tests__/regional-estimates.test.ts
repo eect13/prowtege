@@ -45,7 +45,12 @@ describe("Singapore CPF stub", () => {
 
   it("applies 2026 low-wage graduated employee/employer CPF brackets", () => {
     assert.deepEqual(computeSgCpf(4_000), { ordinaryWage: 4_000, ee: 0, er: 0, total: 0 });
-    assert.deepEqual(computeSgCpf(40_000), { ordinaryWage: 40_000, ee: 0, er: 6_800, total: 6_800 });
+    assert.deepEqual(computeSgCpf(40_000), {
+      ordinaryWage: 40_000,
+      ee: 0,
+      er: 6_800,
+      total: 6_800,
+    });
     const grad = computeSgCpf(60_000);
     assert.equal(grad.ee, Math.round(10_000 * 0.6));
     assert.equal(grad.er, Math.round(60_000 * 0.17));
@@ -113,7 +118,9 @@ describe("FX convert", () => {
 
 describe("generic VAT workbook", () => {
   it("reads the default rate and empty months on a blank file", () => {
-    const data = normalizeBooks({ settings: { companyName: "Co", currency: "EUR", taxEnabled: true, defaultTaxRate: 20 } });
+    const data = normalizeBooks({
+      settings: { companyName: "Co", currency: "EUR", taxEnabled: true, defaultTaxRate: 20 },
+    });
     const w = vatWorkbook(data, "2026-09-12");
     assert.equal(w.rate, 20);
     assert.equal(w.taxEnabled, true);

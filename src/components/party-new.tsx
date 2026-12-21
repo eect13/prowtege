@@ -16,14 +16,31 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
-import { addDaysIso, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import {
+  addDaysIso,
+  formatMoney,
+  parseAmountToCents,
+  parseStrictAmountCents,
+  todayIso,
+} from "@/lib/finance/format";
 import { invoiceTax } from "@/lib/finance/ledger";
 import { methodNeedsReference, methodRefLabel } from "@/lib/finance/methods";
-import { cashLineTypeLabel, detectPreSaveDuplicate, nextUnusedCheckNumber, type DuplicateMatch } from "@/lib/finance/register";
+import {
+  cashLineTypeLabel,
+  detectPreSaveDuplicate,
+  nextUnusedCheckNumber,
+  type DuplicateMatch,
+} from "@/lib/finance/register";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import type { ReceiptMethod } from "@/lib/finance/types";
 
@@ -45,7 +62,9 @@ export function CustomerCreateDialog({
       <Dialog open={kind === "receive"} onOpenChange={(o) => !o && onClose()}>
         <DialogContent className="max-w-3xl">
           <DialogTitle className="sr-only">Receive payment</DialogTitle>
-          {kind === "receive" ? <CustomerPayment customerId={customerId} onClose={onClose} /> : null}
+          {kind === "receive" ? (
+            <CustomerPayment customerId={customerId} onClose={onClose} />
+          ) : null}
         </DialogContent>
       </Dialog>
       <PartyCashSaleDialog customerId={customerId} open={kind === "cash-sale"} onClose={onClose} />
@@ -114,12 +133,19 @@ function PartyInvoiceDialog({
               <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
             </Field>
             <Field label="Due date">
-              <DateInput value={form.dueDate} onChange={(dueDate) => setForm({ ...form, dueDate })} />
+              <DateInput
+                value={form.dueDate}
+                onChange={(dueDate) => setForm({ ...form, dueDate })}
+              />
             </Field>
           </div>
           {data.settings.taxEnabled ? (
             <Field label="Tax %">
-              <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
+              <Input
+                value={form.taxRate}
+                onChange={(e) => setForm({ ...form, taxRate: e.target.value })}
+                inputMode="decimal"
+              />
             </Field>
           ) : null}
           <EntryLines
@@ -128,7 +154,10 @@ function PartyInvoiceDialog({
             dragEnabled={data.settings.dragDropEnabled}
           />
           <Field label="Notes">
-            <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+            <Textarea
+              value={form.notes}
+              onChange={(e) => setForm({ ...form, notes: e.target.value })}
+            />
           </Field>
         </div>
         <DialogFooter>
@@ -227,7 +256,8 @@ function PartyCashSaleDialog({
         toast.error(bad.err || "Enter valid quantities and amounts.");
         return;
       }
-      const taxRate = data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const taxRate =
+        data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
       const rawSub = parsedLines.reduce((s, l) => s + Math.round(l.quantity * l.unitPrice), 0);
       const { totalCents } = computeTaxSplitCents(rawSub, taxRate, form.taxMode);
       if (!bypassDuplicate) {
@@ -266,7 +296,9 @@ function PartyCashSaleDialog({
       const label = cashLineTypeLabel({ kind: "receipt", method: form.method });
       const refBit = form.checkNumber.trim() ? ` (#${form.checkNumber.trim()})` : "";
       onClose();
-      toast.success(`${label}${refBit} — ${formatMoney(totalCents, data.settings.currency)} deposited to ${bankName}.`);
+      toast.success(
+        `${label}${refBit} — ${formatMoney(totalCents, data.settings.currency)} deposited to ${bankName}.`,
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not post sale.");
     }
@@ -277,8 +309,13 @@ function PartyCashSaleDialog({
       <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
         <DialogContent className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>{cashLineTypeLabel({ kind: "receipt", method: form.method })} — {customer?.name ?? "customer"}</DialogTitle>
-            <DialogDescription>Debits the bank and credits income. Does not change the open balance.</DialogDescription>
+            <DialogTitle>
+              {cashLineTypeLabel({ kind: "receipt", method: form.method })} —{" "}
+              {customer?.name ?? "customer"}
+            </DialogTitle>
+            <DialogDescription>
+              Debits the bank and credits income. Does not change the open balance.
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
@@ -296,7 +333,10 @@ function PartyCashSaleDialog({
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
               <Field label="Tender">
-                <Select value={form.method} onValueChange={(v) => setForm({ ...form, method: v as ReceiptMethod })}>
+                <Select
+                  value={form.method}
+                  onValueChange={(v) => setForm({ ...form, method: v as ReceiptMethod })}
+                >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -311,7 +351,10 @@ function PartyCashSaleDialog({
               </Field>
               {methodNeedsReference(form.method) ? (
                 <Field label={methodRefLabel(form.method)}>
-                  <Input value={form.checkNumber} onChange={(e) => setForm({ ...form, checkNumber: e.target.value })} />
+                  <Input
+                    value={form.checkNumber}
+                    onChange={(e) => setForm({ ...form, checkNumber: e.target.value })}
+                  />
                 </Field>
               ) : null}
             </div>
@@ -325,7 +368,9 @@ function PartyCashSaleDialog({
               mode={form.taxMode}
               onModeChange={(taxMode) => setForm({ ...form, taxMode })}
               amountCents={form.lines.reduce(
-                (s, l) => s + Math.round((Number(l.quantity) || 0) * (parseAmountToCents(l.unitPrice) || 0)),
+                (s, l) =>
+                  s +
+                  Math.round((Number(l.quantity) || 0) * (parseAmountToCents(l.unitPrice) || 0)),
                 0,
               )}
               currency={data.settings.currency}
@@ -338,13 +383,14 @@ function PartyCashSaleDialog({
               dragEnabled={data.settings.dragDropEnabled}
             />
             <Field label="Memo">
-              <Input value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              <Input
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              />
             </Field>
           </div>
           <DialogFooter>
-            <Button onClick={() => commitSale(false)}>
-              Save sale
-            </Button>
+            <Button onClick={() => commitSale(false)}>Save sale</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -413,16 +459,34 @@ function PartyBillDialog({
               <DateInput value={form.date} onChange={(date) => setForm({ ...form, date })} />
             </Field>
             <Field label="Due date">
-              <DateInput value={form.dueDate} onChange={(dueDate) => setForm({ ...form, dueDate })} />
+              <DateInput
+                value={form.dueDate}
+                onChange={(dueDate) => setForm({ ...form, dueDate })}
+              />
             </Field>
           </div>
-          <Field label={data.settings.taxEnabled && form.taxMode === "inclusive" ? "Total amount (tax-inclusive)" : "Subtotal / amount"}>
-            <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
+          <Field
+            label={
+              data.settings.taxEnabled && form.taxMode === "inclusive"
+                ? "Total amount (tax-inclusive)"
+                : "Subtotal / amount"
+            }
+          >
+            <Input
+              value={form.amount}
+              onChange={(e) => setForm({ ...form, amount: e.target.value })}
+              inputMode="decimal"
+            />
           </Field>
           {data.settings.taxEnabled ? (
             <div className="grid grid-cols-[1fr_5.5rem] gap-2">
               <Field label="Tax mode">
-                <Select value={form.taxMode} onValueChange={(v) => setForm({ ...form, taxMode: v as "exclusive" | "inclusive" })}>
+                <Select
+                  value={form.taxMode}
+                  onValueChange={(v) =>
+                    setForm({ ...form, taxMode: v as "exclusive" | "inclusive" })
+                  }
+                >
                   <SelectTrigger>
                     <SelectValue />
                   </SelectTrigger>
@@ -433,7 +497,11 @@ function PartyBillDialog({
                 </Select>
               </Field>
               <Field label="Tax %">
-                <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
+                <Input
+                  value={form.taxRate}
+                  onChange={(e) => setForm({ ...form, taxRate: e.target.value })}
+                  inputMode="decimal"
+                />
               </Field>
             </div>
           ) : null}
@@ -441,10 +509,16 @@ function PartyBillDialog({
             const draftAmt = parseAmountToCents(form.amount) || 0;
             const taxPct = data.settings.taxEnabled ? Math.max(0, Number(form.taxRate) || 0) : 0;
             if (draftAmt <= 0 || taxPct <= 0) return null;
-            const { netCents, taxCents, totalCents } = computeTaxSplitCents(draftAmt, taxPct, form.taxMode);
+            const { netCents, taxCents, totalCents } = computeTaxSplitCents(
+              draftAmt,
+              taxPct,
+              form.taxMode,
+            );
             return (
               <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-xl border border-border/70 bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                <span className="tabular-nums">Subtotal {formatMoney(netCents, data.settings.currency)}</span>
+                <span className="tabular-nums">
+                  Subtotal {formatMoney(netCents, data.settings.currency)}
+                </span>
                 <span className="tabular-nums">
                   Input VAT ({taxPct}%) {formatMoney(taxCents, data.settings.currency)}
                 </span>
@@ -463,10 +537,16 @@ function PartyBillDialog({
             />
           </Field>
           <Field label="Reference">
-            <Input value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
+            <Input
+              value={form.reference}
+              onChange={(e) => setForm({ ...form, reference: e.target.value })}
+            />
           </Field>
           <Field label="Memo">
-            <Textarea value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
+            <Textarea
+              value={form.memo}
+              onChange={(e) => setForm({ ...form, memo: e.target.value })}
+            />
           </Field>
         </div>
         <DialogFooter>
@@ -478,7 +558,9 @@ function PartyBillDialog({
                   toast.error(parsed.error);
                   return;
                 }
-                const taxRate = data.settings.taxEnabled ? Math.max(0, Number(form.taxRate) || 0) : 0;
+                const taxRate = data.settings.taxEnabled
+                  ? Math.max(0, Number(form.taxRate) || 0)
+                  : 0;
                 const grossAmount =
                   taxRate > 0 && form.taxMode === "exclusive"
                     ? parsed.cents + invoiceTax(parsed.cents, taxRate, data.settings.taxEnabled)
@@ -567,7 +649,8 @@ function PartyCheckDialog({
         toast.error(parsed.error);
         return;
       }
-      const taxRate = data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
+      const taxRate =
+        data.settings.taxEnabled && form.taxOn ? Math.max(0, Number(form.taxRate) || 0) : 0;
       const totalCents = computeTaxSplitCents(parsed.cents, taxRate, form.taxMode).totalCents;
       const payee = vendor?.name ?? "";
       const effectiveCheckNum = form.checkNumber.trim() || nextUnusedCheckNumber(data, form.bankId);
@@ -615,7 +698,9 @@ function PartyCheckDialog({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Check to {vendor?.name ?? "vendor"}</DialogTitle>
-            <DialogDescription>Posts the expense immediately. Status stays pending until you clear it.</DialogDescription>
+            <DialogDescription>
+              Posts the expense immediately. Status stays pending until you clear it.
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
             <Field label="Bank">
@@ -634,11 +719,18 @@ function PartyCheckDialog({
                 />
               </Field>
               <Field label="Amount">
-                <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" />
+                <Input
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                  inputMode="decimal"
+                />
               </Field>
             </div>
             <Field label="Date">
-              <DateInput value={form.issueDate} onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })} />
+              <DateInput
+                value={form.issueDate}
+                onChange={(issueDate) => setForm({ ...form, issueDate, postDate: issueDate })}
+              />
             </Field>
             <Field label="Charge to">
               <AccountCombo
@@ -649,7 +741,10 @@ function PartyCheckDialog({
               />
             </Field>
             <Field label="Memo">
-              <Input value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
+              <Input
+                value={form.memo}
+                onChange={(e) => setForm({ ...form, memo: e.target.value })}
+              />
             </Field>
             <TaxControl
               enabled={Boolean(data.settings.taxEnabled)}
@@ -667,9 +762,7 @@ function PartyCheckDialog({
             />
           </div>
           <DialogFooter>
-            <Button onClick={() => commitCheck(false)}>
-              Issue check
-            </Button>
+            <Button onClick={() => commitCheck(false)}>Issue check</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

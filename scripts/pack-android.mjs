@@ -40,7 +40,8 @@ const OUT = buildsDir("android");
 
 function publishApk(srcPath, targetName) {
   const verDir = dirname(srcPath);
-  const staged = targetName && basename(srcPath) !== targetName ? join(verDir, targetName) : srcPath;
+  const staged =
+    targetName && basename(srcPath) !== targetName ? join(verDir, targetName) : srcPath;
   if (staged !== srcPath) copyFileSync(srcPath, staged);
   const { dest, archived, same } = publishBuildFile(staged, OUT);
   if (archived) console.log(`  archived older APK → ${archived}`);
@@ -114,8 +115,9 @@ function which(cmd) {
 function prependCargoBin() {
   const bin = join(homedir(), ".cargo", "bin");
   if (!existsSync(bin)) return;
-  const key =
-    WIN ? Object.keys(process.env).find((k) => k.toLowerCase() === "path") || "Path" : "PATH";
+  const key = WIN
+    ? Object.keys(process.env).find((k) => k.toLowerCase() === "path") || "Path"
+    : "PATH";
   const cur = process.env[key] || process.env.PATH || "";
   const needle = WIN ? bin.toLowerCase() : bin;
   const hay = WIN ? cur.toLowerCase() : cur;
@@ -165,7 +167,8 @@ function ensureRust() {
       ["-c", "curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y"],
       { stdio: "inherit", env: process.env },
     );
-    if (sh.status !== 0) fail("Could not install Rust automatically.", "Open https://rustup.rs then re-run.");
+    if (sh.status !== 0)
+      fail("Could not install Rust automatically.", "Open https://rustup.rs then re-run.");
   }
   prependCargoBin();
   if (!which("rustc") || !which("cargo")) {
@@ -234,7 +237,10 @@ function findJdk17() {
       }
     }
     // Eclipse Adoptium / Temurin / Microsoft JDK
-    for (const base of [join(pf, "Eclipse Adoptium"), join(local, "Programs", "Eclipse Adoptium")]) {
+    for (const base of [
+      join(pf, "Eclipse Adoptium"),
+      join(local, "Programs", "Eclipse Adoptium"),
+    ]) {
       if (!existsSync(base)) continue;
       try {
         for (const name of readdirSync(base)) {
@@ -280,7 +286,11 @@ function findSdk() {
         join(home, "AppData", "Local", "Android", "Sdk"),
         "C:\\Android\\Sdk",
       ]
-    : [join(home, "Android", "Sdk"), join(home, "Library", "Android", "sdk"), "/usr/lib/android-sdk"];
+    : [
+        join(home, "Android", "Sdk"),
+        join(home, "Library", "Android", "sdk"),
+        "/usr/lib/android-sdk",
+      ];
   return candidates.find((p) => existsSync(p)) ?? null;
 }
 
@@ -356,7 +366,6 @@ function ensureTauriNpmScript() {
   return true;
 }
 
-
 function ensureNpmDeps() {
   const cliJs = join(ROOT, "node_modules", "@tauri-apps", "cli", "tauri.js");
   const cliBin = join(ROOT, "node_modules", ".bin", WIN ? "tauri.cmd" : "tauri");
@@ -365,7 +374,10 @@ function ensureNpmDeps() {
   console.log("Running npm install --legacy-peer-deps…");
   const status = run(npmCmd(), ["install", "--legacy-peer-deps"], process.env, { shell: WIN });
   if (status !== 0 || !(existsSync(cliJs) || existsSync(cliBin))) {
-    fail("npm install failed or @tauri-apps/cli still missing.", "Run npm install at the repo root, then retry.");
+    fail(
+      "npm install failed or @tauri-apps/cli still missing.",
+      "Run npm install at the repo root, then retry.",
+    );
   }
   console.log("  npm install OK.");
 }
@@ -418,7 +430,9 @@ function ensureTauriGradleHelpers() {
     console.log("  Tauri Gradle helpers present.");
     return;
   }
-  console.log("  Generating tauri.settings.gradle + app/tauri.build.gradle.kts from cargo metadata…");
+  console.log(
+    "  Generating tauri.settings.gradle + app/tauri.build.gradle.kts from cargo metadata…",
+  );
   const meta = runCapture("cargo", [
     "metadata",
     "--format-version",
@@ -429,7 +443,10 @@ function ensureTauriGradleHelpers() {
     join(ROOT, "src-tauri", "Cargo.toml"),
   ]);
   if (meta.status !== 0) {
-    fail("cargo metadata failed while generating Android Gradle helpers.", meta.err || meta.combined);
+    fail(
+      "cargo metadata failed while generating Android Gradle helpers.",
+      meta.err || meta.combined,
+    );
   }
   let parsed;
   try {
@@ -486,7 +503,6 @@ function ensureTauriGradleHelpers() {
   console.log(`  Wrote ${settingsPath}`);
   console.log(`  Wrote ${buildPath}`);
 }
-
 
 /**
  * wry build.rs honors rerun-if-env-changed for WRY_ANDROID_*; tauri's build.rs does not,
@@ -657,7 +673,9 @@ function cargoEnvForAndroid(env, ndk) {
     }
     console.log(`  NDK clang  ${clang}`);
   } else {
-    console.log("  NDK clang not found — cargo may still work if ~/.cargo/config.toml has a linker.");
+    console.log(
+      "  NDK clang not found — cargo may still work if ~/.cargo/config.toml has a linker.",
+    );
   }
   console.log(`  Kotlin out ${kotlinOut}`);
   return next;
@@ -740,7 +758,11 @@ function syncAssets() {
 
 function resolveSigningConfig() {
   let keystore = (process.env.PROWTEGE_KEYSTORE || process.env.ANDROID_KEYSTORE || "").trim();
-  let storePass = (process.env.PROWTEGE_KEYSTORE_PASS || process.env.ANDROID_KEYSTORE_PASS || "").trim();
+  let storePass = (
+    process.env.PROWTEGE_KEYSTORE_PASS ||
+    process.env.ANDROID_KEYSTORE_PASS ||
+    ""
+  ).trim();
   let alias = (process.env.PROWTEGE_KEY_ALIAS || process.env.ANDROID_KEY_ALIAS || "").trim();
   let keyPass = (process.env.PROWTEGE_KEY_PASS || process.env.ANDROID_KEY_PASS || storePass).trim();
 
@@ -784,7 +806,9 @@ function resolveSigningConfig() {
 function gradleAssembleArm64(env) {
   const gradlew = join(GEN, WIN ? "gradlew.bat" : "gradlew");
   if (!existsSync(gradlew)) fail(`Missing ${gradlew} — run tauri android init first.`);
-  console.log("\nGradle assembleArm64Release + bundleArm64Release (-x rustBuild*; uses copied .so)…");
+  console.log(
+    "\nGradle assembleArm64Release + bundleArm64Release (-x rustBuild*; uses copied .so)…",
+  );
   const args = [
     "assembleArm64Release",
     "bundleArm64Release",
@@ -811,7 +835,9 @@ function signApkIfNeeded(sdk, env) {
 
   const buildTools = findBuildTools(sdk);
   if (!buildTools) {
-    console.log("  build-tools not found — leaving unsigned APK (install SDK build-tools to auto-sign).");
+    console.log(
+      "  build-tools not found — leaving unsigned APK (install SDK build-tools to auto-sign).",
+    );
     return input;
   }
 
@@ -942,9 +968,6 @@ function copyApksToDeploy(_sdk, _env, preferSigned, preferAab) {
     /* ignore */
   }
 }
-
-
-
 
 function readPackageVersion() {
   const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
@@ -1469,14 +1492,14 @@ class MainActivity : TauriActivity() {
       continue;
     }
     const pkgMatch = existing.match(/^package\s+([\w.]+)/m);
-    const out = pkgMatch && pkgMatch[1] !== defaultPkg
-      ? body.replace(`package ${defaultPkg}`, `package ${pkgMatch[1]}`)
-      : body;
+    const out =
+      pkgMatch && pkgMatch[1] !== defaultPkg
+        ? body.replace(`package ${defaultPkg}`, `package ${pkgMatch[1]}`)
+        : body;
     writeFileSync(file, out);
     console.log(`  Patched MainActivity (${marker}) → ${basename(file)}`);
   }
 }
-
 
 function syncAndroidLauncherIcons() {
   const srcRoot = join(ROOT, "src-tauri", "icons", "android");
@@ -1506,7 +1529,9 @@ function syncAndroidLauncherIcons() {
 
 function fallbackAssemble(env, sdk) {
   console.log("\n── Windows / no-symlink fallback ──");
-  console.log("Copy .so into jniLibs, sync assets, Gradle -x rustBuild (no Developer Mode needed).\n");
+  console.log(
+    "Copy .so into jniLibs, sync assets, Gradle -x rustBuild (no Developer Mode needed).\n",
+  );
   buildFrontend(env);
   buildRustArm64(env);
   copySoToJniLibs();
@@ -1592,7 +1617,11 @@ patchAndroidMainActivity();
 
 if (process.argv.includes("--env-check")) {
   console.log("\nEnv check OK (no build).");
-  console.log(WIN && !windowsSymlinksOk() ? "  Symlinks: blocked (copy fallback would run)" : "  Symlinks: OK");
+  console.log(
+    WIN && !windowsSymlinksOk()
+      ? "  Symlinks: blocked (copy fallback would run)"
+      : "  Symlinks: OK",
+  );
   process.exit(0);
 }
 
@@ -1603,15 +1632,15 @@ const symOk = windowsSymlinksOk();
 const preferCargo = WIN || process.argv.includes("--cargo") || !symOk;
 if (preferCargo) {
   if (WIN && !symOk) {
-    console.log(
-      "\n⚠  Windows cannot create symlinks (Developer Mode off, or policy blocks them).",
-    );
+    console.log("\n⚠  Windows cannot create symlinks (Developer Mode off, or policy blocks them).");
     console.log("   Using cargo + copy + Gradle -x rustBuild (solo-reliable path).");
   } else {
     console.log("\nUsing cargo + copy + Gradle path (release lib with custom-protocol)…");
   }
   fallbackAssemble(env, sdk);
-  console.log("\nSideload builds\\android\\prowtege-arm64-release.apk (IndexedDB stays on device).");
+  console.log(
+    "\nSideload builds\\android\\prowtege-arm64-release.apk (IndexedDB stays on device).",
+  );
   process.exit(0);
 }
 

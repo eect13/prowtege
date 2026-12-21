@@ -26,17 +26,6 @@ import {
   vendorRows,
   visibleCsv,
 } from "@/lib/finance/export";
-import { auBasCsvRows } from "@/lib/finance/tax/au-bas";
-import { fxDocumentCsvRows, fxRateCsvRows } from "@/lib/finance/fx";
-import { genericVatCsvRows } from "@/lib/finance/tax/generic-vat";
-import {
-  thirteenthMonthCsvRows,
-  vatSummaryRows,
-  withholding1601cRows,
-} from "@/lib/finance/tax/ph-bir";
-import { sgCpfCsvRows } from "@/lib/finance/tax/sg-cpf";
-import { ukPayeCsvRows } from "@/lib/finance/tax/uk-paye";
-import { usW2CsvRows } from "@/lib/finance/tax/us-payroll";
 import { useShallow } from "zustand/react/shallow";
 import { todayIso } from "@/lib/finance/format";
 import { vatBalances } from "@/lib/finance/ledger";
@@ -45,14 +34,17 @@ import { withBusyStatus } from "@/lib/finance/persist-status";
 import type { FinanceData, Settings } from "@/lib/finance/types";
 
 function stamp() {
-  return new Date().toISOString().slice(0, 10);
+  return todayIso();
 }
 
 let exportInFlight = false;
 
 async function saveCsv(
   filename: string,
-  rowsOrBuild: Array<Record<string, string | number>> | (() => Array<Record<string, string | number>>),
+  rowsOrBuild:
+    | Array<Record<string, string | number>>
+    | (() =>
+        Array<Record<string, string | number>> | Promise<Array<Record<string, string | number>>>),
 ) {
   if (exportInFlight) return;
   exportInFlight = true;
@@ -61,7 +53,7 @@ async function saveCsv(
       "Preparing CSV…",
       async (report) => {
         report(25, "Building rows…");
-        const rows = typeof rowsOrBuild === "function" ? rowsOrBuild() : rowsOrBuild;
+        const rows = typeof rowsOrBuild === "function" ? await rowsOrBuild() : rowsOrBuild;
         report(75, `Writing ${rows.length.toLocaleString()} rows…`);
         return await exportCsvWithOutcome(filename, rows);
       },
@@ -80,11 +72,17 @@ async function saveCsv(
   }
 }
 
-export type ExportCsvAction = { label: string; filename: string; rows: Array<Record<string, string | number>> };
+export type ExportCsvAction = {
+  label: string;
+  filename: string;
+  rows: Array<Record<string, string | number>>;
+};
 export type ExportCsvSpec = {
   label: string;
   filename: string;
-  build: (data: FinanceData) => Array<Record<string, string | number>>;
+  build: (
+    data: FinanceData,
+  ) => Array<Record<string, string | number>> | Promise<Array<Record<string, string | number>>>;
 };
 
 export function exportCsvSpecs(
@@ -98,9 +96,21 @@ export function exportCsvSpecs(
   const vatVisible = Boolean(settings.taxEnabled) || Boolean(opts?.hasVatBalance);
   const specs: ExportCsvSpec[] = [
     { label: "General ledger CSV", filename: `ledger-${day}.csv`, build: (d) => ledgerRows(d) },
-    { label: "Trial balance CSV", filename: `trial-balance-${day}.csv`, build: (d) => trialBalanceRows(d) },
-    { label: "Bank register CSV", filename: `bank-register-${day}.csv`, build: (d) => cashRegisterRows(d) },
-    { label: "Check register CSV", filename: `checks-${day}.csv`, build: (d) => checkRegisterRows(d) },
+    {
+      label: "Trial balance CSV",
+      filename: `trial-balance-${day}.csv`,
+      build: (d) => trialBalanceRows(d),
+    },
+    {
+      label: "Bank register CSV",
+      filename: `bank-register-${day}.csv`,
+      build: (d) => cashRegisterRows(d),
+    },
+    {
+      label: "Check register CSV",
+      filename: `checks-${day}.csv`,
+      build: (d) => checkRegisterRows(d),
+    },
     { label: "Invoices CSV", filename: `invoices-${day}.csv`, build: (d) => invoiceRows(d) },
     { label: "Customers CSV", filename: `customers-${day}.csv`, build: (d) => customerRows(d) },
     { label: "Vendors CSV", filename: `vendors-${day}.csv`, build: (d) => vendorRows(d) },
@@ -111,19 +121,25 @@ export function exportCsvSpecs(
   ];
   if (settings.modulePhBirExports) {
     if (vatVisible) {
-      specs.push({ label: "VAT summary CSV", filename: `vat-summary-${day}.csv`, build: (d) => vatSummaryRows(d, asOf) });
+      specs.push({
+        label: "VAT summary CSV",
+        filename: `vat-summary-${day}.csv`,
+        build: async (d) => (await import("@/lib/finance/tax/ph-bir")).vatSummaryRows(d, asOf),
+      });
     }
     specs.push({
       label: "1601-C withholding CSV",
       filename: `1601c-withholding-${year}.csv`,
-      build: (d) => withholding1601cRows(d, yearStart, asOf),
+      build: async (d) =>
+        (await import("@/lib/finance/tax/ph-bir")).withholding1601cRows(d, yearStart, asOf),
     });
   }
   if (settings.modulePh13thMonth) {
     specs.push({
       label: "13th month estimate CSV",
       filename: `13th-month-${year}.csv`,
-      build: (d) => thirteenthMonthCsvRows(d, year, asOf),
+      build: async (d) =>
+        (await import("@/lib/finance/tax/ph-bir")).thirteenthMonthCsvRows(d, year, asOf),
     });
   }
   const m = settings.modules ?? {};
@@ -131,43 +147,48 @@ export function exportCsvSpecs(
     specs.push({
       label: "US W-2 style estimate CSV",
       filename: `us-w2-estimate-${year}.csv`,
-      build: (d) => usW2CsvRows(d, year, asOf),
+      build: async (d) => (await import("@/lib/finance/tax/us-payroll")).usW2CsvRows(d, year, asOf),
     });
   }
   if (m.sgCpf) {
     specs.push({
       label: "Singapore CPF estimate CSV",
       filename: `sg-cpf-estimate-${year}.csv`,
-      build: (d) => sgCpfCsvRows(d, year, asOf),
+      build: async (d) => (await import("@/lib/finance/tax/sg-cpf")).sgCpfCsvRows(d, year, asOf),
     });
   }
   if (m.genericVat && vatVisible) {
     specs.push({
       label: "VAT/GST workbook CSV",
       filename: `vat-gst-workbook-${day}.csv`,
-      build: (d) => genericVatCsvRows(d, asOf),
+      build: async (d) =>
+        (await import("@/lib/finance/tax/generic-vat")).genericVatCsvRows(d, asOf),
     });
   }
   if (m.auBas) {
     specs.push({
       label: "Australia BAS / PAYG CSV",
       filename: `au-bas-payg-${year}.csv`,
-      build: (d) => auBasCsvRows(d, year, asOf),
+      build: async (d) => (await import("@/lib/finance/tax/au-bas")).auBasCsvRows(d, year, asOf),
     });
   }
   if (m.ukPaye) {
     specs.push({
       label: "UK PAYE + NI estimate CSV",
       filename: `uk-paye-ni-${year}.csv`,
-      build: (d) => ukPayeCsvRows(d, year, asOf),
+      build: async (d) => (await import("@/lib/finance/tax/uk-paye")).ukPayeCsvRows(d, year, asOf),
     });
   }
   if (m.multiCurrency) {
-    specs.push({ label: "FX rates CSV", filename: `fx-rates-${day}.csv`, build: (d) => fxRateCsvRows(d) });
+    specs.push({
+      label: "FX rates CSV",
+      filename: `fx-rates-${day}.csv`,
+      build: async (d) => (await import("@/lib/finance/fx")).fxRateCsvRows(d),
+    });
     specs.push({
       label: "FX converted documents CSV",
       filename: `fx-documents-${day}.csv`,
-      build: (d) => fxDocumentCsvRows(d, asOf),
+      build: async (d) => (await import("@/lib/finance/fx")).fxDocumentCsvRows(d, asOf),
     });
   }
   return specs;
@@ -238,18 +259,14 @@ export function ExportMenu({ data }: { data?: FinanceData }) {
 }
 
 /** Phone More: flat CSV list (avoids DropdownMenu-in-Dialog stacking). */
-export function ExportMorePanel({
-  data,
-  onDone,
-}: {
-  data?: FinanceData;
-  onDone?: () => void;
-}) {
+export function ExportMorePanel({ data, onDone }: { data?: FinanceData; onDone?: () => void }) {
   const settings = useExportModuleSettings(data);
   const actions = exportCsvSpecs(settings, stamp(), { hasVatBalance: settings.hasVatBalance });
   return (
     <div className="grid gap-1" role="group" aria-label="Export spreadsheets">
-      <p className="px-3 pt-2 text-[0.65rem] font-medium uppercase tracking-wide text-muted-foreground">Export CSV</p>
+      <p className="px-3 pt-2 text-[0.65rem] font-medium uppercase tracking-wide text-muted-foreground">
+        Export CSV
+      </p>
       {actions.map((a) => (
         <button
           key={a.filename}

@@ -13,7 +13,13 @@ import type { FinanceData } from "../types.ts";
 
 function books(): FinanceData {
   return normalizeBooks({
-    settings: { companyName: "Test Co", currency: "PHP", fiscalYearStart: 1, taxEnabled: true, defaultTaxRate: 12 },
+    settings: {
+      companyName: "Test Co",
+      currency: "PHP",
+      fiscalYearStart: 1,
+      taxEnabled: true,
+      defaultTaxRate: 12,
+    },
     banks: [
       {
         id: "bank-op",
@@ -26,8 +32,21 @@ function books(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash — Operating", type: "asset", bankId: "bank-op", system: true },
-      { id: "acc-equity", code: "3000", name: "Opening Balance Equity", type: "equity", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash — Operating",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
+      {
+        id: "acc-equity",
+        code: "3000",
+        name: "Opening Balance Equity",
+        type: "equity",
+        system: true,
+      },
       { id: "acc-pay", code: "5300", name: "Payroll", type: "expense", system: true },
     ],
     employees: [

@@ -1,5 +1,11 @@
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { formatMoney } from "@/lib/finance/format";
 import { cn } from "@/lib/utils";
@@ -64,7 +70,12 @@ export function TaxControl({
   const displayDefault = Number.isFinite(defaultRate) ? defaultRate : 12;
 
   return (
-    <div className={cn("grid gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2", className)}>
+    <div
+      className={cn(
+        "grid gap-2 rounded-xl border border-border/70 bg-muted/20 px-3 py-2",
+        className,
+      )}
+    >
       <label className="flex min-h-11 sm:min-h-9 cursor-pointer items-center justify-between gap-3 text-sm">
         <span className="flex min-w-0 items-center gap-2 font-medium">
           <span>
@@ -72,7 +83,9 @@ export function TaxControl({
             {!checked && displayDefault > 0 ? ` (${displayDefault}%)` : ""}
           </span>
           {checked && activeRate > 0 ? (
-            <span className="tabular-nums text-xs font-normal text-muted-foreground">{activeRate}%</span>
+            <span className="tabular-nums text-xs font-normal text-muted-foreground">
+              {activeRate}%
+            </span>
           ) : null}
         </span>
         <Switch
@@ -91,9 +104,15 @@ export function TaxControl({
 
       {checked ? (
         <div className="grid gap-2">
-          <div className={cn("grid gap-2", onModeChange ? "sm:grid-cols-[1fr_110px]" : "grid-cols-1")}>
+          <div
+            className={cn("grid gap-2", onModeChange ? "sm:grid-cols-[1fr_110px]" : "grid-cols-1")}
+          >
             {onModeChange ? (
-              <Select value={mode} onValueChange={(v) => onModeChange(v as TaxMode)} disabled={disabled}>
+              <Select
+                value={mode}
+                onValueChange={(v) => onModeChange(v as TaxMode)}
+                disabled={disabled}
+              >
                 <SelectTrigger className="h-9 text-xs" aria-label="Tax calculation mode">
                   <SelectValue />
                 </SelectTrigger>

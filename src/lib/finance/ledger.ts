@@ -13,7 +13,12 @@ export function normalBalance(type: AccountType): "debit" | "credit" {
   return type === "asset" || type === "expense" ? "debit" : "credit";
 }
 
-export function accountBalance(data: FinanceData, accountId: string, asOf?: string, from?: string): number {
+export function accountBalance(
+  data: FinanceData,
+  accountId: string,
+  asOf?: string,
+  from?: string,
+): number {
   const idx = getFinanceIndex(data);
   const account = idx.accountsById.get(accountId);
   if (!account) return 0;
@@ -94,7 +99,8 @@ export function pendingChecksTotal(
   bankId?: string,
   opts?: { activeOnly?: boolean; excludeSafekeeping?: boolean; asOf?: string },
 ): number {
-  const byId = opts?.activeOnly || opts?.excludeSafekeeping ? getFinanceIndex(data).banksById : null;
+  const byId =
+    opts?.activeOnly || opts?.excludeSafekeeping ? getFinanceIndex(data).banksById : null;
   let sum = 0;
   for (const c of data.checks) {
     if (c.status !== "pending") continue;
@@ -175,7 +181,10 @@ export function invoiceBalance(data: FinanceData, invoiceId: string, asOf?: stri
     if (voidRefs) {
       for (const r of voidRefs) {
         if (r.date > asOf) continue;
-        if ((r.paymentId && seenPaymentIds.has(r.paymentId)) || (r.journalId && seenJournalIds.has(r.journalId))) {
+        if (
+          (r.paymentId && seenPaymentIds.has(r.paymentId)) ||
+          (r.journalId && seenJournalIds.has(r.journalId))
+        ) {
           continue;
         }
         const payRevDate =
@@ -190,7 +199,10 @@ export function invoiceBalance(data: FinanceData, invoiceId: string, asOf?: stri
 }
 
 /** Oldest-first apply. `dues` must already be sorted. Stops when amount is exhausted. */
-export function allocateOldest(dues: Array<{ id: string; due: number }>, amount: number): Record<string, number> {
+export function allocateOldest(
+  dues: Array<{ id: string; due: number }>,
+  amount: number,
+): Record<string, number> {
   const out: Record<string, number> = {};
   let left = Math.max(0, Math.round(amount));
   for (const row of dues) {
@@ -260,7 +272,11 @@ export function vendorOpenBalance(data: FinanceData, vendorId: string): number {
   return getFinanceIndex(data).openPayablesByVendor().get(vendorId) ?? 0;
 }
 
-export function receiptTotal(lines: { quantity: number; unitPrice: number }[], taxRate: number, taxEnabled: boolean): number {
+export function receiptTotal(
+  lines: { quantity: number; unitPrice: number }[],
+  taxRate: number,
+  taxEnabled: boolean,
+): number {
   const sub = invoiceSubtotal(lines);
   return sub + invoiceTax(sub, taxRate, taxEnabled);
 }
@@ -287,7 +303,12 @@ export function makeJournal(input: {
   lines: Array<{ accountId: string; debit: number; credit: number; memo?: string }>;
 }): JournalEntry {
   for (const l of input.lines) {
-    if (!Number.isSafeInteger(l.debit) || l.debit < 0 || !Number.isSafeInteger(l.credit) || l.credit < 0) {
+    if (
+      !Number.isSafeInteger(l.debit) ||
+      l.debit < 0 ||
+      !Number.isSafeInteger(l.credit) ||
+      l.credit < 0
+    ) {
       throw new Error("Journal line amounts must be non-negative integer cents.");
     }
   }
@@ -605,15 +626,32 @@ function classifyCashFlowJournal(
     journal.sourceType === "deposit"
   ) {
     // Check if counterpart is equity, long-term liability (loans 2400+), or fixed/long-term asset
-    if (otherAccounts.some((a) => a.type === "equity" || (a.type === "liability" && Number(a.code) >= 2400))) {
+    if (
+      otherAccounts.some(
+        (a) => a.type === "equity" || (a.type === "liability" && Number(a.code) >= 2400),
+      )
+    ) {
       return "financing";
     }
-    if (otherAccounts.some((a) => a.type === "asset" && a.code !== "1200" && a.code !== "1300" && !a.bankId && Number(a.code) >= 1500)) {
+    if (
+      otherAccounts.some(
+        (a) =>
+          a.type === "asset" &&
+          a.code !== "1200" &&
+          a.code !== "1300" &&
+          !a.bankId &&
+          Number(a.code) >= 1500,
+      )
+    ) {
       return "investing";
     }
     return "operating";
   }
-  if (otherAccounts.some((a) => a.type === "equity" || (a.type === "liability" && Number(a.code) >= 2400))) {
+  if (
+    otherAccounts.some(
+      (a) => a.type === "equity" || (a.type === "liability" && Number(a.code) >= 2400),
+    )
+  ) {
     return "financing";
   }
   if (otherAccounts.some((a) => a.type === "asset" && !a.bankId && Number(a.code) >= 1500)) {

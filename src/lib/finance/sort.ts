@@ -50,7 +50,11 @@ export function useEntrySort<T>(
     } else {
       setKey(column);
       setDir(
-        column === "order" || column === "date" || column === "name" || column === "passbook" || column === "balance"
+        column === "order" ||
+          column === "date" ||
+          column === "name" ||
+          column === "passbook" ||
+          column === "balance"
           ? "asc"
           : defaultDir,
       );
@@ -61,7 +65,11 @@ export function useEntrySort<T>(
     setKey(column);
     setDir(
       nextDir ??
-        (column === "order" || column === "date" || column === "name" || column === "passbook" || column === "balance"
+        (column === "order" ||
+        column === "date" ||
+        column === "name" ||
+        column === "passbook" ||
+        column === "balance"
           ? "asc"
           : defaultDir),
     );

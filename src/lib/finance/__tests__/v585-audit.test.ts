@@ -119,8 +119,20 @@ describe("v5.8.5 audit fixes: mobile downloads, modular VAT toggles & accounting
     });
     const bankId = data.banks[0].id;
     const incId = findAccount(data, "4000")!.id;
-    data = addDeposit(data, { bankId, date: "2026-01-15", amount: 50_000, accountId: incId, memo: "Jan" });
-    data = addDeposit(data, { bankId, date: "2026-02-15", amount: 75_000, accountId: incId, memo: "Feb" });
+    data = addDeposit(data, {
+      bankId,
+      date: "2026-01-15",
+      amount: 50_000,
+      accountId: incId,
+      memo: "Jan",
+    });
+    data = addDeposit(data, {
+      bankId,
+      date: "2026-02-15",
+      amount: 75_000,
+      accountId: incId,
+      memo: "Feb",
+    });
 
     // Finish Jan reconciliation
     data = finishRecon(data, {
@@ -237,10 +249,14 @@ describe("v5.8.5 audit fixes: mobile downloads, modular VAT toggles & accounting
       memo: "orig exp",
       taxRate: 12,
     });
-    const expJournal = data.journals.find((j) => j.sourceType === "expense" && j.description === "Legacy Exp")!;
+    const expJournal = data.journals.find(
+      (j) => j.sourceType === "expense" && j.description === "Legacy Exp",
+    )!;
     data = {
       ...data,
-      journals: data.journals.map((j) => (j.id === expJournal.id ? { ...j, taxRate: undefined } : j)),
+      journals: data.journals.map((j) =>
+        j.id === expJournal.id ? { ...j, taxRate: undefined } : j,
+      ),
     };
     data = updateJournalEntry(data, expJournal.id, { memo: "updated exp memo" });
     const afterExp = data.journals.find((j) => j.id === expJournal.id)!;
@@ -249,7 +265,14 @@ describe("v5.8.5 audit fixes: mobile downloads, modular VAT toggles & accounting
   });
 
   it("Android release ProGuard rules and pack script keep @JavascriptInterface bridge intact", () => {
-    const proPath = resolve(process.cwd(), "src-tauri", "gen", "android", "app", "proguard-rules.pro");
+    const proPath = resolve(
+      process.cwd(),
+      "src-tauri",
+      "gen",
+      "android",
+      "app",
+      "proguard-rules.pro",
+    );
     const packPath = resolve(process.cwd(), "scripts", "pack-android.mjs");
     const ktPath = resolve(
       process.cwd(),

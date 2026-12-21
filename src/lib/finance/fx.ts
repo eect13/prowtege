@@ -18,7 +18,9 @@ export type ConvertResult = {
 function pickLatest(rates: FxRate[], asOf?: string): FxRate | undefined {
   const eligible = rates.filter((r) => !asOf || !r.asOf || r.asOf <= asOf);
   if (eligible.length === 0) return undefined;
-  return [...eligible].sort((a, b) => (a.asOf || "").localeCompare(b.asOf || "") || a.id.localeCompare(b.id)).at(-1);
+  return [...eligible]
+    .sort((a, b) => (a.asOf || "").localeCompare(b.asOf || "") || a.id.localeCompare(b.id))
+    .at(-1);
 }
 
 /** Convert cents from `from` into `to` using the latest rate on or before asOf. */
@@ -107,7 +109,13 @@ export function fxDocumentRows(data: FinanceData, asOf?: string): FxDocRow[] {
   for (const inv of data.invoices ?? []) {
     if (inv.status === "void" || inv.status === "draft") continue;
     const sub = invoiceSubtotal(inv.lines);
-    push("Invoice", inv.number, inv.date, cust.get(inv.customerId) || "", sub + invoiceTax(sub, inv.taxRate, inv.taxRate > 0));
+    push(
+      "Invoice",
+      inv.number,
+      inv.date,
+      cust.get(inv.customerId) || "",
+      sub + invoiceTax(sub, inv.taxRate, inv.taxRate > 0),
+    );
   }
   for (const bill of data.bills ?? []) {
     if (bill.status === "void") continue;
@@ -115,7 +123,13 @@ export function fxDocumentRows(data: FinanceData, asOf?: string): FxDocRow[] {
   }
   for (const rec of data.receipts ?? []) {
     if (rec.status === "void" || rec.status === "held") continue;
-    push("Receipt", rec.number, rec.date, rec.receivedFrom || cust.get(rec.customerId || "") || "", rec.amount);
+    push(
+      "Receipt",
+      rec.number,
+      rec.date,
+      rec.receivedFrom || cust.get(rec.customerId || "") || "",
+      rec.amount,
+    );
   }
   for (const chk of data.checks ?? []) {
     if (chk.status === "voided" || chk.status === "bounced") continue;
@@ -124,7 +138,10 @@ export function fxDocumentRows(data: FinanceData, asOf?: string): FxDocRow[] {
   return rows.sort((a, b) => a.date.localeCompare(b.date) || a.number.localeCompare(b.number));
 }
 
-export function fxDocumentCsvRows(data: FinanceData, asOf?: string): Array<Record<string, string | number>> {
+export function fxDocumentCsvRows(
+  data: FinanceData,
+  asOf?: string,
+): Array<Record<string, string | number>> {
   const home = data.settings.currency || "HOME";
   const secondary = data.settings.secondaryCurrency || "SECONDARY";
   return fxDocumentRows(data, asOf).map((r) => ({

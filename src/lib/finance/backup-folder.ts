@@ -16,24 +16,37 @@ function emit() {
 }
 
 type BackupFileHandle = {
-  createWritable: () => Promise<{ write: (data: string) => Promise<void>; close: () => Promise<void> }>;
+  createWritable: () => Promise<{
+    write: (data: string) => Promise<void>;
+    close: () => Promise<void>;
+  }>;
 };
 
 type BackupDirHandle = {
   readonly name: string;
   getFileHandle: (name: string, options?: { create?: boolean }) => Promise<BackupFileHandle>;
-  queryPermission?: (d?: { mode?: "read" | "readwrite" }) => Promise<"granted" | "denied" | "prompt">;
-  requestPermission?: (d?: { mode?: "read" | "readwrite" }) => Promise<"granted" | "denied" | "prompt">;
+  queryPermission?: (d?: {
+    mode?: "read" | "readwrite";
+  }) => Promise<"granted" | "denied" | "prompt">;
+  requestPermission?: (d?: {
+    mode?: "read" | "readwrite";
+  }) => Promise<"granted" | "denied" | "prompt">;
 };
 
 type DirectoryPickerWindow = Window & {
-  showDirectoryPicker?: (opts?: { mode?: "read" | "readwrite"; id?: string }) => Promise<BackupDirHandle>;
+  showDirectoryPicker?: (opts?: {
+    mode?: "read" | "readwrite";
+    id?: string;
+  }) => Promise<BackupDirHandle>;
 };
 
 /** Desktop Tauri native dialog or Chromium File System Access API. */
 export function canPickBackupFolder(): boolean {
   if (isTauriDesktop()) return true;
-  return typeof window !== "undefined" && typeof (window as DirectoryPickerWindow).showDirectoryPicker === "function";
+  return (
+    typeof window !== "undefined" &&
+    typeof (window as DirectoryPickerWindow).showDirectoryPicker === "function"
+  );
 }
 
 function readName(): string | null {
@@ -77,7 +90,10 @@ function writeTauriFolderPath(folderPath: string | null) {
 }
 
 function folderBasename(folderPath: string): string {
-  const parts = folderPath.replace(/[\\/]+$/, "").split(/[\\/]/).filter(Boolean);
+  const parts = folderPath
+    .replace(/[\\/]+$/, "")
+    .split(/[\\/]/)
+    .filter(Boolean);
   return parts.at(-1) ?? folderPath;
 }
 
@@ -109,7 +125,11 @@ function openDb(dbName = DB_NAME): Promise<IDBDatabase> {
   });
 }
 
-function idbOp<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest, dbName = DB_NAME): Promise<T> {
+function idbOp<T>(
+  mode: IDBTransactionMode,
+  fn: (store: IDBObjectStore) => IDBRequest,
+  dbName = DB_NAME,
+): Promise<T> {
   return openDb(dbName).then(
     (db) =>
       new Promise((resolve, reject) => {
@@ -141,12 +161,18 @@ async function storeHandle(handle: BackupDirHandle): Promise<void> {
 
 async function loadHandle(): Promise<BackupDirHandle | null> {
   try {
-    const handle = await idbOp<BackupDirHandle | undefined>("readonly", (store) => store.get(HANDLE_KEY));
+    const handle = await idbOp<BackupDirHandle | undefined>("readonly", (store) =>
+      store.get(HANDLE_KEY),
+    );
     if (handle) return handle;
     if (typeof indexedDB !== "undefined" && typeof indexedDB.databases === "function") {
       const list = await indexedDB.databases();
       if (list.some((d) => d.name === LEGACY_DB_NAME)) {
-        const legacy = await idbOp<BackupDirHandle | undefined>("readonly", (store) => store.get(HANDLE_KEY), LEGACY_DB_NAME);
+        const legacy = await idbOp<BackupDirHandle | undefined>(
+          "readonly",
+          (store) => store.get(HANDLE_KEY),
+          LEGACY_DB_NAME,
+        );
         if (legacy) return legacy;
       }
     }
@@ -218,11 +244,7 @@ export async function chooseBackupFolder(): Promise<string> {
 }
 
 export type SaveCompanyFileHow =
-  | "folder"
-  | "saved"
-  | "downloaded"
-  | "fallback-saved"
-  | "fallback-downloaded";
+  "folder" | "saved" | "downloaded" | "fallback-saved" | "fallback-downloaded";
 
 /**
  * Write JSON into the chosen backup folder when available; otherwise fall back to save picker / download.
@@ -265,7 +287,9 @@ export async function saveCompanyFilePreferFolder(
   if (handle && (await ensureWritePermission(handle))) {
     try {
       // Never use window.confirm: if same-day file already exists in folder, add a timestamp suffix.
-      const targetName = (await backupFileExists(handle, filename)) ? withTimeSuffix(filename) : filename;
+      const targetName = (await backupFileExists(handle, filename))
+        ? withTimeSuffix(filename)
+        : filename;
       const file = await handle.getFileHandle(targetName, { create: true });
       const writable = await file.createWritable();
       await writable.write(content);

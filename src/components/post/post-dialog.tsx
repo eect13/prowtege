@@ -19,13 +19,24 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { computeTaxSplitCents, TaxControl, type TaxMode } from "@/components/tax-control";
 import { formatMoney, parseAmountToCents, parseStrictAmountCents } from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { billBalance, invoiceBalance } from "@/lib/finance/ledger";
-import { methodLabel, methodNeedsReference, methodRefLabel, PAYMENT_METHODS } from "@/lib/finance/methods";
+import {
+  methodLabel,
+  methodNeedsReference,
+  methodRefLabel,
+  PAYMENT_METHODS,
+} from "@/lib/finance/methods";
 import { openTxn } from "@/lib/finance/open-record";
 import {
   cashLineTypeLabel,
@@ -152,7 +163,9 @@ function PostDialog({
   const depositDefault = data.accounts.find((a) => a.code === "4000") ?? data.accounts[0];
   const defaultNonSkBank = banks.find((b) => !b.isSafekeeping) ?? banks[0];
   const fallbackBank =
-    defaultBankId && banks.some((b) => b.id === defaultBankId) ? defaultBankId : (defaultNonSkBank?.id ?? "");
+    defaultBankId && banks.some((b) => b.id === defaultBankId)
+      ? defaultBankId
+      : (defaultNonSkBank?.id ?? "");
 
   const dateRef = useRef<HTMLInputElement>(null);
   const amountRef = useRef<HTMLInputElement>(null);
@@ -220,7 +233,8 @@ function PostDialog({
     [edit, data.checks],
   );
   const receiptRecord = useMemo(
-    () => (edit?.kind === "receipt" ? data.receipts.find((r) => r.id === edit.sourceId) : undefined),
+    () =>
+      edit?.kind === "receipt" ? data.receipts.find((r) => r.id === edit.sourceId) : undefined,
     [edit, data.receipts],
   );
   const journalRecord = useMemo(
@@ -230,12 +244,18 @@ function PostDialog({
         : undefined,
     [edit, data.journals],
   );
-  const inputVatAcctId = useMemo(() => data.accounts.find((a) => a.code === "1300")?.id, [data.accounts]);
+  const inputVatAcctId = useMemo(
+    () => data.accounts.find((a) => a.code === "1300")?.id,
+    [data.accounts],
+  );
   const isTaxedExpenseJournal = Boolean(
     journalRecord?.sourceType === "expense" &&
-      ((journalRecord.taxRate ?? 0) > 0 || (inputVatAcctId && journalRecord.lines.some((l) => l.accountId === inputVatAcctId))),
+    ((journalRecord.taxRate ?? 0) > 0 ||
+      (inputVatAcctId && journalRecord.lines.some((l) => l.accountId === inputVatAcctId))),
   );
-  const isMultiLineJournal = Boolean(journalRecord && journalRecord.lines.length > 2 && !isTaxedExpenseJournal);
+  const isMultiLineJournal = Boolean(
+    journalRecord && journalRecord.lines.length > 2 && !isTaxedExpenseJournal,
+  );
   const isPayrollCheck = Boolean(checkRecord?.employeeId);
   const editIsVoided =
     Boolean(checkRecord && (checkRecord.status === "voided" || checkRecord.status === "bounced")) ||
@@ -260,7 +280,9 @@ function PostDialog({
     if (edit) {
       const nextTab = tabFromCashLine(edit);
       setTab(nextTab);
-      setOutMode(edit.kind === "check" ? "check" : edit.kind === "bill-payment" ? "bill-pay" : "expense");
+      setOutMode(
+        edit.kind === "check" ? "check" : edit.kind === "bill-payment" ? "bill-pay" : "expense",
+      );
       setInArMode(edit.kind === "payment");
       setPayee(edit.kind === "deposit" || edit.kind === "transfer" ? "" : edit.party);
       setAmount(String((edit.payment || edit.deposit) / 100));
@@ -312,8 +334,7 @@ function PostDialog({
         setTaxMode("exclusive");
         const payJournal = data.bills
           .flatMap((b) => b.payments)
-          .find((p) => p.id === edit.sourceId)
-          ?.journalId;
+          .find((p) => p.id === edit.sourceId)?.journalId;
         const pj = payJournal ? data.journals.find((j) => j.id === payJournal) : undefined;
         const pjMemo = pj?.lines.find((l) => l.memo)?.memo ?? edit.memo ?? "";
         setMemo(pjMemo);
@@ -321,7 +342,9 @@ function PostDialog({
       if (edit.kind === "transfer" || edit.kind === "deposit" || edit.kind === "expense") {
         const journal = data.journals.find((j) => j.id === edit.sourceId);
         if (journal) {
-          const bankLine = journal.lines.find((l) => l.accountId && data.banks.some((b) => b.accountId === l.accountId));
+          const bankLine = journal.lines.find(
+            (l) => l.accountId && data.banks.some((b) => b.accountId === l.accountId),
+          );
           const lineMemo = bankLine?.memo ?? edit.memo ?? "";
           if (edit.kind === "transfer") {
             setPayee("");
@@ -329,7 +352,11 @@ function PostDialog({
             setIncludeTax(false);
             setTaxMode("exclusive");
           } else if (edit.kind === "deposit") {
-            setPayee(journal.description && !journal.description.startsWith("Deposit — ") ? journal.description : "");
+            setPayee(
+              journal.description && !journal.description.startsWith("Deposit — ")
+                ? journal.description
+                : "",
+            );
             setMemo(lineMemo);
             setIncludeTax(false);
             setTaxMode("exclusive");
@@ -347,14 +374,20 @@ function PostDialog({
             if (bankAccts.has(l.accountId)) bankNet += l.debit - l.credit;
           }
           const debitSum = journal.lines.reduce((s, l) => s + l.debit, 0);
-          const displayCents = journal.sourceType !== "transfer" && bankNet !== 0 ? Math.abs(bankNet) : debitSum;
+          const displayCents =
+            journal.sourceType !== "transfer" && bankNet !== 0 ? Math.abs(bankNet) : debitSum;
           setAmount(String(displayCents / 100));
           let from = edit.bankId;
           let to = "";
           for (const line of journal.lines) {
             const account = data.accounts.find((a) => a.id === line.accountId);
             if (!account) continue;
-            if (journal.sourceType === "expense" && !account.bankId && line.debit > 0 && account.id !== inputVatAcctId) {
+            if (
+              journal.sourceType === "expense" &&
+              !account.bankId &&
+              line.debit > 0 &&
+              account.id !== inputVatAcctId
+            ) {
               setAccountId(account.id);
               continue;
             }
@@ -385,14 +418,21 @@ function PostDialog({
       setDate(readLastPostDate());
       const startBank = fallbackBank || bankId;
       if (fallbackBank) setBankId(fallbackBank);
-      const preferredTo = initialToBankId && initialToBankId !== startBank && banks.some((b) => b.id === initialToBankId)
-        ? initialToBankId
-        : "";
-      setToBankId((prev) =>
-        preferredTo || (prev && prev !== startBank ? prev : (banks.find((b) => b.id !== startBank)?.id ?? "")),
+      const preferredTo =
+        initialToBankId &&
+        initialToBankId !== startBank &&
+        banks.some((b) => b.id === initialToBankId)
+          ? initialToBankId
+          : "";
+      setToBankId(
+        (prev) =>
+          preferredTo ||
+          (prev && prev !== startBank ? prev : (banks.find((b) => b.id !== startBank)?.id ?? "")),
       );
       setPayee("");
-      setAmount(initialAmountCents && initialAmountCents > 0 ? String(initialAmountCents / 100) : "");
+      setAmount(
+        initialAmountCents && initialAmountCents > 0 ? String(initialAmountCents / 100) : "",
+      );
       setMemo(initialMemo ?? "");
       setVendorId("");
       setCustomerId("");
@@ -403,7 +443,11 @@ function PostDialog({
       setIncludeTax(false);
       setSaleTaxRate(String(data.settings.defaultTaxRate || 0));
       setTaxMode("exclusive");
-      setAccountId(nextTab === "in" ? (depositDefault?.id ?? expenseDefault?.id ?? "") : (expenseDefault?.id ?? ""));
+      setAccountId(
+        nextTab === "in"
+          ? (depositDefault?.id ?? expenseDefault?.id ?? "")
+          : (expenseDefault?.id ?? ""),
+      );
     }
     requestAnimationFrame(() => {
       const isPay = edit?.kind === "payment" || initialPresetKind === "receive";
@@ -416,7 +460,8 @@ function PostDialog({
   }, [open, edit?.id, initialTab, initialPresetKind]);
 
   const fromId = bankId || fallbackBank;
-  const toId = toBankId && toBankId !== fromId ? toBankId : (banks.find((b) => b.id !== fromId)?.id ?? "");
+  const toId =
+    toBankId && toBankId !== fromId ? toBankId : (banks.find((b) => b.id !== fromId)?.id ?? "");
 
   const openBills = useMemo(() => {
     if (!vendorId) return [];
@@ -430,7 +475,11 @@ function PostDialog({
   const openInvoiceCount = useMemo(() => {
     if (!customerId) return 0;
     return data.invoices.filter(
-      (i) => i.customerId === customerId && i.status !== "void" && i.status !== "draft" && invoiceBalance(data, i.id) > 0,
+      (i) =>
+        i.customerId === customerId &&
+        i.status !== "void" &&
+        i.status !== "draft" &&
+        invoiceBalance(data, i.id) > 0,
     ).length;
   }, [data, customerId]);
 
@@ -536,7 +585,9 @@ function PostDialog({
       setErrors(nextErrors);
       if (nextErrors.date) dateRef.current?.focus();
       else if (nextErrors.amount) amountRef.current?.focus();
-      toast.error(nextErrors.date || nextErrors.bank || nextErrors.amount || "Check required fields.");
+      toast.error(
+        nextErrors.date || nextErrors.bank || nextErrors.amount || "Check required fields.",
+      );
       return;
     }
 
@@ -590,15 +641,15 @@ function PostDialog({
               : date;
           const isMemoOnly = Boolean(
             checkRecord &&
-              !restoreVoid &&
-              payee.trim() === checkRecord.payee.trim() &&
-              nextCheckTotal === checkRecord.amount &&
-              date === checkRecord.issueDate &&
-              nextPostDate === checkRecord.postDate &&
-              dest === checkRecord.bankId &&
-              (targetAcct ?? "") === checkRecord.accountId &&
-              nextNum === checkRecord.checkNumber.trim() &&
-              nextTaxRate === (checkRecord.taxRate ?? 0),
+            !restoreVoid &&
+            payee.trim() === checkRecord.payee.trim() &&
+            nextCheckTotal === checkRecord.amount &&
+            date === checkRecord.issueDate &&
+            nextPostDate === checkRecord.postDate &&
+            dest === checkRecord.bankId &&
+            (targetAcct ?? "") === checkRecord.accountId &&
+            nextNum === checkRecord.checkNumber.trim() &&
+            nextTaxRate === (checkRecord.taxRate ?? 0),
           );
           const nextVendorId = vendorId
             ? vendorId
@@ -635,33 +686,43 @@ function PostDialog({
               : date;
           const nextNumber = docNumber.trim() || receiptRecord?.number;
           const isCashSaleRec = receiptRecord?.kind === "cash-sale";
-          const nextFrom = (payee.trim() || edit.party || (isCashSaleRec ? "Walk-in customer" : "")).trim();
+          const nextFrom = (
+            payee.trim() ||
+            edit.party ||
+            (isCashSaleRec ? "Walk-in customer" : "")
+          ).trim();
           const rcpHasLegacyTax = isCashSaleRec && (receiptRecord?.taxRate ?? 0) > 0;
           const nextTaxRate =
             isCashSaleRec && (data.settings.taxEnabled || rcpHasLegacyTax) && includeTax
               ? Math.max(0, Number(saleTaxRate) || 0)
-              : (isCashSaleRec ? 0 : (receiptRecord?.taxRate ?? 0));
+              : isCashSaleRec
+                ? 0
+                : (receiptRecord?.taxRate ?? 0);
           const nextGrossCents =
             isCashSaleRec && nextTaxRate > 0
               ? computeTaxSplitCents(cents, nextTaxRate, taxMode).totalCents
               : cents;
           const isMemoOnly = Boolean(
             receiptRecord &&
-              !restoreVoid &&
-              (nextNumber ?? "") === receiptRecord.number &&
-              nextFrom === receiptRecord.receivedFrom.trim() &&
-              nextGrossCents === receiptRecord.amount &&
-              date === receiptRecord.date &&
-              nextPostDate === receiptRecord.postDate &&
-              dest === receiptRecord.bankId &&
-              method === receiptRecord.method &&
-              checkNumber.trim() === receiptRecord.checkNumber.trim() &&
-              (!isCashSaleRec || nextTaxRate === (receiptRecord.taxRate ?? 0)),
+            !restoreVoid &&
+            (nextNumber ?? "") === receiptRecord.number &&
+            nextFrom === receiptRecord.receivedFrom.trim() &&
+            nextGrossCents === receiptRecord.amount &&
+            date === receiptRecord.date &&
+            nextPostDate === receiptRecord.postDate &&
+            dest === receiptRecord.bankId &&
+            method === receiptRecord.method &&
+            checkNumber.trim() === receiptRecord.checkNumber.trim() &&
+            (!isCashSaleRec || nextTaxRate === (receiptRecord.taxRate ?? 0)),
           );
           updateReceipt(edit.sourceId, {
             number: nextNumber,
             receivedFrom: nextFrom,
-            customerId: customerId || (nextFrom === (receiptRecord?.receivedFrom ?? "").trim() ? receiptRecord?.customerId : undefined),
+            customerId:
+              customerId ||
+              (nextFrom === (receiptRecord?.receivedFrom ?? "").trim()
+                ? receiptRecord?.customerId
+                : undefined),
             amount: nextGrossCents,
             date,
             postDate: nextPostDate,
@@ -685,8 +746,8 @@ function PostDialog({
         } else if (edit.kind === "bill-payment" && linkedBillPayment) {
           const isMemoOnly = Boolean(
             date === linkedBillPayment.payment.date &&
-              cents === linkedBillPayment.payment.amount &&
-              dest === linkedBillPayment.payment.bankId,
+            cents === linkedBillPayment.payment.amount &&
+            dest === linkedBillPayment.payment.bankId,
           );
           updateBillPayment(linkedBillPayment.bill.id, linkedBillPayment.payment.id, {
             date,
@@ -696,10 +757,14 @@ function PostDialog({
             allowReconciled: isReconciled && isMemoOnly,
           });
           toast.success(
-            isReconciled ? "Memo saved." : `Vendor payment saved — ${formattedCents} from ${destBankName}.`,
+            isReconciled
+              ? "Memo saved."
+              : `Vendor payment saved — ${formattedCents} from ${destBankName}.`,
           );
         } else if (edit.kind === "transfer") {
-          const origAmt = journalRecord ? journalRecord.lines.reduce((s, l) => s + l.debit, 0) : cents;
+          const origAmt = journalRecord
+            ? journalRecord.lines.reduce((s, l) => s + l.debit, 0)
+            : cents;
           let origFrom = edit.bankId;
           let origTo = "";
           if (journalRecord) {
@@ -712,15 +777,16 @@ function PostDialog({
           }
           const isMemoOnly = Boolean(
             journalRecord &&
-              date === journalRecord.date &&
-              cents === origAmt &&
-              dest === origFrom &&
-              toId === origTo,
+            date === journalRecord.date &&
+            cents === origAmt &&
+            dest === origFrom &&
+            toId === origTo,
           );
           const toName = banks.find((b) => b.id === toId)?.nickname ?? "bank";
           const banksChanged = dest !== origFrom || toId !== origTo;
           const nextDesc =
-            memo.trim() || (!banksChanged && edit.party ? edit.party : `Transfer ${destBankName} → ${toName}`);
+            memo.trim() ||
+            (!banksChanged && edit.party ? edit.party : `Transfer ${destBankName} → ${toName}`);
           updateJournalEntry(edit.sourceId, {
             date,
             ...(isReconciled && isMemoOnly
@@ -734,23 +800,37 @@ function PostDialog({
                 }),
             allowReconciled: isReconciled && isMemoOnly,
           });
-          toast.success(isReconciled ? "Memo saved." : `Transfer saved — ${formattedCents} (${destBankName} → ${toName}).`);
+          toast.success(
+            isReconciled
+              ? "Memo saved."
+              : `Transfer saved — ${formattedCents} (${destBankName} → ${toName}).`,
+          );
         } else if (edit.kind === "deposit" || edit.kind === "expense") {
           const bankAccts = new Set(data.banks.map((b) => b.accountId));
           const origBankNet = journalRecord
-            ? journalRecord.lines.reduce((s, l) => (bankAccts.has(l.accountId) ? s + l.debit - l.credit : s), 0)
+            ? journalRecord.lines.reduce(
+                (s, l) => (bankAccts.has(l.accountId) ? s + l.debit - l.credit : s),
+                0,
+              )
             : 0;
-          const origDebitSum = journalRecord ? journalRecord.lines.reduce((s, l) => s + l.debit, 0) : cents;
+          const origDebitSum = journalRecord
+            ? journalRecord.lines.reduce((s, l) => s + l.debit, 0)
+            : cents;
           const origDisplay = origBankNet !== 0 ? Math.abs(origBankNet) : origDebitSum;
           const origOffsetAcct =
-            journalRecord?.lines.find((l) => !bankAccts.has(l.accountId) && l.accountId !== inputVatAcctId)?.accountId ?? "";
+            journalRecord?.lines.find(
+              (l) => !bankAccts.has(l.accountId) && l.accountId !== inputVatAcctId,
+            )?.accountId ?? "";
           const nextDesc =
             edit.kind === "deposit"
               ? payee.trim() || `Deposit — ${destBankName}`
               : payee.trim() || edit.party || `Expense — ${destBankName}`;
           const expHasLegacyTax = Boolean(isTaxedExpenseJournal);
           const nextExpTaxRate =
-            edit.kind === "expense" && !isMultiLineJournal && (data.settings.taxEnabled || expHasLegacyTax) && includeTax
+            edit.kind === "expense" &&
+            !isMultiLineJournal &&
+            (data.settings.taxEnabled || expHasLegacyTax) &&
+            includeTax
               ? Math.max(0, Number(saleTaxRate) || 0)
               : 0;
           const nextJournalAmt =
@@ -759,20 +839,24 @@ function PostDialog({
               : cents;
           const isMemoOnly = Boolean(
             journalRecord &&
-              date === journalRecord.date &&
-              (isMultiLineJournal || nextJournalAmt === origDisplay) &&
-              dest === edit.bankId &&
-              (isMultiLineJournal || (accountId || "") === origOffsetAcct) &&
-              (edit.kind !== "expense" || nextExpTaxRate === (journalRecord.taxRate ?? 0)) &&
-              (isReconciled || nextDesc === journalRecord.description),
+            date === journalRecord.date &&
+            (isMultiLineJournal || nextJournalAmt === origDisplay) &&
+            dest === edit.bankId &&
+            (isMultiLineJournal || (accountId || "") === origOffsetAcct) &&
+            (edit.kind !== "expense" || nextExpTaxRate === (journalRecord.taxRate ?? 0)) &&
+            (isReconciled || nextDesc === journalRecord.description),
           );
           updateJournalEntry(edit.sourceId, {
             date,
             ...(isReconciled && isMemoOnly
               ? { memo: memo.trim() }
               : {
-                  ...(isMultiLineJournal ? {} : { amount: nextJournalAmt, accountId: accountId || undefined }),
-                  ...(edit.kind === "expense" && !isMultiLineJournal ? { taxRate: nextExpTaxRate } : {}),
+                  ...(isMultiLineJournal
+                    ? {}
+                    : { amount: nextJournalAmt, accountId: accountId || undefined }),
+                  ...(edit.kind === "expense" && !isMultiLineJournal
+                    ? { taxRate: nextExpTaxRate }
+                    : {}),
                   description: nextDesc,
                   memo: memo.trim(),
                   bankId: dest,
@@ -889,7 +973,8 @@ function PostDialog({
         const targetAccountId = accountId || expenseDefault?.id;
         if (!targetAccountId) throw new Error("Pick an account.");
 
-        const outTaxRate = data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+        const outTaxRate =
+          data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
         const outTotalCents = computeTaxSplitCents(cents, outTaxRate, taxMode).totalCents;
         const formattedOutTotal = formatMoney(outTotalCents, cur);
 
@@ -924,7 +1009,9 @@ function PostDialog({
             ...(outTaxRate > 0 ? { taxRate: outTaxRate } : {}),
           });
           rememberPayeeAccount(payeeName, targetAccountId);
-          toast.success(`Check #${effectiveCheckNum} — ${formattedOutTotal} drawn from ${destBankName} to ${payeeName}.`);
+          toast.success(
+            `Check #${effectiveCheckNum} — ${formattedOutTotal} drawn from ${destBankName} to ${payeeName}.`,
+          );
           finishPost(closeAfter);
           return;
         }
@@ -962,7 +1049,8 @@ function PostDialog({
       // tab === "in"
       const customer = customerId ? data.customers.find((c) => c.id === customerId) : undefined;
       const receivedFrom = customer?.name ?? payee.trim();
-      const saleTaxPct = data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
+      const saleTaxPct =
+        data.settings.taxEnabled && includeTax ? Math.max(0, Number(saleTaxRate) || 0) : 0;
       const inMode = saleTaxPct > 0 ? "cash-sale" : resolveInMode({ receivedFrom, method });
       const { totalCents: finalInAmount } =
         inMode === "deposit"
@@ -1112,9 +1200,7 @@ function PostDialog({
     <>
       <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
         <DialogContent
-          className={cn(
-            wideDialog ? "max-w-3xl" : "max-w-xl",
-          )}
+          className={cn(wideDialog ? "max-w-3xl" : "max-w-xl")}
           onKeyDown={(e) => {
             if (!editing && e.altKey && !e.ctrlKey && !e.metaKey) {
               const idx = ["1", "2", "3"].indexOf(e.key);
@@ -1141,13 +1227,16 @@ function PostDialog({
 
           {isReconciled ? (
             <div className="mt-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
-              Reconciled on a bank statement — financial fields, bank, date, method, and delete are locked. Only Memo can be edited without disturbing reconciliation; to change other fields, undo this period in Reconcile.
+              Reconciled on a bank statement — financial fields, bank, date, method, and delete are
+              locked. Only Memo can be edited without disturbing reconciliation; to change other
+              fields, undo this period in Reconcile.
             </div>
           ) : null}
 
           {editIsVoided ? (
             <div className="mt-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
-              This entry is voided. Save keeps its reversal balanced, or click Restore &amp; Save to make it active again.
+              This entry is voided. Save keeps its reversal balanced, or click Restore &amp; Save to
+              make it active again.
             </div>
           ) : null}
 
@@ -1160,7 +1249,11 @@ function PostDialog({
                     ? "Pay an open vendor bill"
                     : "Direct bank expense or card purchase"}
               </span>
-              <div className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-border/60 bg-background p-1 shadow-xs" role="group" aria-label="Out transaction mode">
+              <div
+                className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-border/60 bg-background p-1 shadow-xs"
+                role="group"
+                aria-label="Out transaction mode"
+              >
                 {(
                   [
                     { id: "check", label: "Check" },
@@ -1186,7 +1279,9 @@ function PostDialog({
                       }}
                       className={cn(
                         "min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
-                        active ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                        active
+                          ? "bg-primary text-primary-foreground"
+                          : "text-muted-foreground hover:text-foreground",
                       )}
                     >
                       {item.label}
@@ -1200,16 +1295,24 @@ function PostDialog({
           {tab === "in" && !editing ? (
             <div className="mt-2 flex flex-col items-center gap-2 rounded-xl border border-border/70 bg-muted/45 px-3 py-2 text-center text-xs sm:flex-row sm:items-center sm:justify-between sm:py-1.5 sm:text-left">
               <span className="text-muted-foreground">
-                {inArMode ? "Apply customer payment to open invoices" : "Cash sale, customer check, or bank deposit"}
+                {inArMode
+                  ? "Apply customer payment to open invoices"
+                  : "Cash sale, customer check, or bank deposit"}
               </span>
-              <div className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-border/60 bg-background p-1 shadow-xs" role="group" aria-label="In transaction mode">
+              <div
+                className="inline-flex max-w-full flex-wrap justify-center gap-1 rounded-full border border-border/60 bg-background p-1 shadow-xs"
+                role="group"
+                aria-label="In transaction mode"
+              >
                 <button
                   type="button"
                   aria-pressed={!inArMode}
                   onClick={() => setInArMode(false)}
                   className={cn(
                     "min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
-                    !inArMode ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                    !inArMode
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
                   Direct In
@@ -1220,10 +1323,14 @@ function PostDialog({
                   onClick={() => setInArMode(true)}
                   className={cn(
                     "min-h-9 rounded-full px-3 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
-                    inArMode ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground",
+                    inArMode
+                      ? "bg-primary text-primary-foreground"
+                      : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  {openInvoiceCount > 0 ? `Apply to Invoices (${openInvoiceCount})` : "Receive Payment (AR)"}
+                  {openInvoiceCount > 0
+                    ? `Apply to Invoices (${openInvoiceCount})`
+                    : "Receive Payment (AR)"}
                 </button>
               </div>
             </div>
@@ -1248,7 +1355,8 @@ function PostDialog({
               {linkedBillPayment ? (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/70 bg-muted/35 px-3 py-2 text-xs">
                   <span>
-                    Bill <strong>{linkedBillPayment.bill.number}</strong> — {linkedBillPayment.vendorName}
+                    Bill <strong>{linkedBillPayment.bill.number}</strong> —{" "}
+                    {linkedBillPayment.vendorName}
                   </span>
                   <Button
                     type="button"
@@ -1265,10 +1373,22 @@ function PostDialog({
               ) : null}
               <div className="grid gap-3 sm:grid-cols-2">
                 <Field label="Date">
-                  <DateInput disabled={isReconciled} inputRef={dateRef} value={date} onChange={setDate} aria-label="Date" />
+                  <DateInput
+                    disabled={isReconciled}
+                    inputRef={dateRef}
+                    value={date}
+                    onChange={setDate}
+                    aria-label="Date"
+                  />
                 </Field>
                 <Field label="Bank">
-                  <BankCombo disabled={isReconciled} valueId={fromId} onChoose={chooseFrom} label="Bank" placeholder="Type a bank" />
+                  <BankCombo
+                    disabled={isReconciled}
+                    valueId={fromId}
+                    onChoose={chooseFrom}
+                    label="Bank"
+                    placeholder="Type a bank"
+                  />
                 </Field>
               </div>
               <Field label="Amount">
@@ -1324,12 +1444,18 @@ function PostDialog({
                 }
                 if (e.key !== "Escape") return;
                 const target = e.target as HTMLElement | null;
-                if (target?.closest("[data-radix-select-content], [data-party-list], [data-date-cal]")) return;
+                if (
+                  target?.closest("[data-radix-select-content], [data-party-list], [data-date-cal]")
+                )
+                  return;
                 e.preventDefault();
                 onClose();
               }}
             >
-              <fieldset disabled={posted} className={cn("mt-3 min-w-0", posted && "pointer-events-none opacity-80")}>
+              <fieldset
+                disabled={posted}
+                className={cn("mt-3 min-w-0", posted && "pointer-events-none opacity-80")}
+              >
                 <div className="grid gap-3">
                   {/* Tab order step 1 & 2: Date -> Bank */}
                   {tab === "transfer" ? (
@@ -1424,7 +1550,10 @@ function PostDialog({
 
                       {/* Tab order step 3 & 4: Payee / From -> Amount */}
                       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
-                        <Field label={tab === "out" ? "Payee" : "Received from"} error={errors.payee}>
+                        <Field
+                          label={tab === "out" ? "Payee" : "Received from"}
+                          error={errors.payee}
+                        >
                           <PartyCombo
                             disabled={isReconciled}
                             items={
@@ -1438,7 +1567,11 @@ function PostDialog({
                             valueName={
                               tab === "in"
                                 ? (data.customers.find((c) => c.id === customerId)?.name ?? payee)
-                                : (data.vendors.find((v) => v.id === vendorId && !(v.notes || "").includes("Employee payee ("))?.name ?? payee)
+                                : (data.vendors.find(
+                                    (v) =>
+                                      v.id === vendorId &&
+                                      !(v.notes || "").includes("Employee payee ("),
+                                  )?.name ?? payee)
                             }
                             inputRef={payeeRef}
                             invalid={
@@ -1447,7 +1580,11 @@ function PostDialog({
                               (tab === "in" ? !customerId : !vendorId)
                             }
                             label={tab === "out" ? "Payee" : "Received from"}
-                            placeholder={tab === "in" ? "Optional for deposit, or customer" : "Vendor or one-time payee"}
+                            placeholder={
+                              tab === "in"
+                                ? "Optional for deposit, or customer"
+                                : "Vendor or one-time payee"
+                            }
                             onChoose={(id, name) => {
                               setPayee(name);
                               setPartyError(false);
@@ -1502,15 +1639,21 @@ function PostDialog({
                       </div>
                       {isMultiLineJournal ? (
                         <p className="text-xs text-muted-foreground">
-                          Multi-line split journal — amount shows net bank cash flow and is read-only here; Date and Memo
-                          remain editable.
+                          Multi-line split journal — amount shows net bank cash flow and is
+                          read-only here; Date and Memo remain editable.
                         </p>
                       ) : null}
 
                       {/* Contextual vendor bill selector in Out tab */}
-                      {tab === "out" && !editing && (outMode === "bill-pay" || (vendorId && openBills.length > 0)) ? (
+                      {tab === "out" &&
+                      !editing &&
+                      (outMode === "bill-pay" || (vendorId && openBills.length > 0)) ? (
                         <Field
-                          label={outMode === "bill-pay" ? "Open bill to pay" : "Apply to open bill (optional)"}
+                          label={
+                            outMode === "bill-pay"
+                              ? "Open bill to pay"
+                              : "Apply to open bill (optional)"
+                          }
                           error={errors.bill}
                         >
                           {openBills.length > 0 ? (
@@ -1533,17 +1676,24 @@ function PostDialog({
                                 <SelectValue />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="__direct__">None — direct expense / check</SelectItem>
+                                <SelectItem value="__direct__">
+                                  None — direct expense / check
+                                </SelectItem>
                                 {openBills.map((bill) => (
                                   <SelectItem key={bill.id} value={bill.id}>
-                                    {bill.number} · due {(bill.due / 100).toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                                    {bill.number} · due{" "}
+                                    {(bill.due / 100).toLocaleString(undefined, {
+                                      minimumFractionDigits: 2,
+                                    })}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
                             </Select>
                           ) : (
                             <p className="rounded-lg border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
-                              {vendorId ? "This vendor has no open bills." : "Pick a vendor above to load their open bills."}
+                              {vendorId
+                                ? "This vendor has no open bills."
+                                : "Pick a vendor above to load their open bills."}
                             </p>
                           )}
                         </Field>
@@ -1551,7 +1701,13 @@ function PostDialog({
 
                       {/* Tab order step 5 & 6: Ref/Check # (Check only) + Account (Out) */}
                       {tab === "out" && !billId && outMode !== "bill-pay" ? (
-                        <div className={cn("grid grid-cols-1 gap-2 sm:gap-3", (editing ? edit?.kind === "check" : outMode === "check") && "sm:grid-cols-2")}>
+                        <div
+                          className={cn(
+                            "grid grid-cols-1 gap-2 sm:gap-3",
+                            (editing ? edit?.kind === "check" : outMode === "check") &&
+                              "sm:grid-cols-2",
+                          )}
+                        >
                           {(editing ? edit?.kind === "check" : outMode === "check") ? (
                             <Field label="Check #">
                               <Input
@@ -1559,7 +1715,11 @@ function PostDialog({
                                 disabled={isReconciled}
                                 value={checkNumber}
                                 onChange={(e) => setCheckNumber(e.target.value)}
-                                placeholder={editing ? "Check #" : `Auto (#${nextUnusedCheckNumber(data, fromId)})`}
+                                placeholder={
+                                  editing
+                                    ? "Check #"
+                                    : `Auto (#${nextUnusedCheckNumber(data, fromId)})`
+                                }
                                 inputMode="text"
                                 autoCapitalize="characters"
                                 spellCheck={false}
@@ -1587,7 +1747,10 @@ function PostDialog({
                         ? edit?.kind === "check" || edit?.kind === "expense"
                         : !billId && outMode !== "bill-pay") ? (
                         <TaxControl
-                          enabled={Boolean(data.settings.taxEnabled) || Boolean((checkRecord?.taxRate ?? 0) > 0 || isTaxedExpenseJournal)}
+                          enabled={
+                            Boolean(data.settings.taxEnabled) ||
+                            Boolean((checkRecord?.taxRate ?? 0) > 0 || isTaxedExpenseJournal)
+                          }
                           checked={includeTax}
                           onCheckedChange={setIncludeTax}
                           taxRate={Number(saleTaxRate) || 0}
@@ -1618,7 +1781,11 @@ function PostDialog({
                           ) : null}
                           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:gap-3">
                             <Field label="Method">
-                              <div className="flex flex-wrap gap-1" role="group" aria-label="Payment method">
+                              <div
+                                className="flex flex-wrap gap-1"
+                                role="group"
+                                aria-label="Payment method"
+                              >
                                 {PAYMENT_METHODS.filter((m) => m.value !== "other").map((m) => {
                                   const on = method === m.value;
                                   return (
@@ -1643,7 +1810,10 @@ function PostDialog({
                                 })}
                               </div>
                             </Field>
-                            <Field label={method === "check" ? "Check #" : methodRefLabel(method)} error={errors.ref}>
+                            <Field
+                              label={method === "check" ? "Check #" : methodRefLabel(method)}
+                              error={errors.ref}
+                            >
                               <Input
                                 ref={checkNumRef}
                                 disabled={isReconciled}
@@ -1660,15 +1830,23 @@ function PostDialog({
                                 inputMode="text"
                                 autoCapitalize="characters"
                                 spellCheck={false}
-                                aria-label={method === "check" ? "Check number" : methodRefLabel(method)}
+                                aria-label={
+                                  method === "check" ? "Check number" : methodRefLabel(method)
+                                }
                                 className="tabular-nums"
                               />
                             </Field>
                           </div>
 
-                          {(!editing || receiptRecord?.kind === "cash-sale") ? (
+                          {!editing || receiptRecord?.kind === "cash-sale" ? (
                             <TaxControl
-                              enabled={Boolean(data.settings.taxEnabled) || Boolean(receiptRecord?.kind === "cash-sale" && (receiptRecord.taxRate ?? 0) > 0)}
+                              enabled={
+                                Boolean(data.settings.taxEnabled) ||
+                                Boolean(
+                                  receiptRecord?.kind === "cash-sale" &&
+                                  (receiptRecord.taxRate ?? 0) > 0,
+                                )
+                              }
                               checked={includeTax}
                               onCheckedChange={setIncludeTax}
                               taxRate={Number(saleTaxRate) || 0}
@@ -1712,7 +1890,9 @@ function PostDialog({
                 </div>
               </fieldset>
 
-              <DialogFooter className={cn("mt-5 flex-wrap gap-2", canDelete && "sm:justify-between")}>
+              <DialogFooter
+                className={cn("mt-5 flex-wrap gap-2", canDelete && "sm:justify-between")}
+              >
                 {canDelete ? (
                   <Button
                     type="button"
@@ -1742,20 +1922,29 @@ function PostDialog({
                     <Button
                       type="submit"
                       disabled={posted}
-                      className={posted ? "bg-credit text-primary-foreground hover:bg-credit" : undefined}
+                      className={
+                        posted ? "bg-credit text-primary-foreground hover:bg-credit" : undefined
+                      }
                     >
                       {posted ? "Saved" : editIsVoided ? "Save (keep void)" : "Save"}
                     </Button>
                   </>
                 ) : (
                   <>
-                    <Button type="button" variant="outline" onClick={() => post(true)} disabled={posted}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => post(true)}
+                      disabled={posted}
+                    >
                       Save &amp; Close
                     </Button>
                     <Button
                       type="submit"
                       disabled={posted}
-                      className={posted ? "bg-credit text-primary-foreground hover:bg-credit" : undefined}
+                      className={
+                        posted ? "bg-credit text-primary-foreground hover:bg-credit" : undefined
+                      }
                     >
                       {posted ? "Saved" : "Save & New"}
                     </Button>
@@ -1764,7 +1953,8 @@ function PostDialog({
               </DialogFooter>
               {!editing ? (
                 <p className="mt-2 hidden text-right text-[11px] text-muted-foreground sm:block">
-                  Tab auto-picks highlighted match · Enter Save &amp; New · Ctrl+Enter Save &amp; Close · Alt+1–3 Tab · +/- Date
+                  Tab auto-picks highlighted match · Enter Save &amp; New · Ctrl+Enter Save &amp;
+                  Close · Alt+1–3 Tab · +/- Date
                 </p>
               ) : null}
             </form>

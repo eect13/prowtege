@@ -13,7 +13,9 @@ function PeriodPickerBody({ onPicked }: { onPicked?: () => void }) {
   return (
     <div className="grid gap-3">
       <div>
-        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Global date period</p>
+        <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+          Global date period
+        </p>
         <p className="mt-0.5 text-xs text-muted-foreground">
           Applies across Register, Invoices, Bills, Checks, Receipts, Ledger, and Reports.
         </p>
@@ -78,7 +80,9 @@ export function GlobalPeriodBar({ variant = "header" }: { variant?: "header" | "
     return (
       <div className="no-print border-b border-border/70 bg-muted/35 px-3 py-1.5 md:hidden">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Period</span>
+          <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+            Period
+          </span>
           <button
             type="button"
             onClick={() => setOpen(true)}
@@ -120,7 +124,9 @@ export function GlobalPeriodBar({ variant = "header" }: { variant?: "header" | "
             aria-label="Global date period"
             className={cn(
               "h-10 min-h-10 max-w-44 lg:max-w-60 shrink-0 gap-1.5 rounded-xl px-3 text-xs font-medium",
-              preset !== "all" ? "border-primary/40 bg-primary/5 text-foreground" : "text-muted-foreground",
+              preset !== "all"
+                ? "border-primary/40 bg-primary/5 text-foreground"
+                : "text-muted-foreground",
             )}
           >
             <CalendarDays className="size-3.5 shrink-0 text-primary" />

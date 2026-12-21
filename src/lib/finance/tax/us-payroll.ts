@@ -1,5 +1,10 @@
 import { employeeWageBasis, wageBasesForBooks, type WageBasis } from "./payroll-posts";
-import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "../types";
+import {
+  resolveStatutoryToggles,
+  type FinanceData,
+  type PayPeriod,
+  type StatutoryToggles,
+} from "../types";
 
 /**
  * Practical US FIT + FICA stub for books / accountant.
@@ -28,7 +33,10 @@ const FIT_BRACKETS: Array<[cap: number, rate: number]> = [
   [Number.POSITIVE_INFINITY, 0.37],
 ];
 
-export function taxOnBrackets(taxableCents: number, brackets: Array<[number, number]> = FIT_BRACKETS): number {
+export function taxOnBrackets(
+  taxableCents: number,
+  brackets: Array<[number, number]> = FIT_BRACKETS,
+): number {
   let remaining = Math.max(0, Math.round(taxableCents));
   let last = 0;
   let tax = 0;
@@ -67,7 +75,10 @@ function periodsInYear(period: PayPeriod): number {
   return 12;
 }
 
-export function computeUsPayroll(annualWagesCents: number, items?: UsStatutorySelection): UsPayrollParts {
+export function computeUsPayroll(
+  annualWagesCents: number,
+  items?: UsStatutorySelection,
+): UsPayrollParts {
   const wages = Math.max(0, Math.round(annualWagesCents));
   const fitOn = items?.usFit ?? true;
   const ssOn = items?.usSs ?? true;
@@ -141,7 +152,11 @@ export function usW2Rows(data: FinanceData, year: number, asOf?: string): UsW2Ro
   });
 }
 
-export function usW2CsvRows(data: FinanceData, year: number, asOf?: string): Array<Record<string, string | number>> {
+export function usW2CsvRows(
+  data: FinanceData,
+  year: number,
+  asOf?: string,
+): Array<Record<string, string | number>> {
   return usW2Rows(data, year, asOf).map((r) => ({
     Year: year,
     Employee: r.name,
@@ -175,7 +190,12 @@ export function usWithholdingSummary(data: FinanceData, year: number, asOf?: str
   };
 }
 
-export function employeeWageBasisForUs(data: FinanceData, employeeId: string, year: number, asOf?: string) {
+export function employeeWageBasisForUs(
+  data: FinanceData,
+  employeeId: string,
+  year: number,
+  asOf?: string,
+) {
   const emp = (data.employees ?? []).find((e) => e.id === employeeId);
   return emp ? employeeWageBasis(data, emp, year, asOf) : null;
 }

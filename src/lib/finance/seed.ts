@@ -25,122 +25,17 @@ import type {
   RecurringItem,
   Vendor,
 } from "./types";
-import { DEFAULT_SETTINGS, PH_PAYROLL_ACCOUNT_CODES } from "./types";
+import { DEFAULT_SETTINGS } from "./types";
 
-const IDS = {
-  bdo: "bank-bdo",
-  bdoSk: "bank-bdo-sk",
-  ub: "bank-ub",
-  ubSk: "bank-ub-sk",
-  pnb: "bank-pnb",
-  pnbSk: "bank-pnb-sk",
-  rcbc: "bank-rcbc",
-  rcbcSk: "bank-rcbc-sk",
-  bpi: "bank-bpi",
-  bpiSk: "bank-bpi-sk",
+import {
+  emptyBooks,
+  isOutdatedPacificHarborSample,
+  SAMPLE_COMPANY_ID,
+  SEED_IDS as IDS,
+  SYSTEM_ACCOUNTS,
+} from "./empty-books";
 
-  cashBdo: "acct-1000",
-  cashBdoSk: "acct-1005",
-  cashUb: "acct-1010",
-  cashUbSk: "acct-1015",
-  cashPnb: "acct-1020",
-  cashPnbSk: "acct-1025",
-  cashRcbc: "acct-1030",
-  cashRcbcSk: "acct-1035",
-  cashBpi: "acct-1040",
-  cashBpiSk: "acct-1045",
-
-  ar: "acct-1200",
-  inputVat: "acct-1300",
-  ap: "acct-2000",
-  outputVat: "acct-2200",
-  otherWht: "acct-2210",
-  sssPay: "acct-2211",
-  phicPay: "acct-2212",
-  hdmfPay: "acct-2213",
-  birWht: "acct-2214",
-  equity: "acct-3000",
-  retained: "acct-3100",
-  sales: "acct-4000",
-  opex: "acct-5000",
-  rent: "acct-5200",
-  payroll: "acct-5300",
-  employerContrib: "acct-5310",
-  utilities: "acct-5400",
-  fees: "acct-5500",
-  misc: "acct-5900",
-} as const;
-
-export const SYSTEM_ACCOUNTS: Account[] = [
-  { id: IDS.cashBdo, code: "1000", name: "Cash — BDO", type: "asset", bankId: IDS.bdo, system: true },
-  { id: IDS.cashBdoSk, code: "1005", name: "Cash — BDO-SK (Safekeeping)", type: "asset", bankId: IDS.bdoSk, system: true },
-  { id: IDS.cashUb, code: "1010", name: "Cash — UB", type: "asset", bankId: IDS.ub, system: true },
-  { id: IDS.cashUbSk, code: "1015", name: "Cash — UB-SK (Safekeeping)", type: "asset", bankId: IDS.ubSk, system: true },
-  { id: IDS.cashPnb, code: "1020", name: "Cash — PNB", type: "asset", bankId: IDS.pnb, system: true },
-  { id: IDS.cashPnbSk, code: "1025", name: "Cash — PNB-SK (Safekeeping)", type: "asset", bankId: IDS.pnbSk, system: true },
-  { id: IDS.cashRcbc, code: "1030", name: "Cash — RCBC", type: "asset", bankId: IDS.rcbc, system: true },
-  { id: IDS.cashRcbcSk, code: "1035", name: "Cash — RCBC-SK (Safekeeping)", type: "asset", bankId: IDS.rcbcSk, system: true },
-  { id: IDS.cashBpi, code: "1040", name: "Cash — BPI", type: "asset", bankId: IDS.bpi, system: true },
-  { id: IDS.cashBpiSk, code: "1045", name: "Cash — BPI-SK (Safekeeping)", type: "asset", bankId: IDS.bpiSk, system: true },
-  { id: IDS.ar, code: "1200", name: "Accounts Receivable", type: "asset", system: true },
-  { id: IDS.inputVat, code: "1300", name: "Input VAT Receivable", type: "asset", system: true },
-  { id: IDS.ap, code: "2000", name: "Accounts Payable", type: "liability", system: true },
-  { id: IDS.outputVat, code: "2200", name: "Output VAT Payable", type: "liability", system: true },
-  { id: IDS.otherWht, code: "2210", name: "Payroll Withholdings", type: "liability", system: true },
-  { id: IDS.sssPay, code: "2211", name: "SSS Payable", type: "liability", system: true },
-  { id: IDS.phicPay, code: "2212", name: "PhilHealth Payable", type: "liability", system: true },
-  { id: IDS.hdmfPay, code: "2213", name: "Pag-IBIG Payable", type: "liability", system: true },
-  { id: IDS.birWht, code: "2214", name: "Withholding Tax Payable", type: "liability", system: true },
-  { id: IDS.equity, code: "3000", name: "Opening Balance Equity", type: "equity", system: true },
-  { id: IDS.retained, code: "3100", name: "Retained Earnings", type: "equity", system: true },
-  { id: IDS.sales, code: "4000", name: "Sales & Service Income", type: "income", system: true },
-  { id: IDS.opex, code: "5000", name: "Operating Expenses", type: "expense", system: true },
-  { id: IDS.rent, code: "5200", name: "Rent", type: "expense", system: true },
-  { id: IDS.payroll, code: "5300", name: "Payroll", type: "expense", system: true },
-  { id: IDS.employerContrib, code: "5310", name: "Employer contributions", type: "expense", system: true },
-  { id: IDS.utilities, code: "5400", name: "Utilities", type: "expense", system: true },
-  { id: IDS.fees, code: "5500", name: "Professional Fees", type: "expense", system: true },
-  { id: IDS.misc, code: "5900", name: "Miscellaneous", type: "expense", system: true },
-];
-
-export const SAMPLE_COMPANY_ID = "co-pacific-harbor";
-
-/** v5.8.7 realistic 5-year Philippine Pacific Harbor thresholds (5 PH banks + 5 -SK, 100 customers, 50 vendors, 30 staff, reconciled & closed through Nov 2026 with live Dec 2026 activity). */
-export function isOutdatedPacificHarborSample(data: {
-  customers: unknown[];
-  vendors: unknown[];
-  employees: unknown[];
-  invoices: unknown[];
-  bills: unknown[];
-  receipts: unknown[];
-  checks: unknown[];
-  settings?: { closedThrough?: string };
-  banks?: Array<{ id?: string; isSafekeeping?: boolean }>;
-  journals?: Array<{ date?: string }>;
-  closeHistory?: unknown[];
-  budgetItems?: Array<{ id?: string; amount?: number }>;
-  recurrences?: Array<{ id?: string; nextDate?: string }>;
-}): boolean {
-  const docs = data.invoices.length + data.bills.length + data.receipts.length + data.checks.length;
-  const legacySafe = (data.banks ?? []).some((b) => b.id === "bank-safe");
-  const skCount = data.banks ? data.banks.filter((b) => Boolean(b.isSafekeeping)).length : 5;
-  const hasFiveYearSpan = data.journals
-    ? data.journals.some((j) => typeof j.date === "string" && j.date <= "2022-06-01")
-    : true;
-  const closeCount = data.closeHistory ? data.closeHistory.length : 15;
-  const staleClose = data.settings ? (data.settings.closedThrough ?? "") < "2026-11-30" : false;
-  return (
-    data.customers.length < 95 ||
-    data.vendors.length < 48 ||
-    data.employees.length < 28 ||
-    docs < 2000 ||
-    legacySafe ||
-    skCount < 5 ||
-    !hasFiveYearSpan ||
-    closeCount < 15 ||
-    staleClose
-  );
-}
+export { emptyBooks, isOutdatedPacificHarborSample, SAMPLE_COMPANY_ID, SYSTEM_ACCOUNTS };
 
 function P(pesos: number): number {
   return Math.round(pesos * 100);
@@ -157,38 +52,6 @@ function iso(year: number, month: number, day: number): string {
 function lastDayOfMonth(year: number, month: number): string {
   const day = new Date(Date.UTC(year, month, 0)).getUTCDate();
   return iso(year, month, day);
-}
-
-export function emptyBooks(companyName?: string): FinanceData {
-  const phCodes = new Set<string>(PH_PAYROLL_ACCOUNT_CODES);
-  return {
-    settings: {
-      ...DEFAULT_SETTINGS,
-      ...(companyName ? { companyName } : {}),
-      registerColumns: { ...DEFAULT_SETTINGS.registerColumns },
-      modules: { ...DEFAULT_SETTINGS.modules },
-      fxRates: [],
-    },
-    banks: [],
-    accounts: SYSTEM_ACCOUNTS.filter(
-      (a) => !a.bankId && (DEFAULT_SETTINGS.modulePhPayroll || !phCodes.has(a.code)),
-    ).map((a) => ({ ...a })),
-    customers: [],
-    vendors: [],
-    employees: [],
-    invoices: [],
-    bills: [],
-    receipts: [],
-    checks: [],
-    journals: [],
-    budgetItems: [],
-    recurrences: [],
-    reconHistory: [],
-    closeHistory: [],
-    audit: [],
-    registerOrder: {},
-    nextNumbers: { invoice: 1, check: {}, receipt: 1, bill: 1 },
-  };
 }
 
 const PH_CITIES = [
@@ -242,12 +105,7 @@ const CUST_PREFIXES = [
   "Mindanao Agritech",
 ];
 
-const CUST_SUFFIXES = [
-  "Trading Corp.",
-  "Supply Co.",
-  "Builders Inc.",
-  "Enterprises",
-];
+const CUST_SUFFIXES = ["Trading Corp.", "Supply Co.", "Builders Inc.", "Enterprises"];
 
 const CUST_CONTACTS = [
   "Marco Villanueva",
@@ -324,36 +182,276 @@ const STAFF_SPECS: Array<{
   hireDate: string;
   active: boolean;
 }> = [
-  { name: "Elena Santos", title: "General Manager", payType: "salary", rate: P(115_000), payPeriod: "monthly", hireDate: "2022-01-01", active: true },
-  { name: "Ricardo Dela Cruz", title: "Finance Controller", payType: "salary", rate: P(88_000), payPeriod: "monthly", hireDate: "2022-01-01", active: true },
-  { name: "Marisol Bautista", title: "Operations Manager", payType: "salary", rate: P(72_000), payPeriod: "monthly", hireDate: "2022-01-01", active: true },
-  { name: "Lorenzo Villanueva", title: "Sales Director", payType: "salary", rate: P(68_000), payPeriod: "monthly", hireDate: "2022-01-01", active: true },
-  { name: "Camille Mendoza", title: "Senior Accountant", payType: "salary", rate: P(54_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Paolo Aquino", title: "Treasury Officer", payType: "salary", rate: P(48_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Andrea Reyes", title: "HR & Payroll Lead", payType: "salary", rate: P(46_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Jerome Navarro", title: "Logistics Supervisor", payType: "salary", rate: P(42_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Teresita Ramos", title: "Purchasing Officer", payType: "salary", rate: P(38_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Vincent Soriano", title: "Account Executive", payType: "salary", rate: P(36_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Kristine Castillo", title: "Account Executive", payType: "salary", rate: P(35_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Dennis Ocampo", title: "Inventory Lead", payType: "salary", rate: P(33_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Rowena Garcia", title: "AR / Billing Specialist", payType: "salary", rate: P(31_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Arnel Lim", title: "AP Clerk", payType: "salary", rate: P(29_000), payPeriod: "semimonthly", hireDate: "2022-01-01", active: true },
-  { name: "Lourdes Mercado", title: "Customs Coordinator", payType: "salary", rate: P(34_000), payPeriod: "monthly", hireDate: "2022-01-01", active: true },
-  { name: "Bryan Tan", title: "IT & Systems Support", payType: "salary", rate: P(40_000), payPeriod: "monthly", hireDate: "2023-02-01", active: true },
-  { name: "Shiela Cruz", title: "Customer Service Lead", payType: "salary", rate: P(28_000), payPeriod: "semimonthly", hireDate: "2023-03-01", active: true },
-  { name: "Mark Anthony Diaz", title: "Sales Representative", payType: "salary", rate: P(26_000), payPeriod: "semimonthly", hireDate: "2023-06-01", active: true },
-  { name: "Jocelyn Pascual", title: "Sales Representative", payType: "salary", rate: P(25_000), payPeriod: "semimonthly", hireDate: "2024-01-15", active: true },
-  { name: "Ronald Evangelista", title: "Dispatch Coordinator", payType: "salary", rate: P(24_000), payPeriod: "semimonthly", hireDate: "2024-03-01", active: true },
-  { name: "Grace Tolentino", title: "Admin Assistant", payType: "salary", rate: P(22_000), payPeriod: "semimonthly", hireDate: "2024-06-01", active: true },
-  { name: "Kevin Morales", title: "Junior Bookkeeper", payType: "salary", rate: P(21_000), payPeriod: "semimonthly", hireDate: "2025-02-01", active: true },
-  { name: "Nadine Flores", title: "Marketing Associate", payType: "salary", rate: P(27_000), payPeriod: "monthly", hireDate: "2026-02-15", active: true },
-  { name: "Roberto Salazar", title: "Warehouse Forklift Operator", payType: "hourly", rate: P(145), payPeriod: "biweekly", hireDate: "2022-01-01", active: true },
-  { name: "Ernesto Perez", title: "Delivery Driver", payType: "hourly", rate: P(140), payPeriod: "biweekly", hireDate: "2022-01-01", active: true },
-  { name: "Joel Manalo", title: "Delivery Driver", payType: "hourly", rate: P(140), payPeriod: "biweekly", hireDate: "2023-01-15", active: true },
-  { name: "Ferdinand Vega", title: "Warehouse Crew", payType: "hourly", rate: P(125), payPeriod: "biweekly", hireDate: "2023-07-01", active: true },
-  { name: "Danilo Corpuz", title: "Warehouse Crew", payType: "hourly", rate: P(125), payPeriod: "biweekly", hireDate: "2024-04-01", active: true },
-  { name: "Alvin Herrera", title: "Maintenance Technician", payType: "hourly", rate: P(155), payPeriod: "biweekly", hireDate: "2025-01-10", active: true },
-  { name: "Clarisse Ong", title: "Former Sales Coordinator", payType: "salary", rate: P(30_000), payPeriod: "monthly", hireDate: "2022-01-01", active: false },
+  {
+    name: "Elena Santos",
+    title: "General Manager",
+    payType: "salary",
+    rate: P(115_000),
+    payPeriod: "monthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Ricardo Dela Cruz",
+    title: "Finance Controller",
+    payType: "salary",
+    rate: P(88_000),
+    payPeriod: "monthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Marisol Bautista",
+    title: "Operations Manager",
+    payType: "salary",
+    rate: P(72_000),
+    payPeriod: "monthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Lorenzo Villanueva",
+    title: "Sales Director",
+    payType: "salary",
+    rate: P(68_000),
+    payPeriod: "monthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Camille Mendoza",
+    title: "Senior Accountant",
+    payType: "salary",
+    rate: P(54_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Paolo Aquino",
+    title: "Treasury Officer",
+    payType: "salary",
+    rate: P(48_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Andrea Reyes",
+    title: "HR & Payroll Lead",
+    payType: "salary",
+    rate: P(46_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Jerome Navarro",
+    title: "Logistics Supervisor",
+    payType: "salary",
+    rate: P(42_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Teresita Ramos",
+    title: "Purchasing Officer",
+    payType: "salary",
+    rate: P(38_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Vincent Soriano",
+    title: "Account Executive",
+    payType: "salary",
+    rate: P(36_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Kristine Castillo",
+    title: "Account Executive",
+    payType: "salary",
+    rate: P(35_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Dennis Ocampo",
+    title: "Inventory Lead",
+    payType: "salary",
+    rate: P(33_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Rowena Garcia",
+    title: "AR / Billing Specialist",
+    payType: "salary",
+    rate: P(31_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Arnel Lim",
+    title: "AP Clerk",
+    payType: "salary",
+    rate: P(29_000),
+    payPeriod: "semimonthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Lourdes Mercado",
+    title: "Customs Coordinator",
+    payType: "salary",
+    rate: P(34_000),
+    payPeriod: "monthly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Bryan Tan",
+    title: "IT & Systems Support",
+    payType: "salary",
+    rate: P(40_000),
+    payPeriod: "monthly",
+    hireDate: "2023-02-01",
+    active: true,
+  },
+  {
+    name: "Shiela Cruz",
+    title: "Customer Service Lead",
+    payType: "salary",
+    rate: P(28_000),
+    payPeriod: "semimonthly",
+    hireDate: "2023-03-01",
+    active: true,
+  },
+  {
+    name: "Mark Anthony Diaz",
+    title: "Sales Representative",
+    payType: "salary",
+    rate: P(26_000),
+    payPeriod: "semimonthly",
+    hireDate: "2023-06-01",
+    active: true,
+  },
+  {
+    name: "Jocelyn Pascual",
+    title: "Sales Representative",
+    payType: "salary",
+    rate: P(25_000),
+    payPeriod: "semimonthly",
+    hireDate: "2024-01-15",
+    active: true,
+  },
+  {
+    name: "Ronald Evangelista",
+    title: "Dispatch Coordinator",
+    payType: "salary",
+    rate: P(24_000),
+    payPeriod: "semimonthly",
+    hireDate: "2024-03-01",
+    active: true,
+  },
+  {
+    name: "Grace Tolentino",
+    title: "Admin Assistant",
+    payType: "salary",
+    rate: P(22_000),
+    payPeriod: "semimonthly",
+    hireDate: "2024-06-01",
+    active: true,
+  },
+  {
+    name: "Kevin Morales",
+    title: "Junior Bookkeeper",
+    payType: "salary",
+    rate: P(21_000),
+    payPeriod: "semimonthly",
+    hireDate: "2025-02-01",
+    active: true,
+  },
+  {
+    name: "Nadine Flores",
+    title: "Marketing Associate",
+    payType: "salary",
+    rate: P(27_000),
+    payPeriod: "monthly",
+    hireDate: "2026-02-15",
+    active: true,
+  },
+  {
+    name: "Roberto Salazar",
+    title: "Warehouse Forklift Operator",
+    payType: "hourly",
+    rate: P(145),
+    payPeriod: "biweekly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Ernesto Perez",
+    title: "Delivery Driver",
+    payType: "hourly",
+    rate: P(140),
+    payPeriod: "biweekly",
+    hireDate: "2022-01-01",
+    active: true,
+  },
+  {
+    name: "Joel Manalo",
+    title: "Delivery Driver",
+    payType: "hourly",
+    rate: P(140),
+    payPeriod: "biweekly",
+    hireDate: "2023-01-15",
+    active: true,
+  },
+  {
+    name: "Ferdinand Vega",
+    title: "Warehouse Crew",
+    payType: "hourly",
+    rate: P(125),
+    payPeriod: "biweekly",
+    hireDate: "2023-07-01",
+    active: true,
+  },
+  {
+    name: "Danilo Corpuz",
+    title: "Warehouse Crew",
+    payType: "hourly",
+    rate: P(125),
+    payPeriod: "biweekly",
+    hireDate: "2024-04-01",
+    active: true,
+  },
+  {
+    name: "Alvin Herrera",
+    title: "Maintenance Technician",
+    payType: "hourly",
+    rate: P(155),
+    payPeriod: "biweekly",
+    hireDate: "2025-01-10",
+    active: true,
+  },
+  {
+    name: "Clarisse Ong",
+    title: "Former Sales Coordinator",
+    payType: "salary",
+    rate: P(30_000),
+    payPeriod: "monthly",
+    hireDate: "2022-01-01",
+    active: false,
+  },
 ];
 
 /**
@@ -367,11 +465,61 @@ const STAFF_SPECS: Array<{
  */
 export function createSeed(): FinanceData {
   const bankSpecs = [
-    { id: IDS.bdo, skId: IDS.bdoSk, acct: IDS.cashBdo, skAcct: IDS.cashBdoSk, name: "BDO Unibank", nick: "BDO", num: "•••• 4821", skNum: "•••• 4821-SK", opening: P(2_250_000) },
-    { id: IDS.ub, skId: IDS.ubSk, acct: IDS.cashUb, skAcct: IDS.cashUbSk, name: "UnionBank of the Philippines", nick: "UB", num: "•••• 7782", skNum: "•••• 7782-SK", opening: P(1_680_000) },
-    { id: IDS.pnb, skId: IDS.pnbSk, acct: IDS.cashPnb, skAcct: IDS.cashPnbSk, name: "Philippine National Bank", nick: "PNB", num: "•••• 3190", skNum: "•••• 3190-SK", opening: P(1_520_000) },
-    { id: IDS.rcbc, skId: IDS.rcbcSk, acct: IDS.cashRcbc, skAcct: IDS.cashRcbcSk, name: "Rizal Commercial Banking Corp", nick: "RCBC", num: "•••• 6640", skNum: "•••• 6640-SK", opening: P(1_580_000) },
-    { id: IDS.bpi, skId: IDS.bpiSk, acct: IDS.cashBpi, skAcct: IDS.cashBpiSk, name: "Bank of the Philippine Islands", nick: "BPI", num: "•••• 9014", skNum: "•••• 9014-SK", opening: P(1_740_000) },
+    {
+      id: IDS.bdo,
+      skId: IDS.bdoSk,
+      acct: IDS.cashBdo,
+      skAcct: IDS.cashBdoSk,
+      name: "BDO Unibank",
+      nick: "BDO",
+      num: "•••• 4821",
+      skNum: "•••• 4821-SK",
+      opening: P(2_250_000),
+    },
+    {
+      id: IDS.ub,
+      skId: IDS.ubSk,
+      acct: IDS.cashUb,
+      skAcct: IDS.cashUbSk,
+      name: "UnionBank of the Philippines",
+      nick: "UB",
+      num: "•••• 7782",
+      skNum: "•••• 7782-SK",
+      opening: P(1_680_000),
+    },
+    {
+      id: IDS.pnb,
+      skId: IDS.pnbSk,
+      acct: IDS.cashPnb,
+      skAcct: IDS.cashPnbSk,
+      name: "Philippine National Bank",
+      nick: "PNB",
+      num: "•••• 3190",
+      skNum: "•••• 3190-SK",
+      opening: P(1_520_000),
+    },
+    {
+      id: IDS.rcbc,
+      skId: IDS.rcbcSk,
+      acct: IDS.cashRcbc,
+      skAcct: IDS.cashRcbcSk,
+      name: "Rizal Commercial Banking Corp",
+      nick: "RCBC",
+      num: "•••• 6640",
+      skNum: "•••• 6640-SK",
+      opening: P(1_580_000),
+    },
+    {
+      id: IDS.bpi,
+      skId: IDS.bpiSk,
+      acct: IDS.cashBpi,
+      skAcct: IDS.cashBpiSk,
+      name: "Bank of the Philippine Islands",
+      nick: "BPI",
+      num: "•••• 9014",
+      skNum: "•••• 9014-SK",
+      opening: P(1_740_000),
+    },
   ];
 
   const banks: Bank[] = [];
@@ -419,7 +567,7 @@ export function createSeed(): FinanceData {
       name: `${prefix} ${suffix}`,
       contact,
       email: `ap.${String(i + 1).padStart(3, "0")}@client-ph.example`,
-      phone: `+63 917 ${String(200 + (i * 7) % 700).padStart(3, "0")} ${String(1000 + i * 13).slice(0, 4)}`,
+      phone: `+63 917 ${String(200 + ((i * 7) % 700)).padStart(3, "0")} ${String(1000 + i * 13).slice(0, 4)}`,
       address: `Unit ${i + 101}, ${city}, Philippines`,
       terms: i % 4 === 0 ? "Net 30" : i % 4 === 1 ? "Net 15" : i % 4 === 2 ? "Net 7" : "COD",
       notes: "",
@@ -431,7 +579,10 @@ export function createSeed(): FinanceData {
     id: `vend-${String(i + 1).padStart(2, "0")}`,
     name,
     contact: CUST_CONTACTS[(i + 3) % CUST_CONTACTS.length],
-    email: `billing@${name.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 14)}.ph.example`,
+    email: `billing@${name
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "")
+      .slice(0, 14)}.ph.example`,
     phone: `+63 2 88${pad2(10 + i)} ${String(4000 + i * 17).slice(0, 4)}`,
     address: `Bldg ${i + 1}, ${PH_CITIES[(i + 5) % PH_CITIES.length]}, Philippines`,
     terms: i % 4 === 0 ? "Net 30" : i % 4 === 1 ? "Net 15" : i % 4 === 2 ? "Net 7" : "EOM",
@@ -583,7 +734,10 @@ export function createSeed(): FinanceData {
         const bSpec = bankSpecs[(baseBankIdx + k) % bankSpecs.length];
         const cust = customers[(y * 23 + m * 7 + k * 19) % customers.length];
         const invDate = iso(y, m, 2 + k * 4);
-        const dueDate = y === 2026 && m === 11 && k >= 3 ? iso(2026, 12, 1 + (k - 3) * 10) : iso(y, m, Math.min(28, 12 + k * 4));
+        const dueDate =
+          y === 2026 && m === 11 && k >= 3
+            ? iso(2026, 12, 1 + (k - 3) * 10)
+            : iso(y, m, Math.min(28, 12 + k * 4));
         const unitA = Math.round(P(72_000 + k * 14_000) * growth);
         const unitB = Math.round(P(18_500 + (m % 4) * 3_200) * growth);
         const subtotal = unitA * 2 + unitB;
@@ -594,8 +748,18 @@ export function createSeed(): FinanceData {
         const number = `INV-${invNo++}`;
 
         const lines: InvoiceLine[] = [
-          { id: `${invId}-l1`, description: "Industrial & marine hardware lot", quantity: 2, unitPrice: unitA },
-          { id: `${invId}-l2`, description: "Regional freight & handling", quantity: 1, unitPrice: unitB },
+          {
+            id: `${invId}-l1`,
+            description: "Industrial & marine hardware lot",
+            quantity: 2,
+            unitPrice: unitA,
+          },
+          {
+            id: `${invId}-l2`,
+            description: "Regional freight & handling",
+            quantity: 1,
+            unitPrice: unitB,
+          },
         ];
 
         pushJournal(jrnInvId, {
@@ -639,7 +803,13 @@ export function createSeed(): FinanceData {
             ],
           });
 
-          payments.push({ id: payId, date: payDate, amount: payAmt, bankId: payBankId, journalId: jrnPayId });
+          payments.push({
+            id: payId,
+            date: payDate,
+            amount: payAmt,
+            bankId: payBankId,
+            journalId: jrnPayId,
+          });
           receipts.push({
             id: rcptId,
             number: rNum,
@@ -680,7 +850,12 @@ export function createSeed(): FinanceData {
                 sourceType: "transfer",
                 sourceId: xferId,
                 lines: [
-                  { accountId: bSpec.acct, debit: payAmt, credit: 0, memo: `From ${bSpec.nick}-SK` },
+                  {
+                    accountId: bSpec.acct,
+                    debit: payAmt,
+                    credit: 0,
+                    memo: `From ${bSpec.nick}-SK`,
+                  },
                   { accountId: bSpec.skAcct, debit: 0, credit: payAmt, memo: `To ${bSpec.nick}` },
                 ],
               },
@@ -747,7 +922,14 @@ export function createSeed(): FinanceData {
           receivedFrom: cust.name,
           amount: gross,
           taxRate: 12,
-          lines: [{ id: `${rcptId}-l1`, description: "Counter hardware & marine supply sale", quantity: 1, unitPrice: sub }],
+          lines: [
+            {
+              id: `${rcptId}-l1`,
+              description: "Counter hardware & marine supply sale",
+              quantity: 1,
+              unitPrice: sub,
+            },
+          ],
           method: "cash",
           checkNumber: "",
           status: "posted",
@@ -765,8 +947,10 @@ export function createSeed(): FinanceData {
         const bSpec = bankSpecs[(baseBankIdx + b + 1) % bankSpecs.length];
         const vend = vendors[(y * 11 + m * 5 + b * 11) % vendors.length];
         const billDate = iso(y, m, 3 + b * 5);
-        const dueDate = y === 2026 && m === 11 && b === 3 ? "2026-12-01" : iso(y, m, Math.min(28, 13 + b * 5));
-        const expAcct = b === 0 ? IDS.opex : b === 1 ? IDS.rent : b === 2 ? IDS.utilities : IDS.fees;
+        const dueDate =
+          y === 2026 && m === 11 && b === 3 ? "2026-12-01" : iso(y, m, Math.min(28, 13 + b * 5));
+        const expAcct =
+          b === 0 ? IDS.opex : b === 1 ? IDS.rent : b === 2 ? IDS.utilities : IDS.fees;
         const baseAmt = Math.round(
           P(b === 0 ? 58_000 : b === 1 ? 42_000 : b === 2 ? 21_000 : 18_000) * growth,
         );
@@ -878,7 +1062,12 @@ export function createSeed(): FinanceData {
       }
 
       // 5) Monthly PH Statutory Payroll for all active hired employees (15th & 25th cutoffs for semimonthly, 25th for monthly & hourly)
-      const postEmployeeCheck = (emp: Employee, payDate: string, gross: number, period: PayPeriod) => {
+      const postEmployeeCheck = (
+        emp: Employee,
+        payDate: string,
+        gross: number,
+        period: PayPeriod,
+      ) => {
         const parts = computePhPayroll({ gross, period, statutory: true });
         if (parts.net <= 0) return;
         const bSpec = bankSpecs.find((x) => x.id === emp.bankId) ?? bankSpecs[0];
@@ -895,12 +1084,21 @@ export function createSeed(): FinanceData {
         const phicTot = parts.philEe + parts.philEr;
         const hdmfTot = parts.pagEe + parts.pagEr;
         if (parts.employerCost > 0) {
-          jLines.push({ accountId: IDS.employerContrib, debit: parts.employerCost, credit: 0, memo: "ER statutory" });
+          jLines.push({
+            accountId: IDS.employerContrib,
+            debit: parts.employerCost,
+            credit: 0,
+            memo: "ER statutory",
+          });
         }
-        if (sssTot > 0) jLines.push({ accountId: IDS.sssPay, debit: 0, credit: sssTot, memo: "SSS EE+ER+EC" });
-        if (phicTot > 0) jLines.push({ accountId: IDS.phicPay, debit: 0, credit: phicTot, memo: "PhilHealth" });
-        if (hdmfTot > 0) jLines.push({ accountId: IDS.hdmfPay, debit: 0, credit: hdmfTot, memo: "Pag-IBIG" });
-        if (parts.bir > 0) jLines.push({ accountId: IDS.birWht, debit: 0, credit: parts.bir, memo: "BIR WHT" });
+        if (sssTot > 0)
+          jLines.push({ accountId: IDS.sssPay, debit: 0, credit: sssTot, memo: "SSS EE+ER+EC" });
+        if (phicTot > 0)
+          jLines.push({ accountId: IDS.phicPay, debit: 0, credit: phicTot, memo: "PhilHealth" });
+        if (hdmfTot > 0)
+          jLines.push({ accountId: IDS.hdmfPay, debit: 0, credit: hdmfTot, memo: "Pag-IBIG" });
+        if (parts.bir > 0)
+          jLines.push({ accountId: IDS.birWht, debit: 0, credit: parts.bir, memo: "BIR WHT" });
 
         sssOwed += sssTot;
         phicOwed += phicTot;
@@ -939,7 +1137,8 @@ export function createSeed(): FinanceData {
         if (emp.hireDate > payDate25) continue;
         if (emp.payType === "hourly") {
           const payDate10 = iso(y, m, 10);
-          if (emp.hireDate <= payDate10) postEmployeeCheck(emp, payDate10, emp.rate * 80, "biweekly");
+          if (emp.hireDate <= payDate10)
+            postEmployeeCheck(emp, payDate10, emp.rate * 80, "biweekly");
           postEmployeeCheck(emp, payDate25, emp.rate * 80, "biweekly");
         } else if (emp.payPeriod === "semimonthly") {
           const half = periodPayAmount(emp.rate, "semimonthly", "salary");
@@ -960,12 +1159,42 @@ export function createSeed(): FinanceData {
         const totalStat = sssOwed + phicOwed + hdmfOwed + whtOwed;
         if (totalStat > 0) {
           const jRemId = `jrn-rem-stat-${y}-${pad2(m)}`;
-          const lines: Array<{ accountId: string; debit: number; credit: number; memo?: string }> = [];
-          if (sssOwed > 0) lines.push({ accountId: IDS.sssPay, debit: sssOwed, credit: 0, memo: "SSS remittance" });
-          if (phicOwed > 0) lines.push({ accountId: IDS.phicPay, debit: phicOwed, credit: 0, memo: "PhilHealth remittance" });
-          if (hdmfOwed > 0) lines.push({ accountId: IDS.hdmfPay, debit: hdmfOwed, credit: 0, memo: "Pag-IBIG remittance" });
-          if (whtOwed > 0) lines.push({ accountId: IDS.birWht, debit: whtOwed, credit: 0, memo: "BIR 1601-C remittance" });
-          lines.push({ accountId: remBank.acct, debit: 0, credit: totalStat, memo: "Statutory remittance" });
+          const lines: Array<{ accountId: string; debit: number; credit: number; memo?: string }> =
+            [];
+          if (sssOwed > 0)
+            lines.push({
+              accountId: IDS.sssPay,
+              debit: sssOwed,
+              credit: 0,
+              memo: "SSS remittance",
+            });
+          if (phicOwed > 0)
+            lines.push({
+              accountId: IDS.phicPay,
+              debit: phicOwed,
+              credit: 0,
+              memo: "PhilHealth remittance",
+            });
+          if (hdmfOwed > 0)
+            lines.push({
+              accountId: IDS.hdmfPay,
+              debit: hdmfOwed,
+              credit: 0,
+              memo: "Pag-IBIG remittance",
+            });
+          if (whtOwed > 0)
+            lines.push({
+              accountId: IDS.birWht,
+              debit: whtOwed,
+              credit: 0,
+              memo: "BIR 1601-C remittance",
+            });
+          lines.push({
+            accountId: remBank.acct,
+            debit: 0,
+            credit: totalStat,
+            memo: "Statutory remittance",
+          });
           pushJournal(
             jRemId,
             {
@@ -995,8 +1224,22 @@ export function createSeed(): FinanceData {
               sourceType: "expense",
               sourceId: jVatId,
               lines: [
-                { accountId: IDS.outputVat, debit: outputVatBal, credit: 0, memo: "Clear Output VAT" },
-                ...(inputVatBal > 0 ? [{ accountId: IDS.inputVat, debit: 0, credit: inputVatBal, memo: "Apply Input VAT" }] : []),
+                {
+                  accountId: IDS.outputVat,
+                  debit: outputVatBal,
+                  credit: 0,
+                  memo: "Clear Output VAT",
+                },
+                ...(inputVatBal > 0
+                  ? [
+                      {
+                        accountId: IDS.inputVat,
+                        debit: 0,
+                        credit: inputVatBal,
+                        memo: "Apply Input VAT",
+                      },
+                    ]
+                  : []),
                 { accountId: remBank.acct, debit: 0, credit: netVat, memo: "Net VAT paid" },
               ],
             },
@@ -1051,10 +1294,17 @@ export function createSeed(): FinanceData {
           });
         }
 
-        const closeLines: Array<{ accountId: string; debit: number; credit: number; memo?: string }> = [];
+        const closeLines: Array<{
+          accountId: string;
+          debit: number;
+          credit: number;
+          memo?: string;
+        }> = [];
         if (isFyClose) {
           const plAccounts = new Map(
-            accounts.filter((a) => a.type === "income" || a.type === "expense").map((a) => [a.id, a]),
+            accounts
+              .filter((a) => a.type === "income" || a.type === "expense")
+              .map((a) => [a.id, a]),
           );
           const plNetById = new Map<string, number>();
           for (const j of journals) {
@@ -1071,15 +1321,35 @@ export function createSeed(): FinanceData {
             if (netCr === 0) continue;
             fyNetIncome += netCr;
             if (netCr > 0) {
-              closeLines.push({ accountId: acctId, debit: netCr, credit: 0, memo: `Close FY ${y} P&L` });
+              closeLines.push({
+                accountId: acctId,
+                debit: netCr,
+                credit: 0,
+                memo: `Close FY ${y} P&L`,
+              });
             } else {
-              closeLines.push({ accountId: acctId, debit: 0, credit: -netCr, memo: `Close FY ${y} P&L` });
+              closeLines.push({
+                accountId: acctId,
+                debit: 0,
+                credit: -netCr,
+                memo: `Close FY ${y} P&L`,
+              });
             }
           }
           if (fyNetIncome > 0) {
-            closeLines.push({ accountId: IDS.retained, debit: 0, credit: fyNetIncome, memo: `FY ${y} net income to Retained Earnings` });
+            closeLines.push({
+              accountId: IDS.retained,
+              debit: 0,
+              credit: fyNetIncome,
+              memo: `FY ${y} net income to Retained Earnings`,
+            });
           } else if (fyNetIncome < 0) {
-            closeLines.push({ accountId: IDS.retained, debit: -fyNetIncome, credit: 0, memo: `FY ${y} net loss to Retained Earnings` });
+            closeLines.push({
+              accountId: IDS.retained,
+              debit: -fyNetIncome,
+              credit: 0,
+              memo: `FY ${y} net loss to Retained Earnings`,
+            });
           }
         }
         if (closeLines.length === 0) {
@@ -1096,7 +1366,9 @@ export function createSeed(): FinanceData {
         const jCloseId = `jrn-close-${periodTag}`;
         pushJournal(jCloseId, {
           date: monthEnd,
-          description: isFyClose ? `Fiscal year-end close through ${monthEnd}` : `Close through ${monthEnd}`,
+          description: isFyClose
+            ? `Fiscal year-end close through ${monthEnd}`
+            : `Close through ${monthEnd}`,
           sourceType: "close",
           lines: closeLines,
         });
@@ -1119,7 +1391,12 @@ export function createSeed(): FinanceData {
           closeHistory,
           audit,
           registerOrder: {},
-          nextNumbers: { invoice: invNo, check: { ...checkSeqByBank }, receipt: rcptNo, bill: billNo },
+          nextNumbers: {
+            invoice: invNo,
+            check: { ...checkSeqByBank },
+            receipt: rcptNo,
+            bill: billNo,
+          },
         };
         const tb = trialBalance(partialData, monthEnd);
         const arRow = tb.find((r) => r.account.id === IDS.ar);
@@ -1209,7 +1486,12 @@ export function createSeed(): FinanceData {
       sourceType: "payment",
       sourceId: grpRcptId,
       lines: [
-        { accountId: IDS.cashBdoSk, debit: grpTotal, credit: 0, memo: `${decInv1Num}, ${decInv2Num}` },
+        {
+          accountId: IDS.cashBdoSk,
+          debit: grpTotal,
+          credit: 0,
+          memo: `${decInv1Num}, ${decInv2Num}`,
+        },
         { accountId: IDS.ar, debit: 0, credit: grpTotal, memo: custA.name },
       ],
     });
@@ -1252,10 +1534,28 @@ export function createSeed(): FinanceData {
         notes: "PH VAT trade invoice (2026-12)",
         journalId: jrnDecInv1,
         lines: [
-          { id: `${decInv1Id}-l1`, description: "Marine valve & rigging assembly", quantity: 2, unitPrice: P(82_500) },
-          { id: `${decInv1Id}-l2`, description: "Port delivery & cranage", quantity: 1, unitPrice: P(20_000) },
+          {
+            id: `${decInv1Id}-l1`,
+            description: "Marine valve & rigging assembly",
+            quantity: 2,
+            unitPrice: P(82_500),
+          },
+          {
+            id: `${decInv1Id}-l2`,
+            description: "Port delivery & cranage",
+            quantity: 1,
+            unitPrice: P(20_000),
+          },
         ],
-        payments: [{ id: grpPay1Id, date: "2026-12-03", amount: decInv1Tot, bankId: IDS.bdoSk, journalId: grpJrnId }],
+        payments: [
+          {
+            id: grpPay1Id,
+            date: "2026-12-03",
+            amount: decInv1Tot,
+            bankId: IDS.bdoSk,
+            journalId: grpJrnId,
+          },
+        ],
       },
       {
         id: decInv2Id,
@@ -1268,9 +1568,22 @@ export function createSeed(): FinanceData {
         notes: "PH VAT trade invoice (2026-12)",
         journalId: jrnDecInv2,
         lines: [
-          { id: `${decInv2Id}-l1`, description: "Galvanized deck hardware lot", quantity: 3, unitPrice: P(37_500) },
+          {
+            id: `${decInv2Id}-l1`,
+            description: "Galvanized deck hardware lot",
+            quantity: 3,
+            unitPrice: P(37_500),
+          },
         ],
-        payments: [{ id: grpPay2Id, date: "2026-12-03", amount: decInv2Tot, bankId: IDS.bdoSk, journalId: grpJrnId }],
+        payments: [
+          {
+            id: grpPay2Id,
+            date: "2026-12-03",
+            amount: decInv2Tot,
+            bankId: IDS.bdoSk,
+            journalId: grpJrnId,
+          },
+        ],
       },
     );
 
@@ -1303,8 +1616,18 @@ export function createSeed(): FinanceData {
       notes: "PH VAT trade invoice (2026-12)",
       journalId: jrnDecInv3,
       lines: [
-        { id: `${decInv3Id}-l1`, description: "Heavy-duty marine chain & shackles", quantity: 2, unitPrice: P(95_000) },
-        { id: `${decInv3Id}-l2`, description: "Regional freight & insurance", quantity: 1, unitPrice: P(20_000) },
+        {
+          id: `${decInv3Id}-l1`,
+          description: "Heavy-duty marine chain & shackles",
+          quantity: 2,
+          unitPrice: P(95_000),
+        },
+        {
+          id: `${decInv3Id}-l2`,
+          description: "Regional freight & insurance",
+          quantity: 1,
+          unitPrice: P(20_000),
+        },
       ],
       payments: [],
     });
@@ -1330,7 +1653,13 @@ export function createSeed(): FinanceData {
           { accountId: IDS.ar, debit: 0, credit: partAmt, memo: novCust.name },
         ],
       });
-      novInv.payments.push({ id: partPayId, date: "2026-12-02", amount: partAmt, bankId: IDS.ubSk, journalId: partJrnId });
+      novInv.payments.push({
+        id: partPayId,
+        date: "2026-12-02",
+        amount: partAmt,
+        bankId: IDS.ubSk,
+        journalId: partJrnId,
+      });
       novInv.status = "partial";
       receipts.push({
         id: partRcptId,
@@ -1359,8 +1688,26 @@ export function createSeed(): FinanceData {
 
     // 8d) Two Dec cash/card sales (PNB & RCBC) with 12% Output VAT
     const decSales = [
-      { date: "2026-12-01", bankId: IDS.pnb, acctId: IDS.cashPnb, cust: customers[2]!, sub: P(64_000), method: "card" as ReceiptMethod, ref: "POS-1201", recon: "cleared" as ReconStatus },
-      { date: "2026-12-03", bankId: IDS.rcbc, acctId: IDS.cashRcbc, cust: customers[3]!, sub: P(52_000), method: "cash" as ReceiptMethod, ref: "", recon: "pending" as ReconStatus },
+      {
+        date: "2026-12-01",
+        bankId: IDS.pnb,
+        acctId: IDS.cashPnb,
+        cust: customers[2]!,
+        sub: P(64_000),
+        method: "card" as ReceiptMethod,
+        ref: "POS-1201",
+        recon: "cleared" as ReconStatus,
+      },
+      {
+        date: "2026-12-03",
+        bankId: IDS.rcbc,
+        acctId: IDS.cashRcbc,
+        cust: customers[3]!,
+        sub: P(52_000),
+        method: "cash" as ReceiptMethod,
+        ref: "",
+        recon: "pending" as ReconStatus,
+      },
     ];
     for (const s of decSales) {
       const vat = Math.round(s.sub * 0.12);
@@ -1390,7 +1737,14 @@ export function createSeed(): FinanceData {
         receivedFrom: s.cust.name,
         amount: gross,
         taxRate: 12,
-        lines: [{ id: `${rcptId}-l1`, description: "Counter hardware & marine supply sale", quantity: 1, unitPrice: s.sub }],
+        lines: [
+          {
+            id: `${rcptId}-l1`,
+            description: "Counter hardware & marine supply sale",
+            quantity: 1,
+            unitPrice: s.sub,
+          },
+        ],
         method: s.method,
         checkNumber: s.ref,
         status: "posted",
@@ -1445,7 +1799,16 @@ export function createSeed(): FinanceData {
       memo: `${vendFleet.name} (2026-12)`,
       reference: "SI-202612-1",
       taxRate: 12,
-      payments: [{ id: decBpId, date: "2026-12-02", amount: decBill1Tot, bankId: IDS.ub, journalId: jrnDecBp, recon: "cleared" }],
+      payments: [
+        {
+          id: decBpId,
+          date: "2026-12-02",
+          amount: decBill1Tot,
+          bankId: IDS.ub,
+          journalId: jrnDecBp,
+          recon: "cleared",
+        },
+      ],
       journalId: jrnDecBill1,
       sortOrder: bills.length,
     });
@@ -1605,11 +1968,51 @@ export function createSeed(): FinanceData {
   }
 
   const budgetItems: BudgetItem[] = [
-    { id: "bud-sales", name: "Wholesale trade collections", kind: "inflow", amount: P(1_650_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.sales },
-    { id: "bud-pay", name: "Monthly & semi-monthly staff payroll", kind: "outflow", amount: P(1_180_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.payroll },
-    { id: "bud-rent", name: "Warehouse & office rent", kind: "outflow", amount: P(55_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.rent },
-    { id: "bud-util", name: "Power, water & fiber", kind: "outflow", amount: P(32_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.utilities },
-    { id: "bud-tax", name: "BIR VAT & statutory remittances", kind: "outflow", amount: P(280_000), cadence: "monthly", startMonth: "2026-01", accountId: IDS.birWht },
+    {
+      id: "bud-sales",
+      name: "Wholesale trade collections",
+      kind: "inflow",
+      amount: P(1_650_000),
+      cadence: "monthly",
+      startMonth: "2026-01",
+      accountId: IDS.sales,
+    },
+    {
+      id: "bud-pay",
+      name: "Monthly & semi-monthly staff payroll",
+      kind: "outflow",
+      amount: P(1_180_000),
+      cadence: "monthly",
+      startMonth: "2026-01",
+      accountId: IDS.payroll,
+    },
+    {
+      id: "bud-rent",
+      name: "Warehouse & office rent",
+      kind: "outflow",
+      amount: P(55_000),
+      cadence: "monthly",
+      startMonth: "2026-01",
+      accountId: IDS.rent,
+    },
+    {
+      id: "bud-util",
+      name: "Power, water & fiber",
+      kind: "outflow",
+      amount: P(32_000),
+      cadence: "monthly",
+      startMonth: "2026-01",
+      accountId: IDS.utilities,
+    },
+    {
+      id: "bud-tax",
+      name: "BIR VAT & statutory remittances",
+      kind: "outflow",
+      amount: P(280_000),
+      cadence: "monthly",
+      startMonth: "2026-01",
+      accountId: IDS.birWht,
+    },
   ];
 
   const recurrences: RecurringItem[] = [

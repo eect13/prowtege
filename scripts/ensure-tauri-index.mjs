@@ -22,7 +22,11 @@ if (!existsSync(staticDir)) {
 }
 
 function looksLikeDesktopShell(html) {
-  return html.includes("prowtege-root") && /assets\/[^"' ]+\.js/.test(html) && !html.includes("/src/main.tsx");
+  return (
+    html.includes("prowtege-root") &&
+    /assets\/[^"' ]+\.js/.test(html) &&
+    !html.includes("/src/main.tsx")
+  );
 }
 
 if (existsSync(indexPath)) {
@@ -40,7 +44,10 @@ if (!existsSync(assetsDir)) {
 
 const files = readdirSync(assetsDir);
 const js = files.find((f) => /^index-.*\.js$/.test(f));
-const css = files.find((f) => /^index-.*\.css$/.test(f)) || files.find((f) => /^styles-.*\.css$/.test(f)) || files.find((f) => f.endsWith(".css"));
+const css =
+  files.find((f) => /^index-.*\.css$/.test(f)) ||
+  files.find((f) => /^styles-.*\.css$/.test(f)) ||
+  files.find((f) => f.endsWith(".css"));
 if (!js) {
   console.error("[tauri-index] no index-*.js in dist/assets/");
   process.exit(1);

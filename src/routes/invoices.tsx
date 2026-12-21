@@ -9,7 +9,12 @@ import { Copy, ExternalLink, Plus, Printer, Trash2 } from "lucide-react";
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
-import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
+import {
+  copyMoneyEntries,
+  copyText,
+  useContextMenu,
+  type ContextMenuEntry,
+} from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { EntryLines, type DraftLine } from "@/components/entry-lines";
 import { CsvButton } from "@/components/export-menu";
@@ -17,7 +22,7 @@ import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue, useListPeriod } from "@/components/list-filters";
 import { useReportViewCount } from "@/components/status-bar";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
-import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
+import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { RowActions } from "@/components/row-actions";
 import { Field } from "@/components/field";
 import { ListPrint } from "@/components/list-print";
@@ -44,7 +49,14 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { invoiceRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { addDaysIso, dueDateFromTerms, formatDate, formatMoney, parseAmountToCents, todayIso } from "@/lib/finance/format";
+import {
+  addDaysIso,
+  dueDateFromTerms,
+  formatDate,
+  formatMoney,
+  parseAmountToCents,
+  todayIso,
+} from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { invoiceBalance, invoiceSubtotal, invoiceTax, invoiceTotal } from "@/lib/finance/ledger";
 import { openProps, openTxn, stopOpen } from "@/lib/finance/open-record";
@@ -101,7 +113,9 @@ function InvoicesPage() {
   const [query, setQuery] = useState("");
   const deferredQuery = useDeferredValue(query);
   const [view, setView] = useListView("invoices");
-  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "draft" | "paid" | "void">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "open" | "draft" | "paid" | "void">(
+    "all",
+  );
   const idx = getFinanceIndex(data);
   const period = useListPeriod("month");
   const [dueEdited, setDueEdited] = useState(false);
@@ -130,7 +144,11 @@ function InvoicesPage() {
   const filtered = useMemo(() => {
     const q = deferredQuery.trim().toLowerCase();
     return data.invoices.filter((inv) => {
-      if (statusFilter === "open" && (inv.status === "paid" || inv.status === "void" || inv.status === "draft")) return false;
+      if (
+        statusFilter === "open" &&
+        (inv.status === "paid" || inv.status === "void" || inv.status === "draft")
+      )
+        return false;
       if (statusFilter === "draft" && inv.status !== "draft") return false;
       if (statusFilter === "paid" && inv.status !== "paid") return false;
       if (statusFilter === "void" && inv.status !== "void") return false;
@@ -161,6 +179,7 @@ function InvoicesPage() {
   const openInvoice = useCallback((id: string) => openTxn("invoice", id), []);
   function openCreateInvoice() {
     const t = todayIso();
+    setDueEdited(false);
     setForm({
       customerId: "",
       date: t,
@@ -171,15 +190,51 @@ function InvoicesPage() {
     });
     setCreateOpen(true);
   }
+  function openDuplicateInvoice(inv: Invoice) {
+    const t = todayIso();
+    const customer = idx.customersById.get(inv.customerId);
+    setDueEdited(false);
+    setForm({
+      customerId: inv.customerId,
+      date: t,
+      dueDate: dueDateFromTerms(t, customer?.terms),
+      notes: inv.notes ?? "",
+      taxRate: String(data.settings.taxEnabled ? inv.taxRate : 0),
+      lines:
+        inv.lines.length > 0
+          ? inv.lines.map((l) => ({
+              description: l.description,
+              quantity: String(l.quantity),
+              unitPrice: (l.unitPrice / 100).toFixed(2),
+            }))
+          : [{ description: "", quantity: "1", unitPrice: "" }],
+    });
+    setCreateOpen(true);
+  }
   function invoiceContextMenu(e: React.MouseEvent, inv: Invoice) {
     const due = invoiceBalance(data, inv.id);
     const total = invoiceTotal(data, inv.id);
     const canCollect = due > 0 && inv.status !== "void";
     const items: ContextMenuEntry[] = [
-      { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("invoice", inv.id) },
+      {
+        label: "Open / Edit",
+        icon: <ExternalLink className="size-3.5" />,
+        onSelect: () => openTxn("invoice", inv.id),
+      },
       ...(canCollect ? [{ label: "Collect payment…", onSelect: () => setPayId(inv.id) }] : []),
-      { label: "Print / PDF", icon: <Printer className="size-3.5" />, onSelect: () => void navigate({ to: "/print/$invoiceId", params: { invoiceId: inv.id } }) },
-      ...(inv.customerId ? [{ label: "Open customer", onSelect: () => openTxn("customer", inv.customerId) }] : []),
+      {
+        label: "Duplicate invoice…",
+        icon: <Copy className="size-3.5" />,
+        onSelect: () => openDuplicateInvoice(inv),
+      },
+      {
+        label: "Print / PDF",
+        icon: <Printer className="size-3.5" />,
+        onSelect: () => void navigate({ to: "/print/$invoiceId", params: { invoiceId: inv.id } }),
+      },
+      ...(inv.customerId
+        ? [{ label: "Open customer", onSelect: () => openTxn("customer", inv.customerId) }]
+        : []),
       ...(inv.status !== "void"
         ? [
             "separator" as const,
@@ -199,19 +254,39 @@ function InvoicesPage() {
         : []),
       "separator",
       ...copyMoneyEntries(total, data.settings.currency, "invoice total"),
-      ...(due > 0 && due !== total ? copyMoneyEntries(due, data.settings.currency, "balance due") : []),
-      { label: "Copy invoice #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(inv.number, "invoice number") },
+      ...(due > 0 && due !== total
+        ? copyMoneyEntries(due, data.settings.currency, "balance due")
+        : []),
+      {
+        label: "Copy invoice #",
+        icon: <Copy className="size-3.5" />,
+        onSelect: () => void copyText(inv.number, "invoice number"),
+      },
       "separator",
-      { label: "Delete invoice", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeleting(inv) },
+      {
+        label: "Delete invoice",
+        icon: <Trash2 className="size-3.5" />,
+        destructive: true,
+        onSelect: () => setDeleting(inv),
+      },
     ];
     openMenu(e, items);
   }
-  const colAligns = useColAligns("prowtege-invoices-col-aligns", Object.keys(INV_COLS) as Array<keyof typeof INV_COLS>);
+  const colAligns = useColAligns(
+    "prowtege-invoices-col-aligns",
+    Object.keys(INV_COLS) as Array<keyof typeof INV_COLS>,
+  );
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((i) => i.id),
     onOpen: openInvoice,
   });
-  const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.id ?? index, 48, view === "list");
+  const listVirt = useListVirtualizer(
+    sort.sorted.length,
+    gridRef,
+    (index) => sort.sorted[index]?.id ?? index,
+    48,
+    view === "list",
+  );
 
   function fit(id: keyof typeof INV_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
@@ -233,7 +308,11 @@ function InvoicesPage() {
       wide
       actions={
         <>
-          <CsvButton filename="invoices.csv" rows={() => invoiceRows({ ...data, invoices: sort.sorted })} visible={vis.on} />
+          <CsvButton
+            filename="invoices.csv"
+            rows={() => invoiceRows({ ...data, invoices: sort.sorted })}
+            visible={vis.on}
+          />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -246,7 +325,9 @@ function InvoicesPage() {
       }
     >
       {data.customers.length === 0 ? (
-        <p className="mb-4 text-sm text-muted-foreground">Type a new name on the invoice and press Enter to add the customer.</p>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Type a new name on the invoice and press Enter to add the customer.
+        </p>
       ) : null}
 
       <ListToolbar
@@ -298,7 +379,8 @@ function InvoicesPage() {
       {outsideOpenCount > 0 ? (
         <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
           <span>
-            {outsideOpenCount} open unpaid {outsideOpenCount === 1 ? "invoice sits" : "invoices sit"} outside this date period.
+            {outsideOpenCount} open unpaid{" "}
+            {outsideOpenCount === 1 ? "invoice sits" : "invoices sit"} outside this date period.
           </span>
           <button
             type="button"
@@ -312,11 +394,16 @@ function InvoicesPage() {
 
       {view === "grid" ? (
         <DocCards
-          empty={data.invoices.length === 0 ? "No invoices yet." : "No invoices match this search or filter."}
+          empty={
+            data.invoices.length === 0
+              ? "No invoices yet."
+              : "No invoices match this search or filter."
+          }
           rows={sort.sorted.map((inv) => {
             const total = invoiceTotal(data, inv.id);
             const due = invoiceBalance(data, inv.id);
-            const overdue = due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
+            const overdue =
+              due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
             const canCollect = due > 0 && inv.status !== "void";
             return {
               id: inv.id,
@@ -326,103 +413,25 @@ function InvoicesPage() {
               open: due > 0 && due !== total ? due : undefined,
               currency: data.settings.currency,
               status: <InvoiceBadge status={inv.status} overdue={overdue} />,
-              actions: canCollect ? (
-                <Button type="button" size="row" variant="outline" onClick={() => setPayId(inv.id)}>
-                  Collect
-                </Button>
-              ) : (
-                <Button type="button" size="row" variant="outline" asChild>
-                  <Link to="/print/$invoiceId" params={{ invoiceId: inv.id }}>
-                    Print
-                  </Link>
-                </Button>
-              ),
-              onOpen: () => openTxn("invoice", inv.id),
-              onContextMenu: (e) => invoiceContextMenu(e, inv),
-            };
-          })}
-        />
-      ) : (() => {
-        const visibleInvKeys = (Object.keys(INV_COLS) as Array<keyof typeof INV_COLS>).filter((id) => vis.on[id] !== false);
-        const invColSpan = Math.max(1, visibleInvKeys.length);
-        return (
-      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="doc-list outline-none">
-        <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
-          <colgroup>
-            {visibleInvKeys.map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              {vis.on.number !== false ? (
-                <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} fill={vis.on.customer === false} />
-              ) : null}
-              {vis.on.customer !== false ? (
-                <SortHeader label="Customer" column="customer" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.customer} onWidth={(n) => cols.setWidth("customer", n)} onFit={() => fit("customer", "Customer")} align={colAligns.aligns.customer ?? "center"} onAlign={(a) => colAligns.setAlign("customer", a)} fill />
-              ) : null}
-              {vis.on.date !== false ? (
-                <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} />
-              ) : null}
-              {vis.on.due !== false ? (
-                <SortHeader label="Due" column="due" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.due} onWidth={(n) => cols.setWidth("due", n)} onFit={() => fit("due", "Due")} align={colAligns.aligns.due ?? "center"} onAlign={(a) => colAligns.setAlign("due", a)} />
-              ) : null}
-              {vis.on.total !== false ? (
-                <SortHeader label="Total" column="total" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.total} onWidth={(n) => cols.setWidth("total", n)} onFit={() => fit("total", "Total")} align={colAligns.aligns.total ?? "center"} onAlign={(a) => colAligns.setAlign("total", a)} />
-              ) : null}
-              {vis.on.balance !== false ? (
-                <SortHeader label="Balance" column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", "Balance")} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} />
-              ) : null}
-              {vis.on.status !== false ? (
-                <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-              ) : null}
-              {vis.on.actions !== false ? (
-                <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
-              ) : null}
-            </tr>
-          </thead>
-          <tbody>
-            {sort.sorted.length === 0 ? (
-              <tr>
-                <td colSpan={invColSpan} className="px-4 py-8 text-center text-muted-foreground">
-                  {data.invoices.length === 0
-                    ? "No invoices yet."
-                    : "No invoices match this search or filter."}
-                </td>
-              </tr>
-            ) : (
-            <>
-            <VirtPad height={listVirt.padTop} colSpan={invColSpan} />
-            {listVirt.items.map((v) => {
-              const inv = sort.sorted[v.index];
-              if (!inv) return null;
-              const customer = idx.customersById.get(inv.customerId);
-              const due = invoiceBalance(data, inv.id);
-              const overdue = due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
-              const canCollect = due > 0 && inv.status !== "void";
-              const rowActions = (
+              actions: (
                 <RowActions
                   primary={
                     canCollect ? (
-                      <Button size="row" variant="outline" onClick={() => setPayId(inv.id)}>
+                      <Button
+                        type="button"
+                        size="row"
+                        variant="outline"
+                        onClick={() => setPayId(inv.id)}
+                      >
                         Collect
                       </Button>
                     ) : (
-                      <Button size="row" variant="outline" asChild>
+                      <Button type="button" size="row" variant="outline" asChild>
                         <Link to="/print/$invoiceId" params={{ invoiceId: inv.id }}>
                           Print
                         </Link>
                       </Button>
                     )
-                  }
-                  primaryAsItem={
-                    canCollect
-                      ? { label: "Collect", onSelect: () => setPayId(inv.id) }
-                      : {
-                          label: "Print",
-                          onSelect: () =>
-                            navigate({ to: "/print/$invoiceId", params: { invoiceId: inv.id } }),
-                        }
                   }
                   items={[
                     ...(canCollect
@@ -434,6 +443,7 @@ function InvoicesPage() {
                           },
                         ]
                       : []),
+                    { label: "Duplicate", onSelect: () => openDuplicateInvoice(inv) },
                     ...(inv.status !== "void"
                       ? [
                           {
@@ -443,78 +453,385 @@ function InvoicesPage() {
                                 voidInvoice(inv.id);
                                 toast.success("Invoice voided.");
                               } catch (err) {
-                                toast.error(err instanceof Error ? err.message : "Could not void invoice.");
+                                toast.error(
+                                  err instanceof Error ? err.message : "Could not void invoice.",
+                                );
                               }
                             },
                           },
                         ]
                       : []),
-                    {
-                      label: "Delete",
-                      danger: true,
-                      onSelect: () => setDeleting(inv),
-                    },
+                    { label: "Delete", danger: true, onSelect: () => setDeleting(inv) },
                   ]}
                 />
-              );
-              return (
-                  <tr
-                      key={inv.id}
-                      className="border-b border-border/70 last:border-0"
-                      data-active={pointer.activeId === inv.id ? "true" : undefined}
-                      data-focused={pointer.activeId === inv.id ? "true" : undefined}
-                      data-row-id={inv.id}
-                      aria-current={pointer.activeId === inv.id ? "true" : undefined}
-                      {...openProps("invoice", inv.id)}
-                      onClick={() => pointer.setActiveId(inv.id)}
-                      onContextMenu={(e) => {
-                        pointer.setActiveId(inv.id);
-                        invoiceContextMenu(e, inv);
-                      }}
-                    >
-                      {vis.on.number !== false ? (
-                        <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{inv.number}</td>
-                      ) : null}
-                      {vis.on.customer !== false ? (
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.customer ?? "center"))} data-col="customer" data-align={colAligns.aligns.customer ?? "center"}>{customer?.name ?? "—"}</td>
-                      ) : null}
-                      {vis.on.date !== false ? (
-                        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatDate(inv.date)}</td>
-                      ) : null}
-                      {vis.on.due !== false ? (
-                        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.due ?? "center"))} data-col="due" data-align={colAligns.aligns.due ?? "center"}>{formatDate(inv.dueDate)}</td>
-                      ) : null}
-                      {vis.on.total !== false ? (
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.total ?? "center"))} data-col="total" data-align={colAligns.aligns.total ?? "center"}>
-                          <Money amount={invoiceTotal(data, inv.id)} currency={data.settings.currency} />
-                        </td>
-                      ) : null}
-                      {vis.on.balance !== false ? (
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
-                          <Money amount={due} currency={data.settings.currency} />
-                        </td>
-                      ) : null}
-                      {vis.on.status !== false ? (
-                        <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
-                          <InvoiceBadge status={inv.status} overdue={overdue} />
-                        </td>
-                      ) : null}
-                      {vis.on.actions !== false ? (
-                        <td className="col-actions" data-col="actions" onDoubleClick={stopOpen}>
-                          {rowActions}
-                        </td>
-                      ) : null}
+              ),
+              onOpen: () => openTxn("invoice", inv.id),
+              onContextMenu: (e) => invoiceContextMenu(e, inv),
+            };
+          })}
+        />
+      ) : (
+        (() => {
+          const visibleInvKeys = (Object.keys(INV_COLS) as Array<keyof typeof INV_COLS>).filter(
+            (id) => vis.on[id] !== false,
+          );
+          const invColSpan = Math.max(1, visibleInvKeys.length);
+          return (
+            <ListCard
+              ref={pointer.bindContainer(gridRef)}
+              tabIndex={0}
+              className="doc-list outline-none"
+            >
+              <table
+                ref={cols.tableRef}
+                className="text-sm"
+                style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}
+              >
+                <colgroup>
+                  {visibleInvKeys.map((id) => (
+                    <col
+                      key={id}
+                      className={listColClass(id)}
+                      style={listColWidthStyle(id, cols.widths[id], true)}
+                      data-col={id}
+                    />
+                  ))}
+                </colgroup>
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    {vis.on.number !== false ? (
+                      <SortHeader
+                        label="Number"
+                        column="number"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.number}
+                        onWidth={(n) => cols.setWidth("number", n)}
+                        onFit={() => fit("number", "Number")}
+                        align={colAligns.aligns.number ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("number", a)}
+                        fill={vis.on.customer === false}
+                      />
+                    ) : null}
+                    {vis.on.customer !== false ? (
+                      <SortHeader
+                        label="Customer"
+                        column="customer"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.customer}
+                        onWidth={(n) => cols.setWidth("customer", n)}
+                        onFit={() => fit("customer", "Customer")}
+                        align={colAligns.aligns.customer ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("customer", a)}
+                        fill
+                      />
+                    ) : null}
+                    {vis.on.date !== false ? (
+                      <SortHeader
+                        label="Date"
+                        column="date"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.date}
+                        onWidth={(n) => cols.setWidth("date", n)}
+                        onFit={() => fit("date", "Date")}
+                        align={colAligns.aligns.date ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("date", a)}
+                      />
+                    ) : null}
+                    {vis.on.due !== false ? (
+                      <SortHeader
+                        label="Due"
+                        column="due"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.due}
+                        onWidth={(n) => cols.setWidth("due", n)}
+                        onFit={() => fit("due", "Due")}
+                        align={colAligns.aligns.due ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("due", a)}
+                      />
+                    ) : null}
+                    {vis.on.total !== false ? (
+                      <SortHeader
+                        label="Total"
+                        column="total"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.total}
+                        onWidth={(n) => cols.setWidth("total", n)}
+                        onFit={() => fit("total", "Total")}
+                        align={colAligns.aligns.total ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("total", a)}
+                      />
+                    ) : null}
+                    {vis.on.balance !== false ? (
+                      <SortHeader
+                        label="Balance"
+                        column="balance"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.balance}
+                        onWidth={(n) => cols.setWidth("balance", n)}
+                        onFit={() => fit("balance", "Balance")}
+                        align={colAligns.aligns.balance ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("balance", a)}
+                      />
+                    ) : null}
+                    {vis.on.status !== false ? (
+                      <SortHeader
+                        label="Status"
+                        column="status"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.status}
+                        onWidth={(n) => cols.setWidth("status", n)}
+                        onFit={() => fit("status", "Status")}
+                        align={colAligns.aligns.status ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("status", a)}
+                      />
+                    ) : null}
+                    {vis.on.actions !== false ? (
+                      <ActionsHeader
+                        width={cols.widths.actions}
+                        onWidth={(n) => cols.setWidth("actions", n)}
+                        onFit={() => fit("actions", "Actions")}
+                      />
+                    ) : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sort.sorted.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={invColSpan}
+                        className="px-4 py-8 text-center text-muted-foreground"
+                      >
+                        {data.invoices.length === 0
+                          ? "No invoices yet."
+                          : "No invoices match this search or filter."}
+                      </td>
                     </tr>
-                );
-            })}
-            <VirtPad height={listVirt.padBottom} colSpan={invColSpan} />
-            </>
-            )}
-          </tbody>
-        </table>
-      </ListCard>
-        );
-      })()}
+                  ) : (
+                    <>
+                      <VirtPad height={listVirt.padTop} colSpan={invColSpan} />
+                      {listVirt.items.map((v) => {
+                        const inv = sort.sorted[v.index];
+                        if (!inv) return null;
+                        const customer = idx.customersById.get(inv.customerId);
+                        const due = invoiceBalance(data, inv.id);
+                        const overdue =
+                          due > 0 &&
+                          inv.dueDate < today &&
+                          inv.status !== "void" &&
+                          inv.status !== "paid";
+                        const canCollect = due > 0 && inv.status !== "void";
+                        const rowActions = (
+                          <RowActions
+                            primary={
+                              canCollect ? (
+                                <Button
+                                  size="row"
+                                  variant="outline"
+                                  onClick={() => setPayId(inv.id)}
+                                >
+                                  Collect
+                                </Button>
+                              ) : (
+                                <Button size="row" variant="outline" asChild>
+                                  <Link to="/print/$invoiceId" params={{ invoiceId: inv.id }}>
+                                    Print
+                                  </Link>
+                                </Button>
+                              )
+                            }
+                            primaryAsItem={
+                              canCollect
+                                ? { label: "Collect", onSelect: () => setPayId(inv.id) }
+                                : {
+                                    label: "Print",
+                                    onSelect: () =>
+                                      navigate({
+                                        to: "/print/$invoiceId",
+                                        params: { invoiceId: inv.id },
+                                      }),
+                                  }
+                            }
+                            items={[
+                              ...(canCollect
+                                ? [
+                                    {
+                                      label: "Print",
+                                      onSelect: () =>
+                                        navigate({
+                                          to: "/print/$invoiceId",
+                                          params: { invoiceId: inv.id },
+                                        }),
+                                    },
+                                  ]
+                                : []),
+                              {
+                                label: "Duplicate",
+                                onSelect: () => openDuplicateInvoice(inv),
+                              },
+                              ...(inv.status !== "void"
+                                ? [
+                                    {
+                                      label: "Void",
+                                      onSelect: () => {
+                                        try {
+                                          voidInvoice(inv.id);
+                                          toast.success("Invoice voided.");
+                                        } catch (err) {
+                                          toast.error(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "Could not void invoice.",
+                                          );
+                                        }
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              {
+                                label: "Delete",
+                                danger: true,
+                                onSelect: () => setDeleting(inv),
+                              },
+                            ]}
+                          />
+                        );
+                        return (
+                          <tr
+                            key={inv.id}
+                            className="border-b border-border/70 last:border-0"
+                            data-active={pointer.activeId === inv.id ? "true" : undefined}
+                            data-focused={pointer.activeId === inv.id ? "true" : undefined}
+                            data-row-id={inv.id}
+                            aria-current={pointer.activeId === inv.id ? "true" : undefined}
+                            {...openProps("invoice", inv.id)}
+                            onClick={() => pointer.setActiveId(inv.id)}
+                            onContextMenu={(e) => {
+                              pointer.setActiveId(inv.id);
+                              invoiceContextMenu(e, inv);
+                            }}
+                          >
+                            {vis.on.number !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3 font-medium",
+                                  alignClass(colAligns.aligns.number ?? "center"),
+                                )}
+                                data-col="number"
+                                data-align={colAligns.aligns.number ?? "center"}
+                              >
+                                {inv.number}
+                              </td>
+                            ) : null}
+                            {vis.on.customer !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.customer ?? "center"),
+                                )}
+                                data-col="customer"
+                                data-align={colAligns.aligns.customer ?? "center"}
+                              >
+                                {customer?.name ?? "—"}
+                              </td>
+                            ) : null}
+                            {vis.on.date !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3 whitespace-nowrap",
+                                  alignClass(colAligns.aligns.date ?? "center"),
+                                )}
+                                data-col="date"
+                                data-align={colAligns.aligns.date ?? "center"}
+                              >
+                                {formatDate(inv.date)}
+                              </td>
+                            ) : null}
+                            {vis.on.due !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3 whitespace-nowrap",
+                                  alignClass(colAligns.aligns.due ?? "center"),
+                                )}
+                                data-col="due"
+                                data-align={colAligns.aligns.due ?? "center"}
+                              >
+                                {formatDate(inv.dueDate)}
+                              </td>
+                            ) : null}
+                            {vis.on.total !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.total ?? "center"),
+                                )}
+                                data-col="total"
+                                data-align={colAligns.aligns.total ?? "center"}
+                              >
+                                <Money
+                                  amount={invoiceTotal(data, inv.id)}
+                                  currency={data.settings.currency}
+                                />
+                              </td>
+                            ) : null}
+                            {vis.on.balance !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.balance ?? "center"),
+                                )}
+                                data-col="balance"
+                                data-align={colAligns.aligns.balance ?? "center"}
+                              >
+                                <Money amount={due} currency={data.settings.currency} />
+                              </td>
+                            ) : null}
+                            {vis.on.status !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.status ?? "center"),
+                                )}
+                                data-col="status"
+                                data-align={colAligns.aligns.status ?? "center"}
+                              >
+                                <InvoiceBadge status={inv.status} overdue={overdue} />
+                              </td>
+                            ) : null}
+                            {vis.on.actions !== false ? (
+                              <td
+                                className="col-actions"
+                                data-col="actions"
+                                onDoubleClick={stopOpen}
+                              >
+                                {rowActions}
+                              </td>
+                            ) : null}
+                          </tr>
+                        );
+                      })}
+                      <VirtPad height={listVirt.padBottom} colSpan={invColSpan} />
+                    </>
+                  )}
+                </tbody>
+              </table>
+            </ListCard>
+          );
+        })()
+      )}
       <ListPrint
         title="Invoices"
         visible={vis.on}
@@ -530,7 +847,8 @@ function InvoicesPage() {
         rows={() =>
           sort.sorted.map((inv) => {
             const due = invoiceBalance(data, inv.id);
-            const overdue = due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
+            const overdue =
+              due > 0 && inv.dueDate < today && inv.status !== "void" && inv.status !== "paid";
             return {
               number: inv.number,
               customer: idx.customersById.get(inv.customerId)?.name ?? "",
@@ -538,7 +856,9 @@ function InvoicesPage() {
               due: formatDate(inv.dueDate),
               total: formatMoney(invoiceTotal(data, inv.id), data.settings.currency),
               balance: formatMoney(due, data.settings.currency),
-              status: overdue ? "Overdue" : inv.status.charAt(0).toUpperCase() + inv.status.slice(1),
+              status: overdue
+                ? "Overdue"
+                : inv.status.charAt(0).toUpperCase() + inv.status.slice(1),
             };
           })
         }
@@ -554,7 +874,9 @@ function InvoicesPage() {
         <DialogContent className="max-w-2xl">
           <DialogHeader>
             <DialogTitle>New invoice</DialogTitle>
-            <DialogDescription>Posts accounts receivable and income when you save.</DialogDescription>
+            <DialogDescription>
+              Posts accounts receivable and income when you save.
+            </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4">
             <Field label="Customer">
@@ -605,7 +927,11 @@ function InvoicesPage() {
             </div>
             {data.settings.taxEnabled ? (
               <Field label="Tax %">
-                <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
+                <Input
+                  value={form.taxRate}
+                  onChange={(e) => setForm({ ...form, taxRate: e.target.value })}
+                  inputMode="decimal"
+                />
               </Field>
             ) : null}
             <EntryLines
@@ -620,14 +946,18 @@ function InvoicesPage() {
                 unitPrice: Math.max(0, parseAmountToCents(l.unitPrice)),
               }));
               const previewSub = invoiceSubtotal(previewLines);
-              const previewRate = data.settings.taxEnabled ? Math.max(0, Number(form.taxRate) || 0) : 0;
+              const previewRate = data.settings.taxEnabled
+                ? Math.max(0, Number(form.taxRate) || 0)
+                : 0;
               const previewTax = invoiceTax(previewSub, previewRate, data.settings.taxEnabled);
               const previewTotal = previewSub + previewTax;
               return (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-muted/60 px-3.5 py-2 text-xs tabular-nums">
                   <span className="text-muted-foreground">
                     Subtotal {formatMoney(previewSub, data.settings.currency)}
-                    {previewTax > 0 ? ` + Tax (${previewRate}%) ${formatMoney(previewTax, data.settings.currency)}` : ""}
+                    {previewTax > 0
+                      ? ` + Tax (${previewRate}%) ${formatMoney(previewTax, data.settings.currency)}`
+                      : ""}
                   </span>
                   <span className="font-semibold text-foreground">
                     Total {formatMoney(previewTotal, data.settings.currency)}
@@ -636,7 +966,10 @@ function InvoicesPage() {
               );
             })()}
             <Field label="Notes">
-              <Textarea value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
+              <Textarea
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              />
             </Field>
           </div>
           <DialogFooter>

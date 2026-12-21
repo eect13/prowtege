@@ -1,6 +1,11 @@
 import { vatBalances } from "../ledger";
 import { accountBalanceByCode, wageBasesForBooks, type WageBasis } from "./payroll-posts";
-import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "../types";
+import {
+  resolveStatutoryToggles,
+  type FinanceData,
+  type PayPeriod,
+  type StatutoryToggles,
+} from "../types";
 
 /**
  * Australia PAYG withholding + BAS-style GST remittance stub.
@@ -24,7 +29,9 @@ export const AU_MEDICARE_SHADE_IN_CAP = 3_501_300;
 export const AU_SUPER_GUARANTEE_RATE = 0.12;
 export const AU_SG_MAX_CONTRIB_BASE = 27_083_000;
 
-export type AuStatutorySelection = Partial<Pick<StatutoryToggles, "auPayg" | "auMedicare" | "auSuper">>;
+export type AuStatutorySelection = Partial<
+  Pick<StatutoryToggles, "auPayg" | "auMedicare" | "auSuper">
+>;
 
 function periodsInYear(period: PayPeriod): number {
   if (period === "weekly") return 52;
@@ -63,7 +70,10 @@ export function computeAuPayg(annualCents: number, items?: AuStatutorySelection)
   let medicare = 0;
   if (medOn && annual > AU_MEDICARE_LOW_THRESHOLD) {
     if (annual <= AU_MEDICARE_SHADE_IN_CAP) {
-      medicare = Math.min(Math.round((annual - AU_MEDICARE_LOW_THRESHOLD) * 0.1), Math.round(annual * AU_MEDICARE_LEVY));
+      medicare = Math.min(
+        Math.round((annual - AU_MEDICARE_LOW_THRESHOLD) * 0.1),
+        Math.round(annual * AU_MEDICARE_LEVY),
+      );
     } else {
       medicare = Math.round(annual * AU_MEDICARE_LEVY);
     }
@@ -122,7 +132,8 @@ export function auBasSummary(data: FinanceData, year: number, asOf?: string): Au
   const grossWagesAnnual = employees.reduce((s, r) => s + r.annual, 0);
   const paygEstimate = employees.reduce((s, r) => s + r.totalWithheld, 0);
   const superEstimate = employees.reduce((s, r) => s + r.superGuarantee, 0);
-  const postedWithholdings = accountBalanceByCode(data, "2214", asOf) + accountBalanceByCode(data, "2210", asOf);
+  const postedWithholdings =
+    accountBalanceByCode(data, "2214", asOf) + accountBalanceByCode(data, "2210", asOf);
   return {
     gstOnSales: vat.output,
     gstOnPurchases: vat.input,
@@ -136,7 +147,11 @@ export function auBasSummary(data: FinanceData, year: number, asOf?: string): Au
   };
 }
 
-export function auBasCsvRows(data: FinanceData, year: number, asOf?: string): Array<Record<string, string | number>> {
+export function auBasCsvRows(
+  data: FinanceData,
+  year: number,
+  asOf?: string,
+): Array<Record<string, string | number>> {
   const s = auBasSummary(data, year, asOf);
   const rows: Array<Record<string, string | number>> = [
     {
@@ -201,7 +216,11 @@ export function auBasCsvRows(data: FinanceData, year: number, asOf?: string): Ar
   return rows;
 }
 
-export function auPaygCsvRows(data: FinanceData, year: number, asOf?: string): Array<Record<string, string | number>> {
+export function auPaygCsvRows(
+  data: FinanceData,
+  year: number,
+  asOf?: string,
+): Array<Record<string, string | number>> {
   return auPaygRows(data, year, asOf).map((r) => ({
     Year: year,
     Employee: r.name,

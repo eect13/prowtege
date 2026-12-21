@@ -35,7 +35,10 @@ export function defaultListLayout(): PhoneLayout {
   return isNarrowUi() ? "grid" : "list";
 }
 
-export function readPhoneLayout(key: string, fallback: PhoneLayout = defaultListLayout()): PhoneLayout {
+export function readPhoneLayout(
+  key: string,
+  fallback: PhoneLayout = defaultListLayout(),
+): PhoneLayout {
   const v = readStoragePref(key);
   if (v === "grid" || v === "list") return v;
   return fallback;

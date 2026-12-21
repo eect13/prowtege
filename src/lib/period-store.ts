@@ -28,7 +28,12 @@ function loadInitialPeriod(): { preset: DatePreset; from: string; to: string } {
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as SavedPeriod;
-      if (parsed.preset === "month" || parsed.preset === "quarter" || parsed.preset === "year" || parsed.preset === "all") {
+      if (
+        parsed.preset === "month" ||
+        parsed.preset === "quarter" ||
+        parsed.preset === "year" ||
+        parsed.preset === "all"
+      ) {
         const range = datePresetRange(parsed.preset);
         return { preset: parsed.preset, from: range.from, to: range.to };
       }

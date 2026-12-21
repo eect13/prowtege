@@ -1,16 +1,25 @@
-import { addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, parseISO, startOfMonth, startOfWeek } from "date-fns";
+import {
+  addDays,
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+} from "date-fns";
 import { parseAmountToCents, todayIso } from "./format";
-import { journalAnyLegReconciled, journalLegRecon, type FinanceData, type ReceiptMethod, type ReconStatus } from "./types";
+import {
+  journalAnyLegReconciled,
+  journalLegRecon,
+  type FinanceData,
+  type ReceiptMethod,
+  type ReconStatus,
+} from "./types";
 
 export type CashLineKind =
-  | "opening"
-  | "check"
-  | "receipt"
-  | "payment"
-  | "bill-payment"
-  | "deposit"
-  | "expense"
-  | "transfer";
+  "opening" | "check" | "receipt" | "payment" | "bill-payment" | "deposit" | "expense" | "transfer";
 
 export type CashDirection = "all" | "in" | "out";
 
@@ -325,7 +334,12 @@ export function datePresetRange(
   return { from: "", to: "" };
 }
 
-type CashBookResult = { opening: number; lines: CashLine[]; freezeThrough: string; closeJournalId: string };
+type CashBookResult = {
+  opening: number;
+  lines: CashLine[];
+  freezeThrough: string;
+  closeJournalId: string;
+};
 
 const CASH_BOOK_CACHE = new WeakMap<FinanceData, Map<string, CashBookResult>>();
 
@@ -470,7 +484,10 @@ export function cashDailyDeltasByBank(
         (Boolean(freezeThrough) && receipt.date <= freezeThrough && revDate > freezeThrough));
     if (crossedBoundary) {
       if (!freezeThrough || receipt.date > freezeThrough) {
-        openingByBank.set(receipt.bankId, (openingByBank.get(receipt.bankId) ?? 0) + receipt.amount);
+        openingByBank.set(
+          receipt.bankId,
+          (openingByBank.get(receipt.bankId) ?? 0) + receipt.amount,
+        );
       }
       applyDelta(receipt.bankId, revDate, true, -receipt.amount);
       continue;
@@ -557,7 +574,8 @@ function computeCashBook(
 ): CashBookResult {
   const lines: CashLine[] = [];
   const activeBankIds = new Set(data.banks.filter((b) => !b.archived).map((b) => b.id));
-  const includeBank = (lineBankId: string) => (bankId ? lineBankId === bankId : activeBankIds.has(lineBankId));
+  const includeBank = (lineBankId: string) =>
+    bankId ? lineBankId === bankId : activeBankIds.has(lineBankId);
   const freezeByBank = new Map<string, string>();
   let opening = 0;
   let freezeThrough = "";
@@ -687,7 +705,10 @@ function computeCashBook(
       memo: check.memo,
       recon: !activeAtEnd ? "pending" : (check.recon ?? "pending"),
       counts: activeAtEnd,
-      reschedulable: !voided && (check.status === "pending" || check.status === "cleared") && check.recon !== "reconciled",
+      reschedulable:
+        !voided &&
+        (check.status === "pending" || check.status === "cleared") &&
+        check.recon !== "reconciled",
       reassignable: !voided && check.recon !== "reconciled",
       createdAt: check.createdAt ?? 0,
     }));
@@ -849,12 +870,19 @@ function computeCashBook(
       const legRecon = journalLegRecon(journal, lineBankId);
       // Edit/move locks if any transfer leg is reconciled (shared journal date/amount).
       const locked =
-        journal.sourceType === "transfer" ? journalAnyLegReconciled(journal) : legRecon === "reconciled";
+        journal.sourceType === "transfer"
+          ? journalAnyLegReconciled(journal)
+          : legRecon === "reconciled";
       const isManual = journal.sourceType === "manual";
-      const kind: CashLineKind =
-        isManual ? (inbound ? "deposit" : "expense") : (journal.sourceType as CashLineKind);
+      const kind: CashLineKind = isManual
+        ? inbound
+          ? "deposit"
+          : "expense"
+        : (journal.sourceType as CashLineKind);
       accept(journal.date, true, inbound ? amount : -amount, () => ({
-        id: isManual ? `journal:${journal.id}:${lineBankId}:${line.id}` : `journal:${journal.id}:${lineBankId}`,
+        id: isManual
+          ? `journal:${journal.id}:${lineBankId}:${line.id}`
+          : `journal:${journal.id}:${lineBankId}`,
         kind,
         sourceId: journal.id,
         date: journal.date,
@@ -954,7 +982,8 @@ export function applyRegisterOrderPlacement(
   const moved = lines.find((l) => l.id === lineId);
   const mateId =
     moved?.kind === "transfer"
-      ? lines.find((l) => l.kind === "transfer" && l.sourceId === moved.sourceId && l.id !== lineId)?.id
+      ? lines.find((l) => l.kind === "transfer" && l.sourceId === moved.sourceId && l.id !== lineId)
+          ?.id
       : undefined;
 
   // Block preserves prior relative order of the two transfer legs.
@@ -1019,7 +1048,6 @@ export function withOpening(
   };
   return [row, ...lines];
 }
-
 
 export function withRunningBalance(lines: CashLine[]): BalancedCashLine[] {
   let balance = 0;
@@ -1119,7 +1147,8 @@ export function filterCashLines(
     if (line.kind === "opening") return !name && !number && !type && !amountQ;
     if (type && line.kind !== type) return false;
     if (name) {
-      const hay = `${line.party} ${line.memo} ${line.number} ${cashLineTypeLabel(line)}`.toLowerCase();
+      const hay =
+        `${line.party} ${line.memo} ${line.number} ${cashLineTypeLabel(line)}`.toLowerCase();
       const numHay = line.number.toLowerCase().replace(/^#/, "").replace(/\s+/g, "");
       const numNeedle = name.replace(/^#/, "").replace(/\s+/g, "");
       if (!hay.includes(name) && !numHay.includes(numNeedle)) return false;
@@ -1146,7 +1175,9 @@ export function filterCashLines(
 }
 
 export function deletableLines(lines: CashLine[]): CashLine[] {
-  return lines.filter((line) => line.kind !== "opening" && Boolean(line.sourceId) && line.reassignable);
+  return lines.filter(
+    (line) => line.kind !== "opening" && Boolean(line.sourceId) && line.reassignable,
+  );
 }
 
 export function movableLines(lines: CashLine[]): CashLine[] {

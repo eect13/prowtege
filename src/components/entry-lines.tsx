@@ -29,7 +29,10 @@ export function EntryLines({
       {lines.map((line, index) => (
         <div
           key={index}
-          className={cn("grid gap-2 sm:grid-cols-[auto_1fr_80px_110px_auto]", dragEnabled && "items-center")}
+          className={cn(
+            "grid gap-2 sm:grid-cols-[auto_1fr_80px_110px_auto]",
+            dragEnabled && "items-center",
+          )}
           draggable={dragEnabled}
           onDragStart={(e) => {
             e.dataTransfer.setData("text/plain", String(index));

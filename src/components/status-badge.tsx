@@ -18,17 +18,13 @@ function titleCase(value: string) {
 }
 
 export function CheckBadge({ status }: { status: CheckStatus }) {
-  const label = { pending: "Pending", cleared: "Cleared", voided: "Voided", bounced: "Bounced" }[status];
+  const label = { pending: "Pending", cleared: "Cleared", voided: "Voided", bounced: "Bounced" }[
+    status
+  ];
   return <Badge variant={status}>{label}</Badge>;
 }
 
-export function InvoiceBadge({
-  status,
-  overdue,
-}: {
-  status: InvoiceStatus;
-  overdue?: boolean;
-}) {
+export function InvoiceBadge({ status, overdue }: { status: InvoiceStatus; overdue?: boolean }) {
   if (overdue && (status === "sent" || status === "partial" || status === "draft")) {
     return <Badge variant="overdue">Overdue</Badge>;
   }

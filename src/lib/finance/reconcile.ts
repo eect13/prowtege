@@ -26,7 +26,11 @@ export function lastReconForBank(data: FinanceData, bankId: string) {
 }
 
 export function lastReconBefore(data: FinanceData, bankId: string, statementDate: string) {
-  return recsForBank(data, bankId).filter((r) => r.statementDate < statementDate).at(-1) ?? null;
+  return (
+    recsForBank(data, bankId)
+      .filter((r) => r.statementDate < statementDate)
+      .at(-1) ?? null
+  );
 }
 
 export function lineOnFinishedRecon(
@@ -62,7 +66,15 @@ export function reconcileSnapshot(
   statementDate: string,
 ): ReconcileSnapshot {
   if (!bankId) {
-    return { beginning: 0, reconBeg: 0, drift: 0, book: 0, uncleared: [], last: null, latest: null };
+    return {
+      beginning: 0,
+      reconBeg: 0,
+      drift: 0,
+      book: 0,
+      uncleared: [],
+      last: null,
+      latest: null,
+    };
   }
   const recs = recsForBank(data, bankId);
   const latest = recs.at(-1) ?? null;
@@ -144,7 +156,11 @@ export function bookBalanceOn(data: FinanceData, bankId: string, asOf: string): 
 }
 
 /** Posted, not void, not yet R, on or before the statement date. */
-export function unclearedLines(data: FinanceData, bankId: string, statementDate: string): CashLine[] {
+export function unclearedLines(
+  data: FinanceData,
+  bankId: string,
+  statementDate: string,
+): CashLine[] {
   return reconcileSnapshot(data, bankId, statementDate).uncleared;
 }
 
@@ -153,12 +169,21 @@ export function reconClearedNet(ticked: CashLine[]): number {
 }
 
 /** Statement ending minus (beginning + ticked deposits − ticked payments). Zero to finish. */
-export function reconDifference(beginning: number, statementEnding: number, ticked: CashLine[]): number {
+export function reconDifference(
+  beginning: number,
+  statementEnding: number,
+  ticked: CashLine[],
+): number {
   return statementEnding - (beginning + reconClearedNet(ticked));
 }
 
 /** Statement + DIT − outstanding − book. Zero when the rec explains. */
-export function explainedDifference(statementEnding: number, dit: number, outstanding: number, book: number): number {
+export function explainedDifference(
+  statementEnding: number,
+  dit: number,
+  outstanding: number,
+  book: number,
+): number {
   return statementEnding + dit - outstanding - book;
 }
 
@@ -194,11 +219,16 @@ export function isReconAdj(line: CashLine): boolean {
   const hay = `${line.memo} ${line.party}`.toLowerCase();
   if (line.kind === "expense" && hay.includes("service charge")) return true;
   if (line.kind === "deposit" && hay.includes("interest")) return true;
-  if (hay.includes("reconciliation adjustment") || hay.includes("reconciliation discrepancy")) return true;
+  if (hay.includes("reconciliation adjustment") || hay.includes("reconciliation discrepancy"))
+    return true;
   return false;
 }
 
-export function namedReconLines(lines: CashLine[], asOf: string, field: "payment" | "deposit"): ReconNamedLine[] {
+export function namedReconLines(
+  lines: CashLine[],
+  asOf: string,
+  field: "payment" | "deposit",
+): ReconNamedLine[] {
   return lines.map((line) => ({
     date: line.date,
     party: line.party,

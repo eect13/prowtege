@@ -1,4 +1,11 @@
-import { Children, cloneElement, isValidElement, useId, type ReactElement, type ReactNode } from "react";
+import {
+  Children,
+  cloneElement,
+  isValidElement,
+  useId,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { Label } from "@/components/ui/label";
 
 function existingId(node: ReactNode): string | undefined {
@@ -26,10 +33,17 @@ export function Field({
   const id = given || autoId;
   const wired = isValidElement(first)
     ? [
-        cloneElement(first as ReactElement<{ id?: string; "aria-invalid"?: boolean; "aria-describedby"?: string }>, {
-          ...(!given ? { id } : {}),
-          ...(error ? { "aria-invalid": true, "aria-describedby": errId } : {}),
-        }),
+        cloneElement(
+          first as ReactElement<{
+            id?: string;
+            "aria-invalid"?: boolean;
+            "aria-describedby"?: string;
+          }>,
+          {
+            ...(!given ? { id } : {}),
+            ...(error ? { "aria-invalid": true, "aria-describedby": errId } : {}),
+          },
+        ),
         ...kids.slice(1),
       ]
     : children;

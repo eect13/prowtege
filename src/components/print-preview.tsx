@@ -12,11 +12,29 @@ import {
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
-import { ChevronLeft, ChevronRight, Columns2, FileText, Minus, Plus, Printer, Rows3, X } from "lucide-react";
+import {
+  ChevronLeft,
+  ChevronRight,
+  Columns2,
+  FileText,
+  Minus,
+  Plus,
+  Printer,
+  Rows3,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Money } from "@/components/money";
 import { CheckBadge, ReceiptBadge, ReconBadge, StatusLabel } from "@/components/status-badge";
 import { readStoragePref, writeStoragePref } from "@/lib/storage-keys";
@@ -24,7 +42,12 @@ import { isTypingTarget } from "@/lib/hotkey";
 import { usePersistStatus } from "@/lib/finance/persist-status";
 import { formatDate, todayIso } from "@/lib/finance/format";
 import { cashLineTypeLabel, type BalancedCashLine, type CashLine } from "@/lib/finance/register";
-import { REGISTER_COL_CLASS, REGISTER_COLS, type RegisterColId, type RegisterCols } from "@/lib/finance/types";
+import {
+  REGISTER_COL_CLASS,
+  REGISTER_COLS,
+  type RegisterColId,
+  type RegisterCols,
+} from "@/lib/finance/types";
 
 export type PrintOrient = "portrait" | "landscape";
 export type PrintPaper =
@@ -56,7 +79,10 @@ const TYPE_MAX = 150;
 const MARGIN = { top: 0.5, right: 0.5, bottom: 0.65, left: 0.5 };
 const RANGE_ALL: PageRange = { from: 1, to: Number.MAX_SAFE_INTEGER };
 
-const PAPER_SPEC: Record<PrintPaper, { short: number; long: number; unit: "in" | "mm"; label: string; group: "US" | "ISO" }> = {
+const PAPER_SPEC: Record<
+  PrintPaper,
+  { short: number; long: number; unit: "in" | "mm"; label: string; group: "US" | "ISO" }
+> = {
   letter: { short: 8.5, long: 11, unit: "in", label: "Letter", group: "US" },
   legal: { short: 8.5, long: 14, unit: "in", label: "Legal", group: "US" },
   tabloid: { short: 11, long: 17, unit: "in", label: "Tabloid", group: "US" },
@@ -117,7 +143,6 @@ function parseTypeInput(raw: string): number | null {
   return clampType(n);
 }
 
-
 function readScale(): PrintScale {
   const v = readStoragePref(SCALE_KEY);
   if (v === "fit" || v === null) return "fit";
@@ -153,7 +178,6 @@ function readLayout(): PrintLayout {
 
 let rangeState: PageRange = { ...RANGE_ALL };
 let activeSinglePage = 1;
-
 
 export function pageBox(orient: PrintOrient, paper: PrintPaper) {
   const spec = PAPER_SPEC[paper];
@@ -302,12 +326,20 @@ function setPreviewOpen(on: boolean) {
 }
 
 function usePrinting() {
-  return useSyncExternalStore(subscribePreview, () => printingSnap, () => false);
+  return useSyncExternalStore(
+    subscribePreview,
+    () => printingSnap,
+    () => false,
+  );
 }
 
 /** Reactive flag: true while the Print Preview overlay or native print mode is active. */
 export function usePrintPreviewOpen(): boolean {
-  return useSyncExternalStore(subscribePreview, () => previewOpenSnap || printingSnap, () => false);
+  return useSyncExternalStore(
+    subscribePreview,
+    () => previewOpenSnap || printingSnap,
+    () => false,
+  );
 }
 
 function snapshotLayout(): PrintLayout {
@@ -398,7 +430,11 @@ export function setActiveSinglePage(page: number) {
 }
 
 export function useActiveSinglePage(): number {
-  return useSyncExternalStore(subscribePreview, () => activeSinglePage, () => 1);
+  return useSyncExternalStore(
+    subscribePreview,
+    () => activeSinglePage,
+    () => 1,
+  );
 }
 
 function PrintStatus({ line }: { line: CashLine }) {
@@ -575,7 +611,13 @@ function currentVisiblePage(total: number): number {
   return Math.min(max, Math.max(1, best));
 }
 
-export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number; pageCount: number }) {
+export function PrintToolbar({
+  viewPercent,
+  pageCount,
+}: {
+  viewPercent?: number;
+  pageCount: number;
+}) {
   const layout = usePrintLayout();
   const [range, setRange] = usePrintRange();
   const singlePage = useActiveSinglePage();
@@ -666,11 +708,20 @@ export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number;
           </span>
           <span className="print-status-short">
             {box.paperLabel} · {pageCount}p
-            {layout.scale === "fit" ? " · fit" : layout.scale === "fit-page" ? " · 1p" : ` · ${layout.scale}%`}
+            {layout.scale === "fit"
+              ? " · fit"
+              : layout.scale === "fit-page"
+                ? " · 1p"
+                : ` · ${layout.scale}%`}
           </span>
         </p>
         <div className="print-stage-actions">
-          <Button size="sm" variant="outline" className="print-stage-btn" onClick={closePrintPreview}>
+          <Button
+            size="sm"
+            variant="outline"
+            className="print-stage-btn"
+            onClick={closePrintPreview}
+          >
             <X />
             Close
           </Button>
@@ -690,272 +741,332 @@ export function PrintToolbar({ viewPercent, pageCount }: { viewPercent?: number;
         </div>
       </div>
       <div className="print-stage-tools">
-      <ToolGroup label="Orientation">
-        <Button size="sm" variant={layout.orient === "portrait" ? "default" : "outline"} aria-pressed={layout.orient === "portrait"} onClick={() => setPrintOrient("portrait")}>
-          <span className="print-label-full">Portrait</span>
-          <span className="print-label-short">Port.</span>
-        </Button>
-        <Button size="sm" variant={layout.orient === "landscape" ? "default" : "outline"} aria-pressed={layout.orient === "landscape"} onClick={() => setPrintOrient("landscape")}>
-          <span className="print-label-full">Landscape</span>
-          <span className="print-label-short">Land.</span>
-        </Button>
-      </ToolGroup>
-      <ToolGroup label="Paper">
-        <Select value={layout.paper} onValueChange={(v) => setPrintPaper(v as PrintPaper)}>
-          <SelectTrigger className="print-paper-select h-8 min-h-8 w-[8.5rem] px-2 text-xs" aria-label="Paper size">
-            <SelectValue placeholder="Paper" />
-          </SelectTrigger>
-          <SelectContent className="print-paper-menu" position="popper" side="bottom" align="start" style={{ zIndex: 400 }}>
-            <SelectGroup>
-              <SelectLabel>US</SelectLabel>
-              {US_PAPERS.map((id) => (
-                <SelectItem key={id} value={id} hint={`— ${paperDim(id)}`}>
-                  {PAPER_SPEC[id].label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-            <SelectGroup>
-              <SelectLabel>ISO</SelectLabel>
-              {ISO_PAPERS.map((id) => (
-                <SelectItem key={id} value={id} hint={`— ${paperDim(id)}`}>
-                  {PAPER_SPEC[id].label}
-                </SelectItem>
-              ))}
-            </SelectGroup>
-          </SelectContent>
-        </Select>
-      </ToolGroup>
-      <ToolGroup label="Pages">
-        <Button
-          size="sm"
-          variant={isAll ? "default" : "outline"}
-          aria-pressed={isAll}
-          onClick={() => {
-            setRange({ ...RANGE_ALL });
-            setFromDraft("1");
-            setToDraft(String(pageCount));
-            setFromError(false);
-            setToError(false);
-          }}
-        >
-          All
-        </Button>
-        <Button
-          size="sm"
-          variant={!isAll && shown.from === shown.to ? "default" : "outline"}
-          aria-pressed={!isAll && shown.from === shown.to}
-          onClick={() => {
-            const p = currentVisiblePage(pageCount);
-            const next = { from: p, to: p };
-            setRange(next);
-            setFromDraft(String(p));
-            setToDraft(String(p));
-            setFromError(false);
-            setToError(false);
-          }}
-        >
-          This
-        </Button>
-        <input
-          className="print-page-input"
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          maxLength={4}
-          autoComplete="off"
-          spellCheck={false}
-          aria-label="From page"
-          aria-invalid={fromError}
-          value={fromDraft}
-          onChange={(e) => {
-            setFromDraft(e.target.value.replace(/[^\d]/g, ""));
-            setFromError(false);
-          }}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={() => commitRange()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commitRange();
-              (e.currentTarget as HTMLInputElement).blur();
-            }
-          }}
-        />
-        <span className="print-page-dash">–</span>
-        <input
-          className="print-page-input"
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          maxLength={4}
-          autoComplete="off"
-          spellCheck={false}
-          aria-label="To page"
-          aria-invalid={toError}
-          value={toDraft}
-          onChange={(e) => {
-            setToDraft(e.target.value.replace(/[^\d]/g, ""));
-            setToError(false);
-          }}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={() => commitRange()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commitRange();
-              (e.currentTarget as HTMLInputElement).blur();
-            }
-          }}
-        />
-        <span className="print-page-total">of {pageCount}</span>
-      </ToolGroup>
-      <ToolGroup label="On paper">
-        <Tip label="Full size type from View — squeeze columns onto the page">
-          <Button size="sm" variant={layout.scale === "fit" ? "default" : "outline"} aria-pressed={layout.scale === "fit"} onClick={() => { setTypeDraft(""); setPrintScale("fit"); }}>
-            <span className="print-label-full">Fit type</span>
-            <span className="print-label-short">Fit</span>
-          </Button>
-        </Tip>
-        <Tip label="Scale the report to fit onto one single page">
-          <Button size="sm" variant={layout.scale === "fit-page" ? "default" : "outline"} aria-pressed={layout.scale === "fit-page"} onClick={() => { setTypeDraft(""); setPrintScale("fit-page"); }}>
-            <span className="print-label-full">Fit 1 page</span>
-            <span className="print-label-short">1p</span>
-          </Button>
-        </Tip>
-        <Tip label="Print at View type size — packs as many lines as that size allows">
-          <Button size="sm" className="print-type-preset" variant={layout.scale === 100 ? "default" : "outline"} aria-pressed={layout.scale === 100} onClick={() => setPrintScale(100)}>
-            100%
-          </Button>
-        </Tip>
-        <Tip label={`Smaller type (${suggest}%) packs more register lines on ${box.paperLabel} ${box.orientLabel.toLowerCase()}`}>
+        <ToolGroup label="Orientation">
           <Button
             size="sm"
-            className="print-type-preset"
-            variant={layout.scale === suggest ? "default" : "outline"}
-            aria-pressed={layout.scale === suggest}
-            aria-label={`Suggested type ${suggest} percent`}
-            onClick={() => setPrintScale(suggest)}
+            variant={layout.orient === "portrait" ? "default" : "outline"}
+            aria-pressed={layout.orient === "portrait"}
+            onClick={() => setPrintOrient("portrait")}
           >
-            {suggest}%
+            <span className="print-label-full">Portrait</span>
+            <span className="print-label-short">Port.</span>
           </Button>
-        </Tip>
-        <input
-          className="print-page-input print-type-input"
-          type="text"
-          inputMode="numeric"
-          pattern="[0-9]*"
-          maxLength={3}
-          autoComplete="off"
-          spellCheck={false}
-          placeholder="Fit"
-          aria-label="Type size percent — smaller type fits more lines on the page"
-          aria-pressed={customOn}
-          value={typeDraft}
-          onChange={(e) => {
-            const d = e.target.value.replace(/[^\d]/g, "");
-            if (d === "") {
-              setTypeDraft("");
-              return;
-            }
-            const n = Number(d);
-            setTypeDraft(n > TYPE_MAX ? String(TYPE_MAX) : d);
-          }}
-          onFocus={(e) => e.currentTarget.select()}
-          onBlur={() => commitType()}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commitType();
-              (e.currentTarget as HTMLInputElement).blur();
-            }
-          }}
-        />
-        <span className="print-page-total">%</span>
-      </ToolGroup>
-      <ToolGroup label="Preview mode">
-        <Tip label="Single page — flip page by page (← / →)">
           <Button
             size="sm"
-            variant={layout.viewMode === "single" ? "default" : "outline"}
-            aria-pressed={layout.viewMode === "single"}
-            onClick={() => setPrintViewMode("single")}
+            variant={layout.orient === "landscape" ? "default" : "outline"}
+            aria-pressed={layout.orient === "landscape"}
+            onClick={() => setPrintOrient("landscape")}
           >
-            <FileText className="size-3.5" />
-            <span className="print-label-full">Single</span>
+            <span className="print-label-full">Landscape</span>
+            <span className="print-label-short">Land.</span>
           </Button>
-        </Tip>
-        <Tip label="Continuous vertical scroll">
+        </ToolGroup>
+        <ToolGroup label="Paper">
+          <Select value={layout.paper} onValueChange={(v) => setPrintPaper(v as PrintPaper)}>
+            <SelectTrigger
+              className="print-paper-select h-8 min-h-8 w-[8.5rem] px-2 text-xs"
+              aria-label="Paper size"
+            >
+              <SelectValue placeholder="Paper" />
+            </SelectTrigger>
+            <SelectContent
+              className="print-paper-menu"
+              position="popper"
+              side="bottom"
+              align="start"
+              style={{ zIndex: 400 }}
+            >
+              <SelectGroup>
+                <SelectLabel>US</SelectLabel>
+                {US_PAPERS.map((id) => (
+                  <SelectItem key={id} value={id} hint={`— ${paperDim(id)}`}>
+                    {PAPER_SPEC[id].label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+              <SelectGroup>
+                <SelectLabel>ISO</SelectLabel>
+                {ISO_PAPERS.map((id) => (
+                  <SelectItem key={id} value={id} hint={`— ${paperDim(id)}`}>
+                    {PAPER_SPEC[id].label}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
+        </ToolGroup>
+        <ToolGroup label="Pages">
           <Button
             size="sm"
-            variant={layout.viewMode === "continuous" ? "default" : "outline"}
-            aria-pressed={layout.viewMode === "continuous"}
-            onClick={() => setPrintViewMode("continuous")}
+            variant={isAll ? "default" : "outline"}
+            aria-pressed={isAll}
+            onClick={() => {
+              setRange({ ...RANGE_ALL });
+              setFromDraft("1");
+              setToDraft(String(pageCount));
+              setFromError(false);
+              setToError(false);
+            }}
           >
-            <Rows3 className="size-3.5" />
-            <span className="print-label-full">Scroll</span>
+            All
           </Button>
-        </Tip>
-        <Tip label="Multi-page 2-up spread grid">
           <Button
             size="sm"
-            variant={layout.viewMode === "grid" ? "default" : "outline"}
-            aria-pressed={layout.viewMode === "grid"}
-            onClick={() => setPrintViewMode("grid")}
+            variant={!isAll && shown.from === shown.to ? "default" : "outline"}
+            aria-pressed={!isAll && shown.from === shown.to}
+            onClick={() => {
+              const p = currentVisiblePage(pageCount);
+              const next = { from: p, to: p };
+              setRange(next);
+              setFromDraft(String(p));
+              setToDraft(String(p));
+              setFromError(false);
+              setToError(false);
+            }}
           >
-            <Columns2 className="size-3.5" />
-            <span className="print-label-full">2-up</span>
+            This
           </Button>
-        </Tip>
-        {layout.viewMode === "single" && pageCount > 1 ? (
-          <>
+          <input
+            className="print-page-input"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={4}
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="From page"
+            aria-invalid={fromError}
+            value={fromDraft}
+            onChange={(e) => {
+              setFromDraft(e.target.value.replace(/[^\d]/g, ""));
+              setFromError(false);
+            }}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={() => commitRange()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitRange();
+                (e.currentTarget as HTMLInputElement).blur();
+              }
+            }}
+          />
+          <span className="print-page-dash">–</span>
+          <input
+            className="print-page-input"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={4}
+            autoComplete="off"
+            spellCheck={false}
+            aria-label="To page"
+            aria-invalid={toError}
+            value={toDraft}
+            onChange={(e) => {
+              setToDraft(e.target.value.replace(/[^\d]/g, ""));
+              setToError(false);
+            }}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={() => commitRange()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitRange();
+                (e.currentTarget as HTMLInputElement).blur();
+              }
+            }}
+          />
+          <span className="print-page-total">of {pageCount}</span>
+        </ToolGroup>
+        <ToolGroup label="On paper">
+          <Tip label="Full size type from View — squeeze columns onto the page">
             <Button
               size="sm"
-              variant="outline"
-              aria-label="Previous page"
-              disabled={clampedSingle <= shown.from}
-              onClick={() => setActiveSinglePage(Math.max(shown.from, clampedSingle - 1))}
+              variant={layout.scale === "fit" ? "default" : "outline"}
+              aria-pressed={layout.scale === "fit"}
+              onClick={() => {
+                setTypeDraft("");
+                setPrintScale("fit");
+              }}
             >
-              <ChevronLeft className="size-3.5" />
+              <span className="print-label-full">Fit type</span>
+              <span className="print-label-short">Fit</span>
             </Button>
-            <span className="print-page-total tabular-nums">
-              {clampedSingle}/{shown.to}
+          </Tip>
+          <Tip label="Scale the report to fit onto one single page">
+            <Button
+              size="sm"
+              variant={layout.scale === "fit-page" ? "default" : "outline"}
+              aria-pressed={layout.scale === "fit-page"}
+              onClick={() => {
+                setTypeDraft("");
+                setPrintScale("fit-page");
+              }}
+            >
+              <span className="print-label-full">Fit 1 page</span>
+              <span className="print-label-short">1p</span>
+            </Button>
+          </Tip>
+          <Tip label="Print at View type size — packs as many lines as that size allows">
+            <Button
+              size="sm"
+              className="print-type-preset"
+              variant={layout.scale === 100 ? "default" : "outline"}
+              aria-pressed={layout.scale === 100}
+              onClick={() => setPrintScale(100)}
+            >
+              100%
+            </Button>
+          </Tip>
+          <Tip
+            label={`Smaller type (${suggest}%) packs more register lines on ${box.paperLabel} ${box.orientLabel.toLowerCase()}`}
+          >
+            <Button
+              size="sm"
+              className="print-type-preset"
+              variant={layout.scale === suggest ? "default" : "outline"}
+              aria-pressed={layout.scale === suggest}
+              aria-label={`Suggested type ${suggest} percent`}
+              onClick={() => setPrintScale(suggest)}
+            >
+              {suggest}%
+            </Button>
+          </Tip>
+          <input
+            className="print-page-input print-type-input"
+            type="text"
+            inputMode="numeric"
+            pattern="[0-9]*"
+            maxLength={3}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Fit"
+            aria-label="Type size percent — smaller type fits more lines on the page"
+            aria-pressed={customOn}
+            value={typeDraft}
+            onChange={(e) => {
+              const d = e.target.value.replace(/[^\d]/g, "");
+              if (d === "") {
+                setTypeDraft("");
+                return;
+              }
+              const n = Number(d);
+              setTypeDraft(n > TYPE_MAX ? String(TYPE_MAX) : d);
+            }}
+            onFocus={(e) => e.currentTarget.select()}
+            onBlur={() => commitType()}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                e.preventDefault();
+                commitType();
+                (e.currentTarget as HTMLInputElement).blur();
+              }
+            }}
+          />
+          <span className="print-page-total">%</span>
+        </ToolGroup>
+        <ToolGroup label="Preview mode">
+          <Tip label="Single page — flip page by page (← / →)">
+            <Button
+              size="sm"
+              variant={layout.viewMode === "single" ? "default" : "outline"}
+              aria-pressed={layout.viewMode === "single"}
+              onClick={() => setPrintViewMode("single")}
+            >
+              <FileText className="size-3.5" />
+              <span className="print-label-full">Single</span>
+            </Button>
+          </Tip>
+          <Tip label="Continuous vertical scroll">
+            <Button
+              size="sm"
+              variant={layout.viewMode === "continuous" ? "default" : "outline"}
+              aria-pressed={layout.viewMode === "continuous"}
+              onClick={() => setPrintViewMode("continuous")}
+            >
+              <Rows3 className="size-3.5" />
+              <span className="print-label-full">Scroll</span>
+            </Button>
+          </Tip>
+          <Tip label="Multi-page 2-up spread grid">
+            <Button
+              size="sm"
+              variant={layout.viewMode === "grid" ? "default" : "outline"}
+              aria-pressed={layout.viewMode === "grid"}
+              onClick={() => setPrintViewMode("grid")}
+            >
+              <Columns2 className="size-3.5" />
+              <span className="print-label-full">2-up</span>
+            </Button>
+          </Tip>
+          {layout.viewMode === "single" && pageCount > 1 ? (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label="Previous page"
+                disabled={clampedSingle <= shown.from}
+                onClick={() => setActiveSinglePage(Math.max(shown.from, clampedSingle - 1))}
+              >
+                <ChevronLeft className="size-3.5" />
+              </Button>
+              <span className="print-page-total tabular-nums">
+                {clampedSingle}/{shown.to}
+              </span>
+              <Button
+                size="sm"
+                variant="outline"
+                aria-label="Next page"
+                disabled={clampedSingle >= shown.to}
+                onClick={() => setActiveSinglePage(Math.min(shown.to, clampedSingle + 1))}
+              >
+                <ChevronRight className="size-3.5" />
+              </Button>
+            </>
+          ) : null}
+        </ToolGroup>
+        <ToolGroup label="Preview zoom">
+          <Tip label="Fit one whole page in the window — camera only, not printed">
+            <Button
+              size="sm"
+              variant={layout.viewZoom === "fit" ? "default" : "outline"}
+              aria-pressed={layout.viewZoom === "fit"}
+              onClick={() => setPrintViewZoom("fit")}
+            >
+              <span className="print-label-full">Fit view</span>
+              <span className="print-label-short">View</span>
+            </Button>
+          </Tip>
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label="Zoom out"
+            disabled={current <= ZOOM_STEPS[0]}
+            onClick={() => bumpViewZoom(current, -1)}
+          >
+            <Minus />
+          </Button>
+          <span className="print-zoom-readout" aria-live="polite">
+            <span className="print-label-full">{zoomLabel}</span>
+            <span className="print-label-short">
+              {layout.viewZoom === "fit"
+                ? viewPercent
+                  ? `${Math.round(viewPercent)}%`
+                  : "Fit"
+                : `${Math.round(layout.viewZoom * 100)}%`}
             </span>
-            <Button
-              size="sm"
-              variant="outline"
-              aria-label="Next page"
-              disabled={clampedSingle >= shown.to}
-              onClick={() => setActiveSinglePage(Math.min(shown.to, clampedSingle + 1))}
-            >
-              <ChevronRight className="size-3.5" />
-            </Button>
-          </>
-        ) : null}
-      </ToolGroup>
-      <ToolGroup label="Preview zoom">
-        <Tip label="Fit one whole page in the window — camera only, not printed">
-          <Button size="sm" variant={layout.viewZoom === "fit" ? "default" : "outline"} aria-pressed={layout.viewZoom === "fit"} onClick={() => setPrintViewZoom("fit")}>
-            <span className="print-label-full">Fit view</span>
-            <span className="print-label-short">View</span>
+          </span>
+          <Button
+            size="sm"
+            variant="outline"
+            aria-label="Zoom in"
+            disabled={current >= ZOOM_STEPS[ZOOM_STEPS.length - 1] && layout.viewZoom !== "fit"}
+            onClick={() => bumpViewZoom(current, 1)}
+          >
+            <Plus />
           </Button>
-        </Tip>
-        <Button size="sm" variant="outline" aria-label="Zoom out" disabled={current <= ZOOM_STEPS[0]} onClick={() => bumpViewZoom(current, -1)}>
-          <Minus />
-        </Button>
-        <span className="print-zoom-readout" aria-live="polite">
-          <span className="print-label-full">{zoomLabel}</span>
-          <span className="print-label-short">{layout.viewZoom === "fit" ? (viewPercent ? `${Math.round(viewPercent)}%` : "Fit") : `${Math.round(layout.viewZoom * 100)}%`}</span>
-        </span>
-        <Button
-          size="sm"
-          variant="outline"
-          aria-label="Zoom in"
-          disabled={current >= ZOOM_STEPS[ZOOM_STEPS.length - 1] && layout.viewZoom !== "fit"}
-          onClick={() => bumpViewZoom(current, 1)}
-        >
-          <Plus />
-        </Button>
-      </ToolGroup>
+        </ToolGroup>
       </div>
     </div>
   );
@@ -1047,7 +1158,10 @@ function PagedSheets({
       const next = computeSnappedSlices(root, innerH);
       setSlices((prev) =>
         prev.length === next.length &&
-        prev.every((s, idx) => Math.abs(s.top - next[idx].top) < 1 && Math.abs(s.height - next[idx].height) < 1)
+        prev.every(
+          (s, idx) =>
+            Math.abs(s.top - next[idx].top) < 1 && Math.abs(s.height - next[idx].height) < 1,
+        )
           ? prev
           : next,
       );
@@ -1099,9 +1213,14 @@ function PagedSheets({
     return () => desk.removeEventListener("scroll", sync);
   }, [printing, count, startPage, layout.orient, layout.paper, layout.viewMode]);
 
-  const child: ReactElement = isValidElement(children) ? children : <article className="print-sheet">{children}</article>;
+  const child: ReactElement = isValidElement(children) ? (
+    children
+  ) : (
+    <article className="print-sheet">{children}</article>
+  );
   const clampedSingle = Math.max(shown.from, Math.min(shown.to, singlePage));
-  const pages: Array<{ page: number; live: boolean; slice: PageSlice; hiddenInSingle: boolean }> = [];
+  const pages: Array<{ page: number; live: boolean; slice: PageSlice; hiddenInSingle: boolean }> =
+    [];
   let lastKeep = startPage - 1;
   for (let i = 0; i < count; i++) {
     const page = startPage + i;
@@ -1154,7 +1273,13 @@ function PagedSheets({
                   : `${Math.min(innerH, slice.height)}px`,
             }}
           >
-            <div className={scaledSingle ? "print-page-window print-page-window-fit" : "print-page-window print-page-window-clip"}>
+            <div
+              className={
+                scaledSingle
+                  ? "print-page-window print-page-window-fit"
+                  : "print-page-window print-page-window-clip"
+              }
+            >
               <div
                 className="print-page-shift"
                 style={
@@ -1435,7 +1560,12 @@ export function RegisterPrint({
       if (
         prev &&
         prev.length === next.length &&
-        prev.every((chunk, i) => chunk.length === next[i].length && chunk[0]?.id === next[i][0]?.id && chunk.at(-1)?.id === next[i].at(-1)?.id)
+        prev.every(
+          (chunk, i) =>
+            chunk.length === next[i].length &&
+            chunk[0]?.id === next[i][0]?.id &&
+            chunk.at(-1)?.id === next[i].at(-1)?.id,
+        )
       ) {
         return prev;
       }
@@ -1461,7 +1591,7 @@ export function RegisterPrint({
   };
   // Sample first 6 rows + up to 6 rows with the longest party/memo text so wrapped rows are measured accurately.
   const longest = [...lines]
-    .sort((a, b) => (b.party.length + b.memo.length) - (a.party.length + a.memo.length))
+    .sort((a, b) => b.party.length + b.memo.length - (a.party.length + a.memo.length))
     .slice(0, 6);
   const sampleMap = new Map<string, BalancedCashLine>();
   for (const r of [...lines.slice(0, 6), ...longest]) sampleMap.set(r.id, r);
@@ -1535,11 +1665,16 @@ function PrintPage({
   showTotals?: boolean;
 }) {
   const visible = REGISTER_COLS.filter((c) => cols[c.id]);
-  const lead = visible.findIndex((c) => c.id === "payment" || c.id === "deposit" || c.id === "balance");
+  const lead = visible.findIndex(
+    (c) => c.id === "payment" || c.id === "deposit" || c.id === "balance",
+  );
   const labelSpan = lead === -1 ? visible.length : lead;
 
   return (
-    <article className="print-sheet" style={fontSize ? { ["--register-font" as string]: `${fontSize}px` } : undefined}>
+    <article
+      className="print-sheet"
+      style={fontSize ? { ["--register-font" as string]: `${fontSize}px` } : undefined}
+    >
       <PrintLetterhead
         title={continued ? "Bank Register (continued)" : "Bank Register"}
         subtitle={`${bankLabel} · ${formatDate(todayIso())}`}
@@ -1632,14 +1767,25 @@ function PrintPage({
 }
 
 function renderCell(id: RegisterColId, line: BalancedCashLine, bank: string, currency: string) {
-  if (id === "date") return line.kind === "opening" && !line.date ? "Opening" : formatDate(line.date);
+  if (id === "date")
+    return line.kind === "opening" && !line.date ? "Opening" : formatDate(line.date);
   if (id === "type") return cashLineTypeLabel(line);
   if (id === "number") return line.number || "—";
   if (id === "payee") return <span className="font-medium">{line.party}</span>;
   if (id === "memo") return line.memo || "—";
   if (id === "bank") return bank || "—";
-  if (id === "payment") return line.payment ? <Money amount={line.payment} currency={currency} className="text-debit" /> : "—";
-  if (id === "deposit") return line.deposit ? <Money amount={line.deposit} currency={currency} className="text-credit" /> : "—";
+  if (id === "payment")
+    return line.payment ? (
+      <Money amount={line.payment} currency={currency} className="text-debit" />
+    ) : (
+      "—"
+    );
+  if (id === "deposit")
+    return line.deposit ? (
+      <Money amount={line.deposit} currency={currency} className="text-credit" />
+    ) : (
+      "—"
+    );
   if (id === "balance") return <Money amount={line.balance} currency={currency} />;
   if (id === "status") return <PrintStatus line={line} />;
   return null;

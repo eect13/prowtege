@@ -1,7 +1,29 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useTransition, memo, type Ref, type RefObject } from "react";
-import { AlertTriangle, CheckCircle2, CheckSquare, ChevronDown, ChevronUp, Copy, ExternalLink, Printer, Square } from "lucide-react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useTransition,
+  memo,
+  type Ref,
+  type RefObject,
+} from "react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  CheckSquare,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  ExternalLink,
+  Printer,
+  Square,
+} from "lucide-react";
 import { toast } from "sonner";
 import { openPostDialog } from "@/components/register-post";
 import { AppShell } from "@/components/app-shell";
@@ -46,15 +68,38 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollableTabStrip } from "@/components/ui/tabs";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { addDaysIso, formatDate, formatMoney, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
-import { explainedDifference, isReconAdj, namedFromCash, namedReconLines, reconDifference, reconExplain, reconcileSnapshot, unclearedAge } from "@/lib/finance/reconcile";
+import {
+  addDaysIso,
+  formatDate,
+  formatMoney,
+  parseStrictAmountCents,
+  todayIso,
+} from "@/lib/finance/format";
+import {
+  explainedDifference,
+  isReconAdj,
+  namedFromCash,
+  namedReconLines,
+  reconDifference,
+  reconExplain,
+  reconcileSnapshot,
+  unclearedAge,
+} from "@/lib/finance/reconcile";
 import { cashLineTypeLabel, type CashLine } from "@/lib/finance/register";
 import { openProps, openTxn } from "@/lib/finance/open-record";
 import { useEntrySort } from "@/lib/finance/sort";
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
-import { cardEstimateSize, listRowEstimateSize, observeNonZeroElementRect } from "@/components/use-list-virtualizer";
+import {
+  cardEstimateSize,
+  listRowEstimateSize,
+  observeNonZeroElementRect,
+} from "@/components/use-list-virtualizer";
 import { cn } from "@/lib/utils";
-import { getWorkspaceScrollElement, listScrollElement, listScrollMargin } from "@/lib/workspace-scroll";
+import {
+  getWorkspaceScrollElement,
+  listScrollElement,
+  listScrollMargin,
+} from "@/lib/workspace-scroll";
 
 export const Route = createFileRoute("/reconcile")({
   validateSearch: (search: Record<string, unknown>): { bank?: string } => ({
@@ -79,7 +124,6 @@ const RECON_CHIPS = [
   { id: "deposit", label: "Deposit" },
 ] as const;
 const RECON_VIS_IDS = RECON_CHIPS.map((c) => c.id);
-
 
 function reconDefaultCols() {
   if (isPhoneUi()) {
@@ -213,7 +257,9 @@ function ReconcilePage() {
   const packedAnchorDate = snap.packedAnchorDate;
   const closedThrough = (data.settings.closedThrough ?? "").trim();
   const closedBlocked = Boolean(
-    closedThrough && statementDate <= closedThrough && data.settings.allowEditClosedPeriods !== true,
+    closedThrough &&
+    statementDate <= closedThrough &&
+    data.settings.allowEditClosedPeriods !== true,
   );
   const alreadyReconciledDate = Boolean(latest && latest.statementDate >= statementDate);
 
@@ -223,7 +269,10 @@ function ReconcilePage() {
       if (typeFilter === "in" && !line.deposit) return false;
       if (typeFilter === "out" && !line.payment) return false;
       if (!q) return true;
-      return [line.party, line.number, cashLineTypeLabel(line), line.memo].join(" ").toLowerCase().includes(q);
+      return [line.party, line.number, cashLineTypeLabel(line), line.memo]
+        .join(" ")
+        .toLowerCase()
+        .includes(q);
     });
   }, [allUncleared, deferredQuery, typeFilter]);
   const getters = useMemo(
@@ -274,7 +323,10 @@ function ReconcilePage() {
     return { clearedIn: inn, clearedOut: out };
   }, [selected]);
   const clearedEnding = beginning + clearedIn - clearedOut;
-  const explain = useMemo(() => reconExplain(allUncleared, ticked, lineKey), [allUncleared, ticked]);
+  const explain = useMemo(
+    () => reconExplain(allUncleared, ticked, lineKey),
+    [allUncleared, ticked],
+  );
   const ages = useMemo(
     () => unclearedAge([...explain.outstanding, ...explain.inTransit], statementDate),
     [explain.outstanding, explain.inTransit, statementDate],
@@ -315,7 +367,6 @@ function ReconcilePage() {
       if (line) toggle(line, !ticked.has(lineKey(line)));
     },
   });
-
 
   /** Merge with existing ticks so a type/search filter does not wipe or orphan other ticks. */
   function toggleAll(on: boolean) {
@@ -362,13 +413,22 @@ function ReconcilePage() {
       for (const k of keys) next.add(k);
       return next;
     });
-    toast.success(keys.length === 1 ? "Ticked 1 Register-cleared line." : `Ticked ${keys.length} Register-cleared lines.`);
+    toast.success(
+      keys.length === 1
+        ? "Ticked 1 Register-cleared line."
+        : `Ticked ${keys.length} Register-cleared lines.`,
+    );
   }
 
   const hasEndingInput = ending.trim().length > 0;
   const effectiveEnding = hasEndingInput && parsedEnding.ok ? statementEnding : clearedEnding;
   const effectiveDiff = reconDifference(beginning, effectiveEnding, selected);
-  const effectiveExplained = explainedDifference(effectiveEnding, explain.inTransitTotal, explain.outstandingTotal, book);
+  const effectiveExplained = explainedDifference(
+    effectiveEnding,
+    explain.inTransitTotal,
+    explain.outstandingTotal,
+    book,
+  );
   const canFinishCleanly =
     Boolean(effectiveBankId) &&
     hasEndingInput &&
@@ -413,7 +473,9 @@ function ReconcilePage() {
       });
       setTicked(new Set());
       setEnding("");
-      toast.success(`Finished ${bank?.nickname ?? "bank"} statement ${formatDate(statementDate)} — saved as Last statement.`);
+      toast.success(
+        `Finished ${bank?.nickname ?? "bank"} statement ${formatDate(statementDate)} — saved as Last statement.`,
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not finish.");
     }
@@ -459,7 +521,11 @@ function ReconcilePage() {
       if (kind === "fee") setFee("");
       else setInterest("");
       const money = formatMoney(parsed.cents, data.settings.currency);
-      toast.success(kind === "fee" ? `Service charge ${money} posted and ticked.` : `Interest ${money} posted and ticked.`);
+      toast.success(
+        kind === "fee"
+          ? `Service charge ${money} posted and ticked.`
+          : `Interest ${money} posted and ticked.`,
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Could not post.");
     }
@@ -483,7 +549,11 @@ function ReconcilePage() {
                 Number: line.number,
                 Payee: line.party,
                 Memo: line.memo,
-                Cleared: ticked.has(lineKey(line)) ? "Yes" : line.recon === "cleared" ? "Register C" : "No",
+                Cleared: ticked.has(lineKey(line))
+                  ? "Yes"
+                  : line.recon === "cleared"
+                    ? "Register C"
+                    : "No",
                 Payment: line.payment / 100,
                 Deposit: line.deposit / 100,
                 Status: line.status,
@@ -532,9 +602,21 @@ function ReconcilePage() {
           outstanding={printLast ? [] : explain.outstanding}
           inTransit={printLast ? [] : explain.inTransit}
           ticked={printLast ? [] : selected}
-          outstandingNamed={printLast && latest ? latest.outstandingLines : namedReconLines(explain.outstanding, statementDate, "payment")}
-          ditNamed={printLast && latest ? latest.ditLines : namedReconLines(explain.inTransit, statementDate, "deposit")}
-          adjustmentNamed={printLast && latest ? latest.adjustmentLines : namedFromCash(selected.filter(isReconAdj), statementDate)}
+          outstandingNamed={
+            printLast && latest
+              ? latest.outstandingLines
+              : namedReconLines(explain.outstanding, statementDate, "payment")
+          }
+          ditNamed={
+            printLast && latest
+              ? latest.ditLines
+              : namedReconLines(explain.inTransit, statementDate, "deposit")
+          }
+          adjustmentNamed={
+            printLast && latest
+              ? latest.adjustmentLines
+              : namedFromCash(selected.filter(isReconAdj), statementDate)
+          }
           aging={printLast && latest ? latest.unclearedAging : ages}
           currency={data.settings.currency}
           finished={printLast && Boolean(latest)}
@@ -632,12 +714,14 @@ function ReconcilePage() {
         <div className="flex flex-col justify-end gap-1.5 text-sm">
           {alreadyReconciledDate && latest ? (
             <p className="font-medium text-warning">
-              Already reconciled through {formatDate(latest.statementDate)} — pick a later statement date ({formatDate(nextOpenDate)}), or use Last statement / Undo last.
+              Already reconciled through {formatDate(latest.statementDate)} — pick a later statement
+              date ({formatDate(nextOpenDate)}), or use Last statement / Undo last.
             </p>
           ) : null}
           {closedBlocked ? (
             <p className="font-medium text-warning">
-              Books are closed through {formatDate(closedThrough)} — pick a later statement date, or enable closed-period edits in Options.
+              Books are closed through {formatDate(closedThrough)} — pick a later statement date, or
+              enable closed-period edits in Options.
             </p>
           ) : null}
           {!alreadyReconciledDate && !closedBlocked ? (
@@ -650,7 +734,9 @@ function ReconcilePage() {
                 Beginning anchored to packed {formatDate(packedAnchorDate)} statement ending.
               </p>
             ) : (
-              <p className="text-muted-foreground">Beginning is this bank’s opening balance. No statement finished yet.</p>
+              <p className="text-muted-foreground">
+                Beginning is this bank’s opening balance. No statement finished yet.
+              </p>
             )
           ) : null}
         </div>
@@ -662,10 +748,14 @@ function ReconcilePage() {
             <AlertTriangle className="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
             <div>
               <p className="font-medium text-warning">
-                Historical beginning-balance drift detected: {formatMoney(Math.abs(drift), data.settings.currency)}
+                Historical beginning-balance drift detected:{" "}
+                {formatMoney(Math.abs(drift), data.settings.currency)}
               </p>
               <p className="text-xs text-muted-foreground">
-                Prior statement ending ({formatMoney(beginning, data.settings.currency)}) differs from opening + reconciled entries ({formatMoney(snap.reconBeg, data.settings.currency)}). Unblock by undoing the last statement or posting a reconciled discrepancy entry.
+                Prior statement ending ({formatMoney(beginning, data.settings.currency)}) differs
+                from opening + reconciled entries (
+                {formatMoney(snap.reconBeg, data.settings.currency)}). Unblock by undoing the last
+                statement or posting a reconciled discrepancy entry.
               </p>
             </div>
           </div>
@@ -761,11 +851,16 @@ function ReconcilePage() {
               b.hot && ages.lateCount > 0 && "border-debit/40",
             )}
           >
-            <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">{b.label}</p>
+            <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+              {b.label}
+            </p>
             <Money
               amount={b.amount}
               currency={data.settings.currency}
-              className={cn("mt-0.5 block text-sm font-medium", b.hot && ages.late > 0 && "text-debit")}
+              className={cn(
+                "mt-0.5 block text-sm font-medium",
+                b.hot && ages.late > 0 && "text-debit",
+              )}
             />
           </div>
         ))}
@@ -809,7 +904,11 @@ function ReconcilePage() {
             disabled={untickedRegisterCleared.length === 0}
             onClick={tickRegisterCleared}
           >
-            Tick cleared ({untickedRegisterCleared.length > 0 ? untickedRegisterCleared.length : `${registerCleared.length} on`})
+            Tick cleared (
+            {untickedRegisterCleared.length > 0
+              ? untickedRegisterCleared.length
+              : `${registerCleared.length} on`}
+            )
           </Button>
         ) : null}
         <ListViewMenu
@@ -863,14 +962,23 @@ function ReconcilePage() {
           aria-expanded={showFeeInterest}
           onClick={() => setShowFeeInterest((v) => !v)}
         >
-          {showFeeInterest ? <ChevronUp className="size-3.5" aria-hidden="true" /> : <ChevronDown className="size-3.5" aria-hidden="true" />}
+          {showFeeInterest ? (
+            <ChevronUp className="size-3.5" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="size-3.5" aria-hidden="true" />
+          )}
           {showFeeInterest ? "Hide bank fee / interest" : "+ Bank fee or interest"}
         </Button>
         {showFeeInterest ? (
           <div className="mt-3 grid w-full gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3 sm:grid-cols-2">
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Service charge">
-                <Input value={fee} onChange={(e) => setFee(e.target.value)} inputMode="decimal" placeholder="0.00" />
+                <Input
+                  value={fee}
+                  onChange={(e) => setFee(e.target.value)}
+                  inputMode="decimal"
+                  placeholder="0.00"
+                />
               </Field>
               <Button variant="outline" onClick={() => postAdj("fee")}>
                 Post fee
@@ -878,7 +986,12 @@ function ReconcilePage() {
             </div>
             <div className="flex flex-wrap items-end gap-2">
               <Field label="Interest earned">
-                <Input value={interest} onChange={(e) => setInterest(e.target.value)} inputMode="decimal" placeholder="0.00" />
+                <Input
+                  value={interest}
+                  onChange={(e) => setInterest(e.target.value)}
+                  inputMode="decimal"
+                  placeholder="0.00"
+                />
               </Field>
               <Button variant="outline" onClick={() => postAdj("interest")}>
                 Post interest
@@ -888,7 +1001,12 @@ function ReconcilePage() {
         ) : null}
       </div>
 
-      <div className={cn("mt-4 flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/30 p-3 recon-finish-bar", phoneUi && "phone-safe-bar")}>
+      <div
+        className={cn(
+          "mt-4 flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/30 p-3 recon-finish-bar",
+          phoneUi && "phone-safe-bar",
+        )}
+      >
         <div className="flex flex-wrap items-center justify-center gap-2 sm:justify-start">
           <Button onClick={finish} disabled={!effectiveBankId} className="phone-press">
             Finish statement
@@ -897,11 +1015,16 @@ function ReconcilePage() {
             Undo last
           </Button>
           <span className="text-xs text-muted-foreground">
-            {selected.length} ticked{latest ? ` · last finished ${formatDate(latest.statementDate)}` : ""}
+            {selected.length} ticked
+            {latest ? ` · last finished ${formatDate(latest.statementDate)}` : ""}
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 text-sm" role="status" aria-live="polite">
+        <div
+          className="flex flex-wrap items-center justify-between gap-2 text-sm"
+          role="status"
+          aria-live="polite"
+        >
           {canFinishCleanly ? (
             <p className="inline-flex items-center gap-1.5 font-medium text-credit">
               <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
@@ -915,8 +1038,11 @@ function ReconcilePage() {
             <>
               <p className="text-muted-foreground">
                 Statement already finished through {formatDate(latest.statementDate)} — click{" "}
-                <strong className="font-medium text-foreground">Jump to {formatDate(nextOpenDate)}</strong> or click{" "}
-                <strong className="font-medium text-foreground">Finish statement</strong> for options.
+                <strong className="font-medium text-foreground">
+                  Jump to {formatDate(nextOpenDate)}
+                </strong>{" "}
+                or click <strong className="font-medium text-foreground">Finish statement</strong>{" "}
+                for options.
               </p>
               <div className="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-start">
                 <Button
@@ -933,7 +1059,8 @@ function ReconcilePage() {
           ) : closedBlocked ? (
             <>
               <p className="text-muted-foreground">
-                Books are closed through {formatDate(closedThrough)} — jump to {formatDate(nextOpenDate)} or edit close settings.
+                Books are closed through {formatDate(closedThrough)} — jump to{" "}
+                {formatDate(nextOpenDate)} or edit close settings.
               </p>
               <div className="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-start">
                 <Button
@@ -955,12 +1082,20 @@ function ReconcilePage() {
           ) : !hasEndingInput ? (
             <>
               <p className="text-muted-foreground">
-                Enter your <strong className="font-medium text-foreground">Statement ending</strong> balance above, or click{" "}
-                <strong className="font-medium text-foreground">Fill from Cleared</strong> to match ticked items ({formatMoney(clearedEnding, data.settings.currency)}).
+                Enter your <strong className="font-medium text-foreground">Statement ending</strong>{" "}
+                balance above, or click{" "}
+                <strong className="font-medium text-foreground">Fill from Cleared</strong> to match
+                ticked items ({formatMoney(clearedEnding, data.settings.currency)}).
               </p>
               <div className="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-start">
                 {untickedRegisterCleared.length > 0 ? (
-                  <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={tickRegisterCleared}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="rounded-full"
+                    onClick={tickRegisterCleared}
+                  >
                     Tick cleared ({untickedRegisterCleared.length})
                   </Button>
                 ) : null}
@@ -984,7 +1119,9 @@ function ReconcilePage() {
                   <>
                     Cleared difference of{" "}
                     <strong className="font-medium text-foreground">
-                      {formatMoney(effectiveDiff, data.settings.currency, { useThousandSeparators: true })}
+                      {formatMoney(effectiveDiff, data.settings.currency, {
+                        useThousandSeparators: true,
+                      })}
                     </strong>{" "}
                     plus prior-statement drift of{" "}
                     <strong className="font-medium text-foreground">
@@ -995,15 +1132,25 @@ function ReconcilePage() {
                   <>
                     Difference of{" "}
                     <strong className="font-medium text-foreground">
-                      {formatMoney(effectiveDiff + drift, data.settings.currency, { useThousandSeparators: true })}
+                      {formatMoney(effectiveDiff + drift, data.settings.currency, {
+                        useThousandSeparators: true,
+                      })}
                     </strong>
                   </>
                 )}{" "}
-                — tick more lines or click <strong className="font-medium text-foreground">Finish statement</strong> to auto-post an adjustment.
+                — tick more lines or click{" "}
+                <strong className="font-medium text-foreground">Finish statement</strong> to
+                auto-post an adjustment.
               </p>
               <div className="flex w-full flex-wrap justify-center gap-1.5 sm:w-auto sm:justify-start">
                 {untickedRegisterCleared.length > 0 ? (
-                  <Button type="button" size="sm" variant="outline" className="rounded-full" onClick={tickRegisterCleared}>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    className="rounded-full"
+                    onClick={tickRegisterCleared}
+                  >
                     Tick cleared ({untickedRegisterCleared.length})
                   </Button>
                 ) : null}
@@ -1014,7 +1161,10 @@ function ReconcilePage() {
                   className="rounded-full"
                   onClick={() => {
                     openPostDialog({ bankId: effectiveBankId });
-                    void navigate({ to: "/register", search: effectiveBankId ? { bank: effectiveBankId } : undefined });
+                    void navigate({
+                      to: "/register",
+                      search: effectiveBankId ? { bank: effectiveBankId } : undefined,
+                    });
                   }}
                 >
                   + Post entry
@@ -1027,7 +1177,9 @@ function ReconcilePage() {
         {hiddenByFilter > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs text-muted-foreground">
             <span>
-              {hiddenByFilter} {hiddenByFilter === 1 ? "uncleared item is" : "uncleared items are"} hidden by active search/direction filter (still counted in Book &amp; Explained totals).
+              {hiddenByFilter} {hiddenByFilter === 1 ? "uncleared item is" : "uncleared items are"}{" "}
+              hidden by active search/direction filter (still counted in Book &amp; Explained
+              totals).
             </span>
             <Button
               type="button"
@@ -1055,7 +1207,8 @@ function ReconcilePage() {
             </DialogDescription>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Jump straight to the next available statement date ({formatDate(nextOpenDate)}), or undo the previous statement if you want to re-run it.
+            Jump straight to the next available statement date ({formatDate(nextOpenDate)}), or undo
+            the previous statement if you want to re-run it.
           </p>
           <DialogFooter className="gap-2 sm:justify-end">
             {alreadyReconciledDate && latest ? (
@@ -1070,7 +1223,12 @@ function ReconcilePage() {
                 Undo last
               </Button>
             ) : closedBlocked ? (
-              <Button type="button" variant="outline" asChild onClick={() => setDateBlockedOpen(false)}>
+              <Button
+                type="button"
+                variant="outline"
+                asChild
+                onClick={() => setDateBlockedOpen(false)}
+              >
                 <Link to="/settings" hash="opt-close">
                   Open Options
                 </Link>
@@ -1089,12 +1247,16 @@ function ReconcilePage() {
         </DialogContent>
       </Dialog>
 
-      <Dialog open={Boolean(adjustConfirm)} onOpenChange={(next) => !next && setAdjustConfirm(null)}>
+      <Dialog
+        open={Boolean(adjustConfirm)}
+        onOpenChange={(next) => !next && setAdjustConfirm(null)}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
             <DialogTitle>Finish statement with adjustment?</DialogTitle>
             <DialogDescription>
-              Statement ending differs from your ticked items. Prowtege can post a balanced adjustment entry to account 5999 Reconciliation Discrepancies and finish cleanly.
+              Statement ending differs from your ticked items. Prowtege can post a balanced
+              adjustment entry to account 5999 Reconciliation Discrepancies and finish cleanly.
             </DialogDescription>
           </DialogHeader>
           {adjustConfirm ? (
@@ -1109,18 +1271,28 @@ function ReconcilePage() {
               </div>
               <div className="flex items-center justify-between">
                 <dt className="text-muted-foreground">Statement ending</dt>
-                <dd className="font-medium">{formatMoney(adjustConfirm.statementEnding, data.settings.currency)}</dd>
+                <dd className="font-medium">
+                  {formatMoney(adjustConfirm.statementEnding, data.settings.currency)}
+                </dd>
               </div>
               {adjustConfirm.effectiveDiff !== 0 ? (
                 <div className="flex items-center justify-between border-t border-border/60 pt-1.5 font-medium">
                   <dt>Statement adjustment</dt>
-                  <dd>{formatMoney(adjustConfirm.effectiveDiff, data.settings.currency, { useThousandSeparators: true })}</dd>
+                  <dd>
+                    {formatMoney(adjustConfirm.effectiveDiff, data.settings.currency, {
+                      useThousandSeparators: true,
+                    })}
+                  </dd>
                 </div>
               ) : null}
               {adjustConfirm.drift !== 0 ? (
                 <div className="flex items-center justify-between border-t border-border/60 pt-1.5 font-medium">
                   <dt>Beginning drift adjustment</dt>
-                  <dd>{formatMoney(adjustConfirm.drift, data.settings.currency, { useThousandSeparators: true })}</dd>
+                  <dd>
+                    {formatMoney(adjustConfirm.drift, data.settings.currency, {
+                      useThousandSeparators: true,
+                    })}
+                  </dd>
                 </div>
               ) : null}
             </dl>
@@ -1209,7 +1381,10 @@ function ReconcileLines({
   allOn: boolean;
   someOn: boolean;
   sort: { key: string; dir: "asc" | "desc"; toggle: (column: string) => void };
-  colAligns: { aligns: Record<keyof typeof RECON_COLS, "left" | "center" | "right">; setAlign: (id: keyof typeof RECON_COLS, a: "left" | "center" | "right") => void };
+  colAligns: {
+    aligns: Record<keyof typeof RECON_COLS, "left" | "center" | "right">;
+    setAlign: (id: keyof typeof RECON_COLS, a: "left" | "center" | "right") => void;
+  };
   cols: {
     tableRef: (node: HTMLTableElement | null) => void;
     tableWidth: number;
@@ -1229,9 +1404,7 @@ function ReconcileLines({
 }) {
   const narrow = useNarrowUi();
   const cardMode = phoneLayout === "grid";
-  const rowSize = cardMode
-    ? cardEstimateSize(narrow ? 132 : 148)
-    : listRowEstimateSize(narrow);
+  const rowSize = cardMode ? cardEstimateSize(narrow ? 132 : 148) : listRowEstimateSize(narrow);
   const listRef = useRef<HTMLElement | null>(null);
   const bindList = useCallback((node: HTMLElement | null) => {
     listRef.current = node;
@@ -1298,7 +1471,9 @@ function ReconcileLines({
   const first = vItems[0];
   const last = vItems[vItems.length - 1];
   const padTop = first ? Math.max(0, first.start - scrollMargin) : 0;
-  const padBottom = last ? Math.max(0, virt.getTotalSize() - Math.max(0, last.end - scrollMargin)) : 0;
+  const padBottom = last
+    ? Math.max(0, virt.getTotalSize() - Math.max(0, last.end - scrollMargin))
+    : 0;
 
   if (cardMode || narrow) {
     return (
@@ -1309,7 +1484,12 @@ function ReconcileLines({
       >
         <div className="mb-2 flex items-center justify-between gap-2 no-print">
           <span className="inline-flex items-center gap-1">
-            <ShopTick checked={allOn} indeterminate={someOn} onChange={toggleAll} label="Select all" />
+            <ShopTick
+              checked={allOn}
+              indeterminate={someOn}
+              onChange={toggleAll}
+              label="Select all"
+            />
             <span className="text-xs text-muted-foreground">Tick cleared</span>
           </span>
           <span className="text-xs text-muted-foreground">{lines.length} uncleared</span>
@@ -1318,103 +1498,114 @@ function ReconcileLines({
           <p className="phone-empty text-sm text-muted-foreground">
             Nothing uncleared on or before this date.
           </p>
-        ) : phoneLayout === "list" ? (() => {
-          const showPhoneAmount = vis.on.payment !== false || vis.on.deposit !== false;
-          const phoneColSpan =
-            1 +
-            (vis.on.date !== false ? 1 : 0) +
-            (vis.on.payee !== false ? 1 : 0) +
-            (showPhoneAmount ? 1 : 0);
-          return (
-          <ListCard
-            ref={bindListAndContainer}
-            tabIndex={0}
-            className="register-phone-table min-w-0 outline-none"
-          >
-            <table style={{ width: "max-content", minWidth: "100%" }}>
-              <thead>
-                <tr className="border-b border-border text-muted-foreground">
-                  <th className="col-check w-10 px-0 py-2 no-print whitespace-nowrap" aria-label="Cleared" />
-                  {vis.on.date !== false ? (
-                    <SortHeader
-                      compact
-                      label="Date"
-                      column="date"
-                      sortKey={sort.key}
-                      dir={sort.dir}
-                      onToggle={sort.toggle}
-                      align={colAligns.aligns.date ?? "center"}
-                      onAlign={(a) => colAligns.setAlign("date", a)}
-                      className="whitespace-nowrap px-2"
-                    />
-                  ) : null}
-                  {vis.on.payee !== false ? (
-                    <SortHeader
-                      compact
-                      label="Payee"
-                      column="payee"
-                      sortKey={sort.key}
-                      dir={sort.dir}
-                      onToggle={sort.toggle}
-                      align={colAligns.aligns.payee ?? "center"}
-                      onAlign={(a) => colAligns.setAlign("payee", a)}
-                      className="min-w-[10rem] whitespace-nowrap px-2"
-                      fill
-                    />
-                  ) : null}
-                  {showPhoneAmount ? (
-                    <SortHeader
-                      compact
-                      label="Amount"
-                      column="amount"
-                      sortKey={sort.key}
-                      dir={sort.dir}
-                      onToggle={sort.toggle}
-                      align={colAligns.aligns.payment ?? "center"}
-                      onAlign={(a) => colAligns.setAlign("payment", a)}
-                      className="whitespace-nowrap px-2"
-                    />
-                  ) : null}
-                </tr>
-              </thead>
-              <tbody>
-                {padTop > 0 ? (
-                  <tr aria-hidden className="register-virt-pad">
-                    <td colSpan={phoneColSpan} style={{ height: padTop, padding: 0, border: 0 }} />
-                  </tr>
-                ) : null}
-                {vItems.map((item) => {
-                  const line = lines[item.index];
-                  if (!line) return null;
-                  return (
-                    <ReconPhoneListRow
-                      key={line.id}
-                      index={item.index}
-                      line={line}
-                      on={ticked.has(lineKey(line))}
-                      active={pointer.activeId === line.id}
-                      currency={currency}
-                      openId={openIdFor(line, billByPayment)}
-                      visOn={vis.on}
-                      dateAlign={colAligns.aligns.date ?? "center"}
-                      payeeAlign={colAligns.aligns.payee ?? "center"}
-                      amountAlign={colAligns.aligns.payment ?? "center"}
-                      measureRef={virt.measureElement}
-                      onActivate={pointer.setActiveId}
-                      onToggle={onToggle}
-                    />
-                  );
-                })}
-                {padBottom > 0 ? (
-                  <tr aria-hidden className="register-virt-pad">
-                    <td colSpan={phoneColSpan} style={{ height: padBottom, padding: 0, border: 0 }} />
-                  </tr>
-                ) : null}
-              </tbody>
-            </table>
-          </ListCard>
-          );
-        })() : (
+        ) : phoneLayout === "list" ? (
+          (() => {
+            const showPhoneAmount = vis.on.payment !== false || vis.on.deposit !== false;
+            const phoneColSpan =
+              1 +
+              (vis.on.date !== false ? 1 : 0) +
+              (vis.on.payee !== false ? 1 : 0) +
+              (showPhoneAmount ? 1 : 0);
+            return (
+              <ListCard
+                ref={bindListAndContainer}
+                tabIndex={0}
+                className="register-phone-table min-w-0 outline-none"
+              >
+                <table style={{ width: "max-content", minWidth: "100%" }}>
+                  <thead>
+                    <tr className="border-b border-border text-muted-foreground">
+                      <th
+                        className="col-check w-10 px-0 py-2 no-print whitespace-nowrap"
+                        aria-label="Cleared"
+                      />
+                      {vis.on.date !== false ? (
+                        <SortHeader
+                          compact
+                          label="Date"
+                          column="date"
+                          sortKey={sort.key}
+                          dir={sort.dir}
+                          onToggle={sort.toggle}
+                          align={colAligns.aligns.date ?? "center"}
+                          onAlign={(a) => colAligns.setAlign("date", a)}
+                          className="whitespace-nowrap px-2"
+                        />
+                      ) : null}
+                      {vis.on.payee !== false ? (
+                        <SortHeader
+                          compact
+                          label="Payee"
+                          column="payee"
+                          sortKey={sort.key}
+                          dir={sort.dir}
+                          onToggle={sort.toggle}
+                          align={colAligns.aligns.payee ?? "center"}
+                          onAlign={(a) => colAligns.setAlign("payee", a)}
+                          className="min-w-[10rem] whitespace-nowrap px-2"
+                          fill
+                        />
+                      ) : null}
+                      {showPhoneAmount ? (
+                        <SortHeader
+                          compact
+                          label="Amount"
+                          column="amount"
+                          sortKey={sort.key}
+                          dir={sort.dir}
+                          onToggle={sort.toggle}
+                          align={colAligns.aligns.payment ?? "center"}
+                          onAlign={(a) => colAligns.setAlign("payment", a)}
+                          className="whitespace-nowrap px-2"
+                        />
+                      ) : null}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {padTop > 0 ? (
+                      <tr aria-hidden className="register-virt-pad">
+                        <td
+                          colSpan={phoneColSpan}
+                          style={{ height: padTop, padding: 0, border: 0 }}
+                        />
+                      </tr>
+                    ) : null}
+                    {vItems.map((item) => {
+                      const line = lines[item.index];
+                      if (!line) return null;
+                      return (
+                        <ReconPhoneListRow
+                          key={line.id}
+                          index={item.index}
+                          line={line}
+                          on={ticked.has(lineKey(line))}
+                          active={pointer.activeId === line.id}
+                          currency={currency}
+                          openId={openIdFor(line, billByPayment)}
+                          visOn={vis.on}
+                          dateAlign={colAligns.aligns.date ?? "center"}
+                          payeeAlign={colAligns.aligns.payee ?? "center"}
+                          amountAlign={colAligns.aligns.payment ?? "center"}
+                          measureRef={virt.measureElement}
+                          onActivate={pointer.setActiveId}
+                          onToggle={onToggle}
+                        />
+                      );
+                    })}
+                    {padBottom > 0 ? (
+                      <tr aria-hidden className="register-virt-pad">
+                        <td
+                          colSpan={phoneColSpan}
+                          style={{ height: padBottom, padding: 0, border: 0 }}
+                        />
+                      </tr>
+                    ) : null}
+                  </tbody>
+                </table>
+              </ListCard>
+            );
+          })()
+        ) : (
           <ul ref={bindList} className="flex flex-col">
             {padTop > 0 ? (
               <li
@@ -1468,24 +1659,34 @@ function ReconcileLines({
     );
   }
 
-  const visibleDeskKeys = (Object.keys(RECON_COLS) as Array<keyof typeof RECON_COLS>).filter((id) => vis.on[id] !== false);
+  const visibleDeskKeys = (Object.keys(RECON_COLS) as Array<keyof typeof RECON_COLS>).filter(
+    (id) => vis.on[id] !== false,
+  );
   const deskColSpan = 1 + visibleDeskKeys.length;
   return (
-    <ListCard
-      ref={bindListAndContainer}
-      tabIndex={0}
-      className="recon-table-card outline-none"
-    >
-      <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
+    <ListCard ref={bindListAndContainer} tabIndex={0} className="recon-table-card outline-none">
+      <table
+        ref={cols.tableRef}
+        className="text-sm"
+        style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}
+      >
         <colgroup>
           <col className="col-check no-print" style={{ width: CHECK_COL, minWidth: CHECK_COL }} />
           {visibleDeskKeys.map((id) => (
-            <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
+            <col
+              key={id}
+              className={listColClass(id)}
+              style={listColWidthStyle(id, cols.widths[id], true)}
+              data-col={id}
+            />
           ))}
         </colgroup>
         <thead>
           <tr className="border-b border-border text-muted-foreground">
-            <th className="col-check no-print relative" style={{ width: CHECK_COL, minWidth: CHECK_COL }}>
+            <th
+              className="col-check no-print relative"
+              style={{ width: CHECK_COL, minWidth: CHECK_COL }}
+            >
               <span className="register-check-cell">
                 <ShopTick
                   checked={allOn}
@@ -1674,10 +1875,18 @@ const ReconDeskRow = memo(function ReconDeskRow({
             icon: on ? <Square className="size-3.5" /> : <CheckSquare className="size-3.5" />,
             onSelect: () => onToggle(line, !on),
           },
-          { label: "Open source record", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(openKindFor(line), openId) },
+          {
+            label: "Open source record",
+            icon: <ExternalLink className="size-3.5" />,
+            onSelect: () => openTxn(openKindFor(line), openId),
+          },
           "separator",
           ...copyMoneyEntries(cents, currency),
-          { label: "Copy payee", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(line.party, "payee") },
+          {
+            label: "Copy payee",
+            icon: <Copy className="size-3.5" />,
+            onSelect: () => void copyText(line.party, "payee"),
+          },
         ]);
       }}
     >
@@ -1692,10 +1901,20 @@ const ReconDeskRow = memo(function ReconDeskRow({
         </span>
       </td>
       {visOn.date !== false ? (
-        <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(dateAlign))} data-col="date" data-align={dateAlign}>{formatDate(line.date)}</td>
+        <td
+          className={cn("px-4 py-3 whitespace-nowrap", alignClass(dateAlign))}
+          data-col="date"
+          data-align={dateAlign}
+        >
+          {formatDate(line.date)}
+        </td>
       ) : null}
       {visOn.type !== false ? (
-        <td className={cn("px-4 py-3", alignClass(typeAlign))} data-col="type" data-align={typeAlign}>
+        <td
+          className={cn("px-4 py-3", alignClass(typeAlign))}
+          data-col="type"
+          data-align={typeAlign}
+        >
           <span className="inline-flex items-center gap-1.5">
             <span>{cashLineTypeLabel(line)}</span>
             {line.recon === "cleared" ? (
@@ -1707,15 +1926,29 @@ const ReconDeskRow = memo(function ReconDeskRow({
         </td>
       ) : null}
       {visOn.payee !== false ? (
-        <td className={cn("px-4 py-3", alignClass(payeeAlign))} data-col="payee" data-align={payeeAlign}>{line.party}</td>
+        <td
+          className={cn("px-4 py-3", alignClass(payeeAlign))}
+          data-col="payee"
+          data-align={payeeAlign}
+        >
+          {line.party}
+        </td>
       ) : null}
       {visOn.payment !== false ? (
-        <td className={cn("px-4 py-3", alignClass(paymentAlign))} data-col="payment" data-align={paymentAlign}>
+        <td
+          className={cn("px-4 py-3", alignClass(paymentAlign))}
+          data-col="payment"
+          data-align={paymentAlign}
+        >
           {line.payment ? <Money amount={line.payment} currency={currency} /> : ""}
         </td>
       ) : null}
       {visOn.deposit !== false ? (
-        <td className={cn("px-4 py-3", alignClass(depositAlign))} data-col="deposit" data-align={depositAlign}>
+        <td
+          className={cn("px-4 py-3", alignClass(depositAlign))}
+          data-col="deposit"
+          data-align={depositAlign}
+        >
           {line.deposit ? <Money amount={line.deposit} currency={currency} /> : ""}
         </td>
       ) : null}
@@ -1774,10 +2007,18 @@ const ReconPhoneListRow = memo(function ReconPhoneListRow({
             icon: on ? <Square className="size-3.5" /> : <CheckSquare className="size-3.5" />,
             onSelect: () => onToggle(line, !on),
           },
-          { label: "Open source record", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(openKindFor(line), openId) },
+          {
+            label: "Open source record",
+            icon: <ExternalLink className="size-3.5" />,
+            onSelect: () => openTxn(openKindFor(line), openId),
+          },
           "separator",
           ...copyMoneyEntries(cents, currency),
-          { label: "Copy payee", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(line.party, "payee") },
+          {
+            label: "Copy payee",
+            icon: <Copy className="size-3.5" />,
+            onSelect: () => void copyText(line.party, "payee"),
+          },
         ]);
       }}
     >
@@ -1789,27 +2030,49 @@ const ReconPhoneListRow = memo(function ReconPhoneListRow({
         <ShopTick checked={on} onChange={(next) => onToggle(line, next)} label="Cleared" />
       </td>
       {visOn.date !== false ? (
-        <td className={cn("whitespace-nowrap px-2 py-2.5 text-muted-foreground tabular-nums", alignClass(dateAlign))} data-col="date" data-align={dateAlign}>
+        <td
+          className={cn(
+            "whitespace-nowrap px-2 py-2.5 text-muted-foreground tabular-nums",
+            alignClass(dateAlign),
+          )}
+          data-col="date"
+          data-align={dateAlign}
+        >
           {formatDate(line.date)}
         </td>
       ) : null}
       {visOn.payee !== false ? (
-        <td className={cn("min-w-[10rem] whitespace-normal px-2 py-3", alignClass(payeeAlign))} data-col="payee" data-align={payeeAlign}>
+        <td
+          className={cn("min-w-[10rem] whitespace-normal px-2 py-3", alignClass(payeeAlign))}
+          data-col="payee"
+          data-align={payeeAlign}
+        >
           <p className="font-medium break-words">{line.party}</p>
           <p className="mt-0.5 break-words text-muted-foreground">
             {visOn.type !== false ? cashLineTypeLabel(line) : null}
             {line.recon === "cleared" ? (
-              <span className={cn(visOn.type !== false && "ml-1.5", "inline-block rounded-full bg-credit/15 px-1.5 py-0.5 text-[10px] font-semibold text-credit")}>
+              <span
+                className={cn(
+                  visOn.type !== false && "ml-1.5",
+                  "inline-block rounded-full bg-credit/15 px-1.5 py-0.5 text-[10px] font-semibold text-credit",
+                )}
+              >
                 Cleared
               </span>
             ) : null}
-            {line.number ? `${visOn.type !== false || line.recon === "cleared" ? " · " : ""}${line.number}` : ""}
+            {line.number
+              ? `${visOn.type !== false || line.recon === "cleared" ? " · " : ""}${line.number}`
+              : ""}
             {line.memo?.trim() ? ` · ${line.memo}` : ""}
           </p>
         </td>
       ) : null}
       {showAmount ? (
-        <td className={cn("whitespace-nowrap px-2 py-2.5 tabular-nums", alignClass(amountAlign))} data-col="payment" data-align={amountAlign}>
+        <td
+          className={cn("whitespace-nowrap px-2 py-2.5 tabular-nums", alignClass(amountAlign))}
+          data-col="payment"
+          data-align={amountAlign}
+        >
           {line.payment ? (
             <Money amount={line.payment} currency={currency} className="text-debit" />
           ) : line.deposit ? (
@@ -1854,10 +2117,18 @@ const ReconPhoneCard = memo(function ReconPhoneCard({
         icon: on ? <Square className="size-3.5" /> : <CheckSquare className="size-3.5" />,
         onSelect: () => onToggle(line, !on),
       },
-      { label: "Open source record", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(openKindFor(line), openId) },
+      {
+        label: "Open source record",
+        icon: <ExternalLink className="size-3.5" />,
+        onSelect: () => openTxn(openKindFor(line), openId),
+      },
       "separator",
       ...copyMoneyEntries(cents, currency),
-      { label: "Copy payee", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(line.party, "payee") },
+      {
+        label: "Copy payee",
+        icon: <Copy className="size-3.5" />,
+        onSelect: () => void copyText(line.party, "payee"),
+      },
     ]);
   };
   return (
@@ -1927,4 +2198,3 @@ const ReconPhoneCard = memo(function ReconPhoneCard({
     </li>
   );
 });
-

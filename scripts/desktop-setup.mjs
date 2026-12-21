@@ -118,7 +118,10 @@ if (!which("rustc") || !which("cargo")) {
       { stdio: "inherit", env: process.env },
     );
     if (sh.status !== 0) {
-      fail("Could not install Rust automatically.", "Open https://rustup.rs and install, then run this again.");
+      fail(
+        "Could not install Rust automatically.",
+        "Open https://rustup.rs and install, then run this again.",
+      );
     }
   }
   prependCargoBin();

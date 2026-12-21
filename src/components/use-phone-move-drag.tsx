@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { createPortal } from "react-dom";
 import { toast } from "sonner";
 import { dropPlaceFromPoint, type ArrangePlace } from "@/lib/finance/register";
@@ -6,9 +13,7 @@ import { autoScrollWorkspaceAt } from "@/lib/workspace-scroll";
 
 const THRESHOLD_PX = 10;
 
-type OverTarget =
-  | { kind: "row"; id: string; date: string; place: ArrangePlace }
-  | null;
+type OverTarget = { kind: "row"; id: string; date: string; place: ArrangePlace } | null;
 
 type Session = {
   id: string;
@@ -234,7 +239,11 @@ export function usePhoneMoveDrag({
   const ghostNode =
     ghost && typeof document !== "undefined"
       ? createPortal(
-          <div className="register-phone-move-ghost" style={{ left: ghost.x, top: ghost.y }} aria-hidden>
+          <div
+            className="register-phone-move-ghost"
+            style={{ left: ghost.x, top: ghost.y }}
+            aria-hidden
+          >
             {ghost.label}
           </div>,
           document.body,

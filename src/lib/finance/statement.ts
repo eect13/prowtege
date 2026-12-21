@@ -26,7 +26,11 @@ export interface CustomerStatement {
   notes: string;
 }
 
-export function customerStatement(data: FinanceData, customerId: string, asOf: string): CustomerStatement | null {
+export function customerStatement(
+  data: FinanceData,
+  customerId: string,
+  asOf: string,
+): CustomerStatement | null {
   const customer = data.customers.find((c) => c.id === customerId);
   if (!customer) return null;
   const lines: StatementLine[] = [];
@@ -50,7 +54,13 @@ export function customerStatement(data: FinanceData, customerId: string, asOf: s
   lines.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.number.localeCompare(b.number));
   let last: (typeof data.receipts)[number] | null = null;
   for (const r of data.receipts) {
-    if (r.customerId !== customerId || r.status !== "posted" || r.kind !== "payment" || r.date > asOf) continue;
+    if (
+      r.customerId !== customerId ||
+      r.status !== "posted" ||
+      r.kind !== "payment" ||
+      r.date > asOf
+    )
+      continue;
     if (
       !last ||
       r.date > last.date ||

@@ -12,7 +12,13 @@ import {
 import { BillBadge, CheckBadge, InvoiceBadge, ReceiptBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -20,7 +26,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { formatRegisterDate, todayIso } from "@/lib/finance/format";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
@@ -42,9 +54,33 @@ import {
 import { useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { cn } from "@/lib/utils";
 import { customerStatement } from "@/lib/finance/statement";
-import { EMPTY_CUSTOMER, EMPTY_VENDOR, isEmployeeShadowVendor, type Customer, type Vendor } from "@/lib/finance/types";
-import { ArrowLeft, ChevronDown, Copy, ExternalLink, PanelRightClose, Plus, Printer } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, cloneElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import {
+  EMPTY_CUSTOMER,
+  EMPTY_VENDOR,
+  isEmployeeShadowVendor,
+  type Customer,
+  type Vendor,
+} from "@/lib/finance/types";
+import {
+  ArrowLeft,
+  ChevronDown,
+  Copy,
+  ExternalLink,
+  PanelRightClose,
+  Plus,
+  Printer,
+} from "lucide-react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  cloneElement,
+  isValidElement,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 import { toast } from "sonner";
 import { copyMoneyEntries, copyText, useContextMenu } from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
@@ -55,7 +91,12 @@ import { useTableKeyboardFocus } from "@/components/use-table-keyboard-focus";
 import { useColAligns, alignClass } from "@/components/use-col-aligns";
 import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/column-chips";
 import { ListToolbar } from "@/components/filter-pills";
-import { ListFilters, applySortValue, useLocalListPeriod, type FilterSelect } from "@/components/list-filters";
+import {
+  ListFilters,
+  applySortValue,
+  useLocalListPeriod,
+  type FilterSelect,
+} from "@/components/list-filters";
 import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { ListViewMenu } from "@/components/list-view-menu";
 import { CardGrid, DocCards } from "@/components/doc-cards";
@@ -142,7 +183,8 @@ export function PartyTxnTable({
       amount: (row: PartyTxn) => row.amount,
       open: (row: PartyTxn) => row.open,
       balance: (row: PartyTxn) => row.balance,
-      status: (row: PartyTxn) => row.invoiceStatus ?? row.billStatus ?? row.checkStatus ?? row.receiptStatus ?? "",
+      status: (row: PartyTxn) =>
+        row.invoiceStatus ?? row.billStatus ?? row.checkStatus ?? row.receiptStatus ?? "",
     }),
     [],
   );
@@ -156,7 +198,10 @@ export function PartyTxnTable({
     [rows],
   );
   const { openMenu } = useContextMenu();
-  const colAligns = useColAligns("prowtege-party-txn-col-aligns", Object.keys(TXN_COLS) as Array<keyof typeof TXN_COLS>);
+  const colAligns = useColAligns(
+    "prowtege-party-txn-col-aligns",
+    Object.keys(TXN_COLS) as Array<keyof typeof TXN_COLS>,
+  );
   const pointer = useTableKeyboardFocus({ ids, onOpen: openRow });
   const wrapRef = useRef<HTMLDivElement>(null);
   const cols = useColWidths("prowtege-party-txn-cols", TXN_COLS);
@@ -193,7 +238,8 @@ export function PartyTxnTable({
           ? `${formatRegisterDate(row.date)} · ${row.memo}`
           : formatRegisterDate(row.date),
         amount: row.amount,
-        amountClassName: row.openKind === "receipt" || row.openKind === "check" ? "text-credit" : undefined,
+        amountClassName:
+          row.openKind === "receipt" || row.openKind === "check" ? "text-credit" : undefined,
         open: row.open || null,
         balance: row.balance,
         currency,
@@ -201,11 +247,19 @@ export function PartyTxnTable({
         onOpen: () => openTxn(row.openKind, row.id),
         onContextMenu: (e: React.MouseEvent) => {
           openMenu(e, [
-            { label: `Open ${row.type}`, icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(row.openKind, row.id) },
+            {
+              label: `Open ${row.type}`,
+              icon: <ExternalLink className="size-3.5" />,
+              onSelect: () => openTxn(row.openKind, row.id),
+            },
             "separator",
             ...copyMoneyEntries(row.amount, currency, "amount"),
             ...(row.open > 0 ? copyMoneyEntries(row.open, currency, "open balance") : []),
-            { label: "Copy number", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.number, "number") },
+            {
+              label: "Copy number",
+              icon: <Copy className="size-3.5" />,
+              onSelect: () => void copyText(row.number, "number"),
+            },
           ]);
         },
       })),
@@ -214,7 +268,12 @@ export function PartyTxnTable({
 
   return (
     <div>
-      <ListToolbar query={query} onQuery={setQuery} placeholder="Search date, type, number, memo" label="Search transactions">
+      <ListToolbar
+        query={query}
+        onQuery={setQuery}
+        placeholder="Search date, type, number, memo"
+        label="Search transactions"
+      >
         <ListFilters
           datePreset={period.preset}
           dateFrom={period.from}
@@ -260,44 +319,152 @@ export function PartyTxnTable({
         <DocCards empty={empty} rows={txnGridRows} />
       ) : (
         (() => {
-          const txnVisibleIds = (Object.keys(TXN_COLS) as Array<keyof typeof TXN_COLS>).filter((id) => vis.on[id] !== false);
+          const txnVisibleIds = (Object.keys(TXN_COLS) as Array<keyof typeof TXN_COLS>).filter(
+            (id) => vis.on[id] !== false,
+          );
           return (
             <ListCard
               ref={pointer.bindContainer(wrapRef)}
               className="party-txn-table outline-none"
               tabIndex={0}
             >
-              <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
+              <table
+                ref={cols.tableRef}
+                className="text-sm"
+                style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}
+              >
                 <colgroup>
                   {txnVisibleIds.map((id) => (
-                    <col key={id} className={cn(`col-txn-${id}`, listColClass(id))} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
+                    <col
+                      key={id}
+                      className={cn(`col-txn-${id}`, listColClass(id))}
+                      style={listColWidthStyle(id, cols.widths[id], true)}
+                      data-col={id}
+                    />
                   ))}
                 </colgroup>
                 <thead>
                   <tr className="border-b border-border text-muted-foreground">
                     {vis.on.date !== false ? (
-                      <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-txn-date" width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} />
+                      <SortHeader
+                        label="Date"
+                        column="date"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        className="col-txn-date"
+                        width={cols.widths.date}
+                        onWidth={(n) => cols.setWidth("date", n)}
+                        onFit={() => fit("date", "Date")}
+                        align={colAligns.aligns.date ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("date", a)}
+                      />
                     ) : null}
                     {vis.on.type !== false ? (
-                      <SortHeader label="Type" column="type" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-txn-type" width={cols.widths.type} onWidth={(n) => cols.setWidth("type", n)} onFit={() => fit("type", "Type")} align={colAligns.aligns.type ?? "center"} onAlign={(a) => colAligns.setAlign("type", a)} />
+                      <SortHeader
+                        label="Type"
+                        column="type"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        className="col-txn-type"
+                        width={cols.widths.type}
+                        onWidth={(n) => cols.setWidth("type", n)}
+                        onFit={() => fit("type", "Type")}
+                        align={colAligns.aligns.type ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("type", a)}
+                      />
                     ) : null}
                     {vis.on.number !== false ? (
-                      <SortHeader label="No." column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-txn-number" width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "No.")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} />
+                      <SortHeader
+                        label="No."
+                        column="number"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        className="col-txn-number"
+                        width={cols.widths.number}
+                        onWidth={(n) => cols.setWidth("number", n)}
+                        onFit={() => fit("number", "No.")}
+                        align={colAligns.aligns.number ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("number", a)}
+                      />
                     ) : null}
                     {vis.on.memo !== false ? (
-                      <SortHeader label="Memo" column="memo" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-txn-memo" width={cols.widths.memo} onWidth={(n) => cols.setWidth("memo", n)} onFit={() => fit("memo", "Memo")} align={colAligns.aligns.memo ?? "center"} onAlign={(a) => colAligns.setAlign("memo", a)} fill />
+                      <SortHeader
+                        label="Memo"
+                        column="memo"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        className="col-txn-memo"
+                        width={cols.widths.memo}
+                        onWidth={(n) => cols.setWidth("memo", n)}
+                        onFit={() => fit("memo", "Memo")}
+                        align={colAligns.aligns.memo ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("memo", a)}
+                        fill
+                      />
                     ) : null}
                     {vis.on.amount !== false ? (
-                      <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-txn-amount" width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
+                      <SortHeader
+                        label="Amount"
+                        column="amount"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        className="col-txn-amount"
+                        width={cols.widths.amount}
+                        onWidth={(n) => cols.setWidth("amount", n)}
+                        onFit={() => fit("amount", "Amount")}
+                        align={colAligns.aligns.amount ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("amount", a)}
+                      />
                     ) : null}
                     {vis.on.open !== false ? (
-                      <SortHeader label="Open" column="open" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-txn-open" width={cols.widths.open} onWidth={(n) => cols.setWidth("open", n)} onFit={() => fit("open", "Open")} align={colAligns.aligns.open ?? "center"} onAlign={(a) => colAligns.setAlign("open", a)} />
+                      <SortHeader
+                        label="Open"
+                        column="open"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        className="col-txn-open"
+                        width={cols.widths.open}
+                        onWidth={(n) => cols.setWidth("open", n)}
+                        onFit={() => fit("open", "Open")}
+                        align={colAligns.aligns.open ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("open", a)}
+                      />
                     ) : null}
                     {vis.on.balance !== false ? (
-                      <SortHeader label="Balance" column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-txn-balance" width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", "Balance")} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} />
+                      <SortHeader
+                        label="Balance"
+                        column="balance"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        className="col-txn-balance"
+                        width={cols.widths.balance}
+                        onWidth={(n) => cols.setWidth("balance", n)}
+                        onFit={() => fit("balance", "Balance")}
+                        align={colAligns.aligns.balance ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("balance", a)}
+                      />
                     ) : null}
                     {vis.on.status !== false ? (
-                      <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-txn-status" width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
+                      <SortHeader
+                        label="Status"
+                        column="status"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        className="col-txn-status"
+                        width={cols.widths.status}
+                        onWidth={(n) => cols.setWidth("status", n)}
+                        onFit={() => fit("status", "Status")}
+                        align={colAligns.aligns.status ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("status", a)}
+                      />
                     ) : null}
                   </tr>
                 </thead>
@@ -325,52 +492,135 @@ export function PartyTxnTable({
                         onContextMenu={(e) => {
                           pointer.setActiveId(key);
                           openMenu(e, [
-                            { label: `Open ${row.type}`, icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn(row.openKind, row.id) },
+                            {
+                              label: `Open ${row.type}`,
+                              icon: <ExternalLink className="size-3.5" />,
+                              onSelect: () => openTxn(row.openKind, row.id),
+                            },
                             "separator",
                             ...copyMoneyEntries(row.amount, currency, "amount"),
-                            ...(row.open > 0 ? copyMoneyEntries(row.open, currency, "open balance") : []),
-                            { label: "Copy number", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.number, "number") },
+                            ...(row.open > 0
+                              ? copyMoneyEntries(row.open, currency, "open balance")
+                              : []),
+                            {
+                              label: "Copy number",
+                              icon: <Copy className="size-3.5" />,
+                              onSelect: () => void copyText(row.number, "number"),
+                            },
                           ]);
                         }}
                       >
                         {vis.on.date !== false ? (
-                          <td className={cn("col-txn-date px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatRegisterDate(row.date)}</td>
+                          <td
+                            className={cn(
+                              "col-txn-date px-3 py-2 whitespace-nowrap",
+                              alignClass(colAligns.aligns.date ?? "center"),
+                            )}
+                            data-col="date"
+                            data-align={colAligns.aligns.date ?? "center"}
+                          >
+                            {formatRegisterDate(row.date)}
+                          </td>
                         ) : null}
                         {vis.on.type !== false ? (
-                          <td className={cn("col-txn-type px-3 py-2", alignClass(colAligns.aligns.type ?? "center"))} data-col="type" data-align={colAligns.aligns.type ?? "center"}>{row.type}</td>
+                          <td
+                            className={cn(
+                              "col-txn-type px-3 py-2",
+                              alignClass(colAligns.aligns.type ?? "center"),
+                            )}
+                            data-col="type"
+                            data-align={colAligns.aligns.type ?? "center"}
+                          >
+                            {row.type}
+                          </td>
                         ) : null}
                         {vis.on.number !== false ? (
-                          <td className={cn("col-txn-number px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{row.number}</td>
+                          <td
+                            className={cn(
+                              "col-txn-number px-3 py-2 whitespace-nowrap",
+                              alignClass(colAligns.aligns.number ?? "center"),
+                            )}
+                            data-col="number"
+                            data-align={colAligns.aligns.number ?? "center"}
+                          >
+                            {row.number}
+                          </td>
                         ) : null}
                         {vis.on.memo !== false ? (
-                          <td className={cn("col-txn-memo px-3 py-2 text-muted-foreground", alignClass(colAligns.aligns.memo ?? "center"))} data-col="memo" data-align={colAligns.aligns.memo ?? "center"}>{row.memo || "—"}</td>
+                          <td
+                            className={cn(
+                              "col-txn-memo px-3 py-2 text-muted-foreground",
+                              alignClass(colAligns.aligns.memo ?? "center"),
+                            )}
+                            data-col="memo"
+                            data-align={colAligns.aligns.memo ?? "center"}
+                          >
+                            {row.memo || "—"}
+                          </td>
                         ) : null}
                         {vis.on.amount !== false ? (
-                          <td className={cn("col-txn-amount px-3 py-2 whitespace-nowrap", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
+                          <td
+                            className={cn(
+                              "col-txn-amount px-3 py-2 whitespace-nowrap",
+                              alignClass(colAligns.aligns.amount ?? "center"),
+                            )}
+                            data-col="amount"
+                            data-align={colAligns.aligns.amount ?? "center"}
+                          >
                             <Money
                               amount={row.amount}
                               currency={currency}
-                              className={row.openKind === "receipt" || row.openKind === "check" ? "text-credit" : undefined}
+                              className={
+                                row.openKind === "receipt" || row.openKind === "check"
+                                  ? "text-credit"
+                                  : undefined
+                              }
                             />
                           </td>
                         ) : null}
                         {vis.on.open !== false ? (
-                          <td className={cn("col-txn-open px-3 py-2", alignClass(colAligns.aligns.open ?? "center"))} data-col="open" data-align={colAligns.aligns.open ?? "center"}>{row.open ? <Money amount={row.open} currency={currency} /> : "—"}</td>
+                          <td
+                            className={cn(
+                              "col-txn-open px-3 py-2",
+                              alignClass(colAligns.aligns.open ?? "center"),
+                            )}
+                            data-col="open"
+                            data-align={colAligns.aligns.open ?? "center"}
+                          >
+                            {row.open ? <Money amount={row.open} currency={currency} /> : "—"}
+                          </td>
                         ) : null}
                         {vis.on.balance !== false ? (
-                          <td className={cn("col-txn-balance px-3 py-2", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
+                          <td
+                            className={cn(
+                              "col-txn-balance px-3 py-2",
+                              alignClass(colAligns.aligns.balance ?? "center"),
+                            )}
+                            data-col="balance"
+                            data-align={colAligns.aligns.balance ?? "center"}
+                          >
                             <Money amount={row.balance} currency={currency} />
                           </td>
                         ) : null}
                         {vis.on.status !== false ? (
-                          <td className={cn("col-txn-status px-3 py-2", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
+                          <td
+                            className={cn(
+                              "col-txn-status px-3 py-2",
+                              alignClass(colAligns.aligns.status ?? "center"),
+                            )}
+                            data-col="status"
+                            data-align={colAligns.aligns.status ?? "center"}
+                          >
                             <TxnBadge row={row} />
                           </td>
                         ) : null}
                       </tr>
                     );
                   })}
-                  <VirtPad height={listVirt.padBottom} colSpan={Math.max(1, txnVisibleIds.length)} />
+                  <VirtPad
+                    height={listVirt.padBottom}
+                    colSpan={Math.max(1, txnVisibleIds.length)}
+                  />
                 </tbody>
               </table>
             </ListCard>
@@ -478,7 +728,9 @@ export function CustomerCenter({
       onSaveCreate={() => {
         if (!form.name.trim()) return toast.error("Customer name is required.");
         addCustomer(form);
-        const list = useFinanceStore.getState().companies[useFinanceStore.getState().activeCompanyId]?.customers ?? [];
+        const list =
+          useFinanceStore.getState().companies[useFinanceStore.getState().activeCompanyId]
+            ?.customers ?? [];
         setSelectedId(list[list.length - 1]?.id ?? null);
         setOpenSignal((n) => n + 1);
         setCreating(false);
@@ -513,9 +765,15 @@ export function CustomerCenter({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={() => setCreateKind("invoice")}>Invoice</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setCreateKind("receive")}>Receive payment</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setCreateKind("cash-sale")}>Cash sale</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setCreateKind("invoice")}>
+                    Invoice
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setCreateKind("receive")}>
+                    Receive payment
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setCreateKind("cash-sale")}>
+                    Cash sale
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             }
@@ -550,16 +808,28 @@ export function CustomerCenter({
             }
           />
         ) : (
-          <p className="px-6 py-16 text-center text-sm text-muted-foreground">Pick a customer to see every transaction.</p>
+          <p className="px-6 py-16 text-center text-sm text-muted-foreground">
+            Pick a customer to see every transaction.
+          </p>
         )
       }
-      extra={selected ? <CustomerCreateDialog customerId={selected.id} kind={createKind} onClose={() => setCreateKind(null)} /> : null}
+      extra={
+        selected ? (
+          <CustomerCreateDialog
+            customerId={selected.id}
+            kind={createKind}
+            onClose={() => setCreateKind(null)}
+          />
+        ) : null
+      }
       onVisibleIdsChange={onVisibleIdsChange}
     />
   );
 }
 
-export function VendorCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (ids: string[]) => void } = {}) {
+export function VendorCenter({
+  onVisibleIdsChange,
+}: { onVisibleIdsChange?: (ids: string[]) => void } = {}) {
   const data = useFinanceData();
   const addVendor = useFinanceStore((s) => s.addVendor);
   const updateVendor = useFinanceStore((s) => s.updateVendor);
@@ -641,7 +911,9 @@ export function VendorCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (ids
       onSaveCreate={() => {
         if (!form.name.trim()) return toast.error("Vendor name is required.");
         addVendor(form);
-        const list = useFinanceStore.getState().companies[useFinanceStore.getState().activeCompanyId]?.vendors ?? [];
+        const list =
+          useFinanceStore.getState().companies[useFinanceStore.getState().activeCompanyId]
+            ?.vendors ?? [];
         setSelectedId(list[list.length - 1]?.id ?? null);
         setOpenSignal((n) => n + 1);
         setCreating(false);
@@ -677,7 +949,9 @@ export function VendorCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (ids
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   <DropdownMenuItem onClick={() => setCreateKind("bill")}>Bill</DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setCreateKind("check")}>Write check</DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => setCreateKind("check")}>
+                    Write check
+                  </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
             }
@@ -710,10 +984,20 @@ export function VendorCenter({ onVisibleIdsChange }: { onVisibleIdsChange?: (ids
             }
           />
         ) : (
-          <p className="px-6 py-16 text-center text-sm text-muted-foreground">Pick a vendor to see every transaction.</p>
+          <p className="px-6 py-16 text-center text-sm text-muted-foreground">
+            Pick a vendor to see every transaction.
+          </p>
         )
       }
-      extra={selected ? <VendorCreateDialog vendorId={selected.id} kind={createKind} onClose={() => setCreateKind(null)} /> : null}
+      extra={
+        selected ? (
+          <VendorCreateDialog
+            vendorId={selected.id}
+            kind={createKind}
+            onClose={() => setCreateKind(null)}
+          />
+        ) : null
+      }
       onVisibleIdsChange={onVisibleIdsChange}
     />
   );
@@ -782,10 +1066,17 @@ function PartyDirectoryTable({
   const dirChips = useMemo(() => dirChipsFor(kindLabel), [kindLabel]);
   const gridRef = useRef<HTMLDivElement>(null);
   const ids = useMemo(() => sort.sorted.map((row) => row.id), [sort.sorted]);
-  const colAligns = useColAligns(`prowtege-${kindLabel}-dir-col-aligns`, Object.keys(DIR_COLS) as Array<keyof typeof DIR_COLS>);
+  const colAligns = useColAligns(
+    `prowtege-${kindLabel}-dir-col-aligns`,
+    Object.keys(DIR_COLS) as Array<keyof typeof DIR_COLS>,
+  );
   const pointer = useTableKeyboardFocus({ ids, onOpen, onActive: onHighlight });
   const { syncActiveId } = pointer;
-  const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.id ?? index);
+  const listVirt = useListVirtualizer(
+    sort.sorted.length,
+    gridRef,
+    (index) => sort.sorted[index]?.id ?? index,
+  );
 
   useEffect(() => {
     if (selectedId) syncActiveId(selectedId);
@@ -809,7 +1100,9 @@ function PartyDirectoryTable({
     registerReset?.(() => cols.resetWidths());
   }, [registerFit, registerReset, dirChips, vis.on, fit, cols]);
 
-  const visibleDirIds = (Object.keys(DIR_COLS) as Array<keyof typeof DIR_COLS>).filter((id) => vis.on[id] !== false);
+  const visibleDirIds = (Object.keys(DIR_COLS) as Array<keyof typeof DIR_COLS>).filter(
+    (id) => vis.on[id] !== false,
+  );
 
   return (
     <div
@@ -819,26 +1112,122 @@ function PartyDirectoryTable({
       className="party-dir-table list-card list-grid list-scroll min-w-0 max-w-full outline-none"
       onMouseDown={pointer.containerProps.onMouseDown}
     >
-      <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
+      <table
+        ref={cols.tableRef}
+        className="text-sm"
+        style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}
+      >
         <colgroup>
           {visibleDirIds.map((id) => (
-            <col key={id} className={cn(`col-dir-${id}`, "col-fit")} style={{ width: cols.widths[id], minWidth: cols.widths[id] }} data-col={id} />
+            <col
+              key={id}
+              className={cn(`col-dir-${id}`, "col-fit")}
+              style={{ width: cols.widths[id], minWidth: cols.widths[id] }}
+              data-col={id}
+            />
           ))}
         </colgroup>
         <thead>
           <tr className="border-b border-border text-muted-foreground">
-            {vis.on.name !== false ? <SortHeader label="Name" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-dir-name" width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Name")} align={colAligns.aligns.name ?? "center"} onAlign={(a) => colAligns.setAlign("name", a)} /> : null}
-            {vis.on.contact !== false ? <SortHeader label="Contact" column="contact" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-dir-contact" width={cols.widths.contact} onWidth={(n) => cols.setWidth("contact", n)} onFit={() => fit("contact", "Contact")} align={colAligns.aligns.contact ?? "center"} onAlign={(a) => colAligns.setAlign("contact", a)} /> : null}
-            {vis.on.email !== false ? <SortHeader label="Email" column="email" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-dir-email" width={cols.widths.email} onWidth={(n) => cols.setWidth("email", n)} onFit={() => fit("email", "Email")} align={colAligns.aligns.email ?? "center"} onAlign={(a) => colAligns.setAlign("email", a)} /> : null}
-            {vis.on.phone !== false ? <SortHeader label="Phone" column="phone" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-dir-phone" width={cols.widths.phone} onWidth={(n) => cols.setWidth("phone", n)} onFit={() => fit("phone", "Phone")} align={colAligns.aligns.phone ?? "center"} onAlign={(a) => colAligns.setAlign("phone", a)} /> : null}
-            {vis.on.balance !== false ? <SortHeader label="Open" column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-dir-balance" width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", "Open")} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} /> : null}
-            {vis.on.total !== false ? <SortHeader label={totalLabel} column="total" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} className="col-dir-total" width={cols.widths.total} onWidth={(n) => cols.setWidth("total", n)} onFit={() => fit("total", totalLabel)} align={colAligns.aligns.total ?? "right"} onAlign={(a) => colAligns.setAlign("total", a)} /> : null}
+            {vis.on.name !== false ? (
+              <SortHeader
+                label="Name"
+                column="name"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                className="col-dir-name"
+                width={cols.widths.name}
+                onWidth={(n) => cols.setWidth("name", n)}
+                onFit={() => fit("name", "Name")}
+                align={colAligns.aligns.name ?? "center"}
+                onAlign={(a) => colAligns.setAlign("name", a)}
+              />
+            ) : null}
+            {vis.on.contact !== false ? (
+              <SortHeader
+                label="Contact"
+                column="contact"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                className="col-dir-contact"
+                width={cols.widths.contact}
+                onWidth={(n) => cols.setWidth("contact", n)}
+                onFit={() => fit("contact", "Contact")}
+                align={colAligns.aligns.contact ?? "center"}
+                onAlign={(a) => colAligns.setAlign("contact", a)}
+              />
+            ) : null}
+            {vis.on.email !== false ? (
+              <SortHeader
+                label="Email"
+                column="email"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                className="col-dir-email"
+                width={cols.widths.email}
+                onWidth={(n) => cols.setWidth("email", n)}
+                onFit={() => fit("email", "Email")}
+                align={colAligns.aligns.email ?? "center"}
+                onAlign={(a) => colAligns.setAlign("email", a)}
+              />
+            ) : null}
+            {vis.on.phone !== false ? (
+              <SortHeader
+                label="Phone"
+                column="phone"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                className="col-dir-phone"
+                width={cols.widths.phone}
+                onWidth={(n) => cols.setWidth("phone", n)}
+                onFit={() => fit("phone", "Phone")}
+                align={colAligns.aligns.phone ?? "center"}
+                onAlign={(a) => colAligns.setAlign("phone", a)}
+              />
+            ) : null}
+            {vis.on.balance !== false ? (
+              <SortHeader
+                label="Open"
+                column="balance"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                className="col-dir-balance"
+                width={cols.widths.balance}
+                onWidth={(n) => cols.setWidth("balance", n)}
+                onFit={() => fit("balance", "Open")}
+                align={colAligns.aligns.balance ?? "center"}
+                onAlign={(a) => colAligns.setAlign("balance", a)}
+              />
+            ) : null}
+            {vis.on.total !== false ? (
+              <SortHeader
+                label={totalLabel}
+                column="total"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                className="col-dir-total"
+                width={cols.widths.total}
+                onWidth={(n) => cols.setWidth("total", n)}
+                onFit={() => fit("total", totalLabel)}
+                align={colAligns.aligns.total ?? "right"}
+                onAlign={(a) => colAligns.setAlign("total", a)}
+              />
+            ) : null}
           </tr>
         </thead>
         <tbody>
           {sort.sorted.length === 0 ? (
             <tr>
-              <td colSpan={Math.max(1, visibleDirIds.length)} className="px-4 py-8 text-center text-muted-foreground">
+              <td
+                colSpan={Math.max(1, visibleDirIds.length)}
+                className="px-4 py-8 text-center text-muted-foreground"
+              >
                 {emptyText}
               </td>
             </tr>
@@ -868,13 +1257,37 @@ function PartyDirectoryTable({
                       pointer.setActiveId(row.id);
                       openMenu(e, [
                         { label: "View transactions", onSelect: () => onSelect(row.id) },
-                        { label: `Edit ${kindLabel} details`, icon: <ExternalLink className="size-3.5" />, onSelect: () => onOpen(row.id) },
+                        {
+                          label: `Edit ${kindLabel} details`,
+                          icon: <ExternalLink className="size-3.5" />,
+                          onSelect: () => onOpen(row.id),
+                        },
                         "separator",
                         ...copyMoneyEntries(row.balance, currency, "open balance"),
                         ...copyMoneyEntries(row.total, currency, totalLabel.toLowerCase()),
-                        { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.title, "name") },
-                        ...(row.email ? [{ label: "Copy email", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.email!, "email") }] : []),
-                        ...(row.phone ? [{ label: "Copy phone", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(row.phone!, "phone") }] : []),
+                        {
+                          label: "Copy name",
+                          icon: <Copy className="size-3.5" />,
+                          onSelect: () => void copyText(row.title, "name"),
+                        },
+                        ...(row.email
+                          ? [
+                              {
+                                label: "Copy email",
+                                icon: <Copy className="size-3.5" />,
+                                onSelect: () => void copyText(row.email!, "email"),
+                              },
+                            ]
+                          : []),
+                        ...(row.phone
+                          ? [
+                              {
+                                label: "Copy phone",
+                                icon: <Copy className="size-3.5" />,
+                                onSelect: () => void copyText(row.phone!, "phone"),
+                              },
+                            ]
+                          : []),
                       ]);
                     }}
                     onKeyDown={(e) => {
@@ -884,17 +1297,76 @@ function PartyDirectoryTable({
                       }
                     }}
                   >
-                    {vis.on.name !== false ? <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{row.title}</td> : null}
-                    {vis.on.contact !== false ? <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.contact ?? "center"))} data-col="contact" data-align={colAligns.aligns.contact ?? "center"}>{row.contact || "—"}</td> : null}
-                    {vis.on.email !== false ? <td className={cn("px-4 py-3 text-muted-foreground truncate", alignClass(colAligns.aligns.email ?? "center"))} data-col="email" data-align={colAligns.aligns.email ?? "center"} title={row.email || undefined}>{row.email || "—"}</td> : null}
-                    {vis.on.phone !== false ? <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.phone ?? "center"))} data-col="phone" data-align={colAligns.aligns.phone ?? "center"}>{row.phone || "—"}</td> : null}
+                    {vis.on.name !== false ? (
+                      <td
+                        className={cn(
+                          "px-4 py-3 font-medium",
+                          alignClass(colAligns.aligns.name ?? "center"),
+                        )}
+                        data-col="name"
+                        data-align={colAligns.aligns.name ?? "center"}
+                      >
+                        {row.title}
+                      </td>
+                    ) : null}
+                    {vis.on.contact !== false ? (
+                      <td
+                        className={cn(
+                          "px-4 py-3 text-muted-foreground",
+                          alignClass(colAligns.aligns.contact ?? "center"),
+                        )}
+                        data-col="contact"
+                        data-align={colAligns.aligns.contact ?? "center"}
+                      >
+                        {row.contact || "—"}
+                      </td>
+                    ) : null}
+                    {vis.on.email !== false ? (
+                      <td
+                        className={cn(
+                          "px-4 py-3 text-muted-foreground truncate",
+                          alignClass(colAligns.aligns.email ?? "center"),
+                        )}
+                        data-col="email"
+                        data-align={colAligns.aligns.email ?? "center"}
+                        title={row.email || undefined}
+                      >
+                        {row.email || "—"}
+                      </td>
+                    ) : null}
+                    {vis.on.phone !== false ? (
+                      <td
+                        className={cn(
+                          "px-4 py-3 text-muted-foreground",
+                          alignClass(colAligns.aligns.phone ?? "center"),
+                        )}
+                        data-col="phone"
+                        data-align={colAligns.aligns.phone ?? "center"}
+                      >
+                        {row.phone || "—"}
+                      </td>
+                    ) : null}
                     {vis.on.balance !== false ? (
-                      <td className={cn("px-4 py-3", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
+                      <td
+                        className={cn(
+                          "px-4 py-3",
+                          alignClass(colAligns.aligns.balance ?? "center"),
+                        )}
+                        data-col="balance"
+                        data-align={colAligns.aligns.balance ?? "center"}
+                      >
                         <Money amount={row.balance} currency={currency} />
                       </td>
                     ) : null}
                     {vis.on.total !== false ? (
-                      <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.total ?? "right"))} data-col="total" data-align={colAligns.aligns.total ?? "right"}>
+                      <td
+                        className={cn(
+                          "px-4 py-3 font-medium",
+                          alignClass(colAligns.aligns.total ?? "right"),
+                        )}
+                        data-col="total"
+                        data-align={colAligns.aligns.total ?? "right"}
+                      >
                         <Money amount={row.total} currency={currency} />
                       </td>
                     ) : null}
@@ -943,13 +1415,37 @@ function PartyDirectoryCards({
         const openCardMenu = (e: React.MouseEvent) => {
           openMenu(e, [
             { label: "View transactions", onSelect: () => onSelect(item.id) },
-            { label: `Edit ${kindLabel} details`, icon: <ExternalLink className="size-3.5" />, onSelect: () => onOpen(item.id) },
+            {
+              label: `Edit ${kindLabel} details`,
+              icon: <ExternalLink className="size-3.5" />,
+              onSelect: () => onOpen(item.id),
+            },
             "separator",
             ...copyMoneyEntries(item.balance, currency, "open balance"),
             ...copyMoneyEntries(item.total, currency, totalLabel.toLowerCase()),
-            { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.title, "name") },
-            ...(item.email ? [{ label: "Copy email", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.email!, "email") }] : []),
-            ...(item.phone ? [{ label: "Copy phone", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.phone!, "phone") }] : []),
+            {
+              label: "Copy name",
+              icon: <Copy className="size-3.5" />,
+              onSelect: () => void copyText(item.title, "name"),
+            },
+            ...(item.email
+              ? [
+                  {
+                    label: "Copy email",
+                    icon: <Copy className="size-3.5" />,
+                    onSelect: () => void copyText(item.email!, "email"),
+                  },
+                ]
+              : []),
+            ...(item.phone
+              ? [
+                  {
+                    label: "Copy phone",
+                    icon: <Copy className="size-3.5" />,
+                    onSelect: () => void copyText(item.phone!, "phone"),
+                  },
+                ]
+              : []),
           ]);
         };
         return (
@@ -971,7 +1467,9 @@ function PartyDirectoryCards({
             onContextMenu={openCardMenu}
           >
             <div className="flex items-start justify-between gap-2">
-              <span className="item-card-title block min-w-0 flex-1 truncate font-medium">{item.title}</span>
+              <span className="item-card-title block min-w-0 flex-1 truncate font-medium">
+                {item.title}
+              </span>
               <CardMoreButton onMenu={openCardMenu} label={`Actions for ${item.title}`} />
             </div>
             <span className="item-card-meta mt-1 block truncate text-muted-foreground">
@@ -981,10 +1479,20 @@ function PartyDirectoryCards({
             </span>
             <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-xs tabular-nums">
               <span className="text-muted-foreground">
-                Open <Money amount={item.balance} currency={currency} className="font-medium text-foreground" />
+                Open{" "}
+                <Money
+                  amount={item.balance}
+                  currency={currency}
+                  className="font-medium text-foreground"
+                />
               </span>
               <span className="text-muted-foreground">
-                {totalLabel} <Money amount={item.total} currency={currency} className="font-medium text-foreground" />
+                {totalLabel}{" "}
+                <Money
+                  amount={item.total}
+                  currency={currency}
+                  className="font-medium text-foreground"
+                />
               </span>
             </div>
           </div>
@@ -1123,7 +1631,10 @@ function PartySplit({
   }
 
   return (
-    <div className="party-split-root min-w-0" data-mobile-pane={mobileOpen && selectedId ? "detail" : "list"}>
+    <div
+      className="party-split-root min-w-0"
+      data-mobile-pane={mobileOpen && selectedId ? "detail" : "list"}
+    >
       <ListToolbar
         query={search}
         onQuery={onSearch}
@@ -1174,14 +1685,34 @@ function PartySplit({
           {addLabel}
         </Button>
       </ListToolbar>
-      <div className="party-center min-w-0" data-view={view} data-pane={mobileOpen ? "detail" : "list"} data-has-selection={selectedId ? "true" : "false"}>
-        <aside className={cn("party-pane-list min-w-0 rounded-3xl bg-card elevation", mobileOpen && "is-detail")}>
+      <div
+        className="party-center min-w-0"
+        data-view={view}
+        data-pane={mobileOpen ? "detail" : "list"}
+        data-has-selection={selectedId ? "true" : "false"}
+      >
+        <aside
+          className={cn(
+            "party-pane-list min-w-0 rounded-3xl bg-card elevation",
+            mobileOpen && "is-detail",
+          )}
+        >
           {view === "grid" ? (
             <>
               {visible.length === 0 ? (
-                <p className="px-4 py-8 text-center text-sm text-muted-foreground">{effectiveEmpty}</p>
+                <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+                  {effectiveEmpty}
+                </p>
               ) : (
-                <PartyDirectoryCards kindLabel={kindLabel} list={dirSort.sorted} selectedId={selectedId} onSelect={pick} onOpen={tapOpens ? pick : openDetails} currency={currency} emptyText={effectiveEmpty} />
+                <PartyDirectoryCards
+                  kindLabel={kindLabel}
+                  list={dirSort.sorted}
+                  selectedId={selectedId}
+                  onSelect={pick}
+                  onOpen={tapOpens ? pick : openDetails}
+                  currency={currency}
+                  emptyText={effectiveEmpty}
+                />
               )}
             </>
           ) : (
@@ -1195,12 +1726,21 @@ function PartySplit({
               currency={currency}
               vis={dirVis}
               emptyText={effectiveEmpty}
-              registerFit={(fn) => { dirFitRef.current = fn; }}
-              registerReset={(fn) => { dirResetRef.current = fn; }}
+              registerFit={(fn) => {
+                dirFitRef.current = fn;
+              }}
+              registerReset={(fn) => {
+                dirResetRef.current = fn;
+              }}
             />
           )}
         </aside>
-        <section className={cn("party-pane-detail min-w-0 rounded-3xl bg-card elevation", !mobileOpen && "is-list")}>
+        <section
+          className={cn(
+            "party-pane-detail min-w-0 rounded-3xl bg-card elevation",
+            !mobileOpen && "is-list",
+          )}
+        >
           <div className="party-pane-back no-print border-b border-border px-3 py-2">
             <Button variant="ghost" className="h-11 min-h-11" onClick={hideDetail}>
               <ArrowLeft />
@@ -1264,19 +1804,31 @@ function PartyDetail({
   onTab?: (v: string) => void;
 }) {
   const tapOpens = useTapOpens();
-  const [exportState, setExportState] = useState<{ rows: PartyTxn[]; visible: Record<string, boolean> } | null>(null);
+  const [exportState, setExportState] = useState<{
+    rows: PartyTxn[];
+    visible: Record<string, boolean>;
+  } | null>(null);
   return (
     <div className="flex flex-col">
       <header className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <h2 className="font-display text-xl font-medium tracking-tight break-words">{name}</h2>
           <p className="text-sm text-muted-foreground">
-            Open balance <Money amount={open} currency={currency} className="inline font-medium text-foreground" />
+            Open balance{" "}
+            <Money
+              amount={open}
+              currency={currency}
+              className="inline font-medium text-foreground"
+            />
             {activityLabel && activityTotal !== undefined ? (
               <>
                 {" · "}
                 {activityLabel}{" "}
-                <Money amount={activityTotal} currency={currency} className="inline font-medium text-foreground" />
+                <Money
+                  amount={activityTotal}
+                  currency={currency}
+                  className="inline font-medium text-foreground"
+                />
               </>
             ) : null}
           </p>
@@ -1294,7 +1846,9 @@ function PartyDetail({
       </header>
       <Tabs
         className="min-w-0 max-w-full px-5 pt-4 pb-5"
-        {...(tab != null && onTab ? { value: tab, onValueChange: onTab } : { defaultValue: "transactions" })}
+        {...(tab != null && onTab
+          ? { value: tab, onValueChange: onTab }
+          : { defaultValue: "transactions" })}
       >
         <TabsList className="no-print">
           <TabsTrigger value="transactions">Transactions</TabsTrigger>
@@ -1302,7 +1856,9 @@ function PartyDetail({
         </TabsList>
         <TabsContent value="transactions">
           <p className="mb-3 text-xs text-muted-foreground no-print">
-            {tapOpens ? "Tap a line to open it." : "Click to select. Double-click or Enter to open."}
+            {tapOpens
+              ? "Tap a line to open it."
+              : "Click to select. Double-click or Enter to open."}
           </p>
           <PartyTxnTable
             rows={history}
@@ -1356,7 +1912,10 @@ function CustomerDetails({
         >
           Save
         </Button>
-        <Button variant="outline" onClick={() => (onPrintStatement ? onPrintStatement() : requestPrint())}>
+        <Button
+          variant="outline"
+          onClick={() => (onPrintStatement ? onPrintStatement() : requestPrint())}
+        >
           <Printer />
           Statement
         </Button>
@@ -1372,7 +1931,8 @@ function CustomerDetails({
         <div className="mt-6 border-t border-border pt-4">
           <p className="mb-2 text-sm font-medium">Merge into this customer</p>
           <p className="mb-3 text-xs text-muted-foreground">
-            Moves invoices and receipts from the other name. Journals stay balanced. The other customer is removed.
+            Moves invoices and receipts from the other name. Journals stay balanced. The other
+            customer is removed.
           </p>
           <div className="flex flex-wrap gap-2">
             <Select value={mergeId} onValueChange={setMergeId}>
@@ -1479,7 +2039,8 @@ function VendorDetails({
         <div className="mt-6 border-t border-border pt-4">
           <p className="mb-2 text-sm font-medium">Merge into this vendor</p>
           <p className="mb-3 text-xs text-muted-foreground">
-            Moves bills, checks, and recurring items from the other name. The other vendor is removed.
+            Moves bills, checks, and recurring items from the other name. The other vendor is
+            removed.
           </p>
           <div className="flex flex-wrap gap-2">
             <Select value={mergeId} onValueChange={setMergeId}>

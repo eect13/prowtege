@@ -21,8 +21,21 @@ function bare(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash — Operating", type: "asset", bankId: "bank-op", system: true },
-      { id: "acc-equity", code: "3000", name: "Opening Balance Equity", type: "equity", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash — Operating",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
+      {
+        id: "acc-equity",
+        code: "3000",
+        name: "Opening Balance Equity",
+        type: "equity",
+        system: true,
+      },
       { id: "acc-ar", code: "1200", name: "Accounts Receivable", type: "asset", system: true },
       { id: "acc-sales", code: "4000", name: "Sales", type: "income", system: true },
       { id: "acc-fees", code: "5500", name: "Fees", type: "expense", system: true },

@@ -5,7 +5,8 @@ import { Sheet, SheetContent } from "@/components/ui/sheet";
 
 function keepSelectPortal(event: { target: EventTarget | null; preventDefault: () => void }) {
   const node = event.target;
-  if (node instanceof Element && node.closest("[data-radix-select-content]")) event.preventDefault();
+  if (node instanceof Element && node.closest("[data-radix-select-content]"))
+    event.preventDefault();
 }
 
 /**

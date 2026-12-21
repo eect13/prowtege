@@ -1,4 +1,12 @@
-import { useDeferredValue, useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import {
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { CardMoreButton } from "@/components/card-actions";
 import { CardGrid } from "@/components/doc-cards";
 import { ListToolbar } from "@/components/filter-pills";
@@ -99,11 +107,21 @@ export function SmartDataTable<T>({
   onViewChangeRef.current = onViewChange;
 
   const colSig = JSON.stringify(
-    columns.map((c) => ({ id: c.id, label: c.label, defaultWidth: c.defaultWidth, sortable: Boolean(c.sortValue) })),
+    columns.map((c) => ({
+      id: c.id,
+      label: c.label,
+      defaultWidth: c.defaultWidth,
+      sortable: Boolean(c.sortValue),
+    })),
   );
   const colMeta = useMemo(
     () =>
-      JSON.parse(colSig) as Array<{ id: string; label: string; defaultWidth: number; sortable: boolean }>,
+      JSON.parse(colSig) as Array<{
+        id: string;
+        label: string;
+        defaultWidth: number;
+        sortable: boolean;
+      }>,
     [colSig],
   );
   const colIds = useMemo(() => colMeta.map((c) => c.id), [colMeta]);
@@ -115,7 +133,10 @@ export function SmartDataTable<T>({
   }, [colMeta]);
 
   const vis = useColVisible(`${storageKey}-vis`, colIds);
-  const visibleColumns = useMemo(() => columns.filter((c) => vis.on[c.id] !== false), [columns, vis.on]);
+  const visibleColumns = useMemo(
+    () => columns.filter((c) => vis.on[c.id] !== false),
+    [columns, vis.on],
+  );
   const visibleIdSet = useMemo(() => new Set(visibleColumns.map((c) => c.id)), [visibleColumns]);
   const cols = useColWidths(`${storageKey}-cols`, defaultWidths);
   const colAligns = useColAligns(`${storageKey}-aligns`, colIds);
@@ -209,7 +230,12 @@ export function SmartDataTable<T>({
         </div>
       ) : null}
 
-      <ListToolbar query={query} onQuery={setQuery} placeholder={searchPlaceholder} label={title ? `Search ${title}` : "Search table"}>
+      <ListToolbar
+        query={query}
+        onQuery={setQuery}
+        placeholder={searchPlaceholder}
+        label={title ? `Search ${title}` : "Search table"}
+      >
         <ListFilters
           selects={selects}
           sortValue={sortOptions.length > 0 ? `${sort.key}:${sort.dir}` : undefined}
@@ -260,21 +286,27 @@ export function SmartDataTable<T>({
                   onClick={onRowClick ? () => onRowClick(row) : undefined}
                   className={cn(
                     "item-card flex h-full flex-col justify-between gap-2.5 rounded-2xl border border-border/80 bg-card p-3.5 elevation",
-                    onRowClick && "cursor-pointer hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
+                    onRowClick &&
+                      "cursor-pointer hover:border-foreground/30 focus-visible:outline-2 focus-visible:outline-ring focus-visible:outline-offset-2",
                   )}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-foreground">{card.title}</p>
                       {card.subtitle ? (
-                        <p className="mt-0.5 truncate text-xs text-muted-foreground">{card.subtitle}</p>
+                        <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                          {card.subtitle}
+                        </p>
                       ) : null}
                     </div>
                     {card.badge || onCardContextMenu ? (
                       <div className="flex shrink-0 items-center gap-1">
                         {card.badge}
                         {onCardContextMenu ? (
-                          <CardMoreButton onMenu={(e) => onCardContextMenu(e, row)} label="More actions" />
+                          <CardMoreButton
+                            onMenu={(e) => onCardContextMenu(e, row)}
+                            label="More actions"
+                          />
                         ) : null}
                       </div>
                     ) : null}
@@ -284,7 +316,9 @@ export function SmartDataTable<T>({
                       {card.details.map((d) => (
                         <div key={d.label} className="min-w-0">
                           <dt className="text-[11px] text-muted-foreground">{d.label}</dt>
-                          <dd className="truncate font-medium tabular-nums text-foreground">{d.value}</dd>
+                          <dd className="truncate font-medium tabular-nums text-foreground">
+                            {d.value}
+                          </dd>
                         </div>
                       ))}
                     </dl>
@@ -293,7 +327,9 @@ export function SmartDataTable<T>({
                     <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-sm font-medium tabular-nums">
                       {card.amount ? (
                         <span className="inline-flex items-center gap-2">
-                          <span className="text-xs font-normal text-muted-foreground">{card.amountLabel ?? "Total"}</span>
+                          <span className="text-xs font-normal text-muted-foreground">
+                            {card.amountLabel ?? "Total"}
+                          </span>
                           <span>{card.amount}</span>
                         </span>
                       ) : (
@@ -371,7 +407,10 @@ export function SmartDataTable<T>({
             <tbody>
               {sort.sorted.length === 0 ? (
                 <tr>
-                  <td className="px-4 py-6 text-center text-muted-foreground" colSpan={Math.max(1, visibleColumns.length)}>
+                  <td
+                    className="px-4 py-6 text-center text-muted-foreground"
+                    colSpan={Math.max(1, visibleColumns.length)}
+                  >
                     {empty}
                   </td>
                 </tr>
@@ -385,7 +424,10 @@ export function SmartDataTable<T>({
                     return (
                       <tr
                         key={id}
-                        className={cn("border-b border-border/70 last:border-0", onRowClick && "cursor-pointer hover:bg-muted/40")}
+                        className={cn(
+                          "border-b border-border/70 last:border-0",
+                          onRowClick && "cursor-pointer hover:bg-muted/40",
+                        )}
                         data-focused={pointer.activeId === id ? "true" : undefined}
                         data-row-id={id}
                         aria-current={pointer.activeId === id ? "true" : undefined}
@@ -418,7 +460,10 @@ export function SmartDataTable<T>({
                       </tr>
                     );
                   })}
-                  <VirtPad height={listVirt.padBottom} colSpan={Math.max(1, visibleColumns.length)} />
+                  <VirtPad
+                    height={listVirt.padBottom}
+                    colSpan={Math.max(1, visibleColumns.length)}
+                  />
                 </>
               ) : (
                 sort.sorted.map((row, idx) => {
@@ -426,7 +471,10 @@ export function SmartDataTable<T>({
                   return (
                     <tr
                       key={id}
-                      className={cn("border-b border-border/70 last:border-0", onRowClick && "cursor-pointer hover:bg-muted/40")}
+                      className={cn(
+                        "border-b border-border/70 last:border-0",
+                        onRowClick && "cursor-pointer hover:bg-muted/40",
+                      )}
                       data-focused={pointer.activeId === id ? "true" : undefined}
                       data-row-id={id}
                       aria-current={pointer.activeId === id ? "true" : undefined}
@@ -463,7 +511,11 @@ export function SmartDataTable<T>({
               {typeof footer === "function" ? footer(visibleIdSet) : footer}
             </tbody>
           </table>
-          {footnote ? <div className="border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">{footnote}</div> : null}
+          {footnote ? (
+            <div className="border-t border-border/60 px-4 py-3 text-xs text-muted-foreground">
+              {footnote}
+            </div>
+          ) : null}
         </div>
       )}
     </div>

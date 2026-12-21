@@ -1,5 +1,10 @@
 import { differenceInCalendarDays, parseISO, startOfWeek } from "date-fns";
-import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "../types";
+import {
+  resolveStatutoryToggles,
+  type FinanceData,
+  type PayPeriod,
+  type StatutoryToggles,
+} from "../types";
 import { accountBalance } from "../ledger";
 
 /** 2026 PH statutory tables (SSS Circular 2024-006 / RA 11199, PhilHealth 5%, HDMF Circular 460, TRAIN Annex E). Not a filing engine. */
@@ -62,7 +67,11 @@ export function monthlyFromPeriod(periodCents: number, period: PayPeriod): numbe
 }
 
 /** Salary paycheck for this period (hourly is 0 — hours are entered on the slip). */
-export function periodPayAmount(rateCents: number, period: PayPeriod, payType: "salary" | "hourly"): number {
+export function periodPayAmount(
+  rateCents: number,
+  period: PayPeriod,
+  payType: "salary" | "hourly",
+): number {
   if (payType === "hourly") return 0;
   return periodShare(rateCents, period);
 }
@@ -121,7 +130,9 @@ function share(monthly: number, period: PayPeriod): number {
   return periodShare(monthly, period);
 }
 
-export type PhStatutorySelection = Partial<Pick<StatutoryToggles, "phSss" | "phPhilhealth" | "phPagibig" | "phBir">>;
+export type PhStatutorySelection = Partial<
+  Pick<StatutoryToggles, "phSss" | "phPhilhealth" | "phPagibig" | "phBir">
+>;
 
 export function computePhPayroll(input: {
   gross: number;
@@ -192,10 +203,15 @@ export function payrollRemittance(data: FinanceData, asOf?: string) {
   };
 }
 
-export function remittanceIsEmpty(
-  p: ReturnType<typeof payrollRemittance>,
-): boolean {
-  return p.sss === 0 && p.philhealth === 0 && p.pagibig === 0 && p.wht === 0 && p.other === 0 && p.employer === 0;
+export function remittanceIsEmpty(p: ReturnType<typeof payrollRemittance>): boolean {
+  return (
+    p.sss === 0 &&
+    p.philhealth === 0 &&
+    p.pagibig === 0 &&
+    p.wht === 0 &&
+    p.other === 0 &&
+    p.employer === 0
+  );
 }
 
 export type RosterStatutoryRow = {
@@ -252,7 +268,12 @@ export function rosterStatutoryEstimate(data: FinanceData): RosterStatutoryEstim
     const period = emp.payPeriod ?? "monthly";
     const periodGross = periodPayAmount(emp.rate, period, "salary");
     const parts = computePhPayroll({ gross: periodGross, period, statutory, items: toggles });
-    const monthlyParts = computePhPayroll({ gross: emp.rate, period: "monthly", statutory, items: toggles });
+    const monthlyParts = computePhPayroll({
+      gross: emp.rate,
+      period: "monthly",
+      statutory,
+      items: toggles,
+    });
     rows.push({
       employeeId: emp.id,
       name: emp.name,
@@ -268,7 +289,9 @@ export function rosterStatutoryEstimate(data: FinanceData): RosterStatutoryEstim
   return { rows, monthly, period: periodTotal, skippedHourly };
 }
 
-export function rosterStatutoryCsvRows(est: RosterStatutoryEstimate): Array<Record<string, string | number>> {
+export function rosterStatutoryCsvRows(
+  est: RosterStatutoryEstimate,
+): Array<Record<string, string | number>> {
   const rows: Array<Record<string, string | number>> = est.rows.map((r) => ({
     Employee: r.name,
     Period: r.period,
@@ -308,7 +331,7 @@ export function samePayPeriod(aIso: string, bIso: string, period: PayPeriod): bo
   if (!/^\d{4}-\d{2}-\d{2}$/.test(aIso) || !/^\d{4}-\d{2}-\d{2}$/.test(bIso)) return false;
   if (period === "semimonthly") {
     if (aIso.slice(0, 7) !== bIso.slice(0, 7)) return false;
-    return (Number(aIso.slice(8, 10)) <= 15) === (Number(bIso.slice(8, 10)) <= 15);
+    return Number(aIso.slice(8, 10)) <= 15 === Number(bIso.slice(8, 10)) <= 15;
   }
   if (period === "weekly") {
     const wa = startOfWeek(parseISO(aIso), { weekStartsOn: 1 }).getTime();
@@ -333,7 +356,11 @@ export function salariedPayAlreadyPosted(data: FinanceData, date: string): boole
   return activeSalaried.every((emp) => employeePayAlreadyPosted(data, emp.id, date));
 }
 
-export function employeePayAlreadyPosted(data: FinanceData, employeeId: string, date: string): boolean {
+export function employeePayAlreadyPosted(
+  data: FinanceData,
+  employeeId: string,
+  date: string,
+): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
   const emp = (data.employees ?? []).find((e) => e.id === employeeId);
   const period: PayPeriod = emp?.payPeriod ?? "monthly";

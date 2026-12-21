@@ -5,7 +5,10 @@ export function DragHandle({ enabled, className }: { enabled: boolean; className
   if (!enabled) return null;
   return (
     <span
-      className={cn("inline-flex cursor-grab text-muted-foreground active:cursor-grabbing", className)}
+      className={cn(
+        "inline-flex cursor-grab text-muted-foreground active:cursor-grabbing",
+        className,
+      )}
       aria-label="Drag to reorder"
     >
       <GripVertical className="size-4" />

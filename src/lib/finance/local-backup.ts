@@ -46,7 +46,11 @@ function getDb(dbName = DB_NAME): Promise<IDBDatabase> {
   return pending;
 }
 
-function idbOp<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest, dbName = DB_NAME): Promise<T> {
+function idbOp<T>(
+  mode: IDBTransactionMode,
+  fn: (store: IDBObjectStore) => IDBRequest,
+  dbName = DB_NAME,
+): Promise<T> {
   return getDb(dbName).then(
     (db) =>
       new Promise((resolve, reject) => {
@@ -134,7 +138,11 @@ export function hasSubstantiveBooks(data: FinanceData | null | undefined): boole
 }
 
 /** One timestamped snapshot per company. Survives Remove company / Remove sample / Start blank. */
-export async function writeLocalBackup(id: string, data: FinanceData, force = false): Promise<void> {
+export async function writeLocalBackup(
+  id: string,
+  data: FinanceData,
+  force = false,
+): Promise<void> {
   if (typeof indexedDB === "undefined" || !id || !data?.settings) return;
   const run = backupQueue.then(async () => {
     if (!force && lastCompanyRef.get(id) === data) return;
@@ -179,7 +187,9 @@ export async function writeLocalBackups(companies: Record<string, FinanceData>):
     const db = await getDb();
     // Pre-check any blank company in changed so Start blank never overwrites a real prior copy.
     const skipBlankIds = new Set<string>();
-    const blankCandidates = changed.filter(([, data]) => !hasSubstantiveBooks(data)).map(([id]) => id);
+    const blankCandidates = changed
+      .filter(([, data]) => !hasSubstantiveBooks(data))
+      .map(([id]) => id);
     if (blankCandidates.length > 0) {
       await new Promise<void>((resolve) => {
         try {
@@ -249,7 +259,11 @@ export async function listLocalBackups(): Promise<LocalCopy[]> {
     const rows = await idbOp<unknown[]>("readonly", (store) => store.getAll());
     const current = (rows ?? []).map(asCopy).filter((row): row is LocalCopy => Boolean(row));
     if (current.length > 0 || !(await hasLegacyDb())) return current;
-    const legacyRows = await idbOp<unknown[]>("readonly", (store) => store.getAll(), LEGACY_DB_NAME);
+    const legacyRows = await idbOp<unknown[]>(
+      "readonly",
+      (store) => store.getAll(),
+      LEGACY_DB_NAME,
+    );
     return (legacyRows ?? []).map(asCopy).filter((row): row is LocalCopy => Boolean(row));
   } catch {
     return [];

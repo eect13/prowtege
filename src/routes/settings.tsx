@@ -7,7 +7,20 @@ import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/
 import { useListView } from "@/components/view-toggle";
 import { CardGrid } from "@/components/doc-cards";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Building2, Calculator, Copy, HardDrive, HelpCircle, Pencil, Play, Plus, Printer, Repeat, SlidersHorizontal, Trash2 } from "lucide-react";
+import {
+  Building2,
+  Calculator,
+  Copy,
+  HardDrive,
+  HelpCircle,
+  Pencil,
+  Play,
+  Plus,
+  Printer,
+  Repeat,
+  SlidersHorizontal,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
 import { CardMoreButton } from "@/components/card-actions";
@@ -46,30 +59,74 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { OptionsDescMore } from "@/components/options-desc-more";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { canPickBackupFolder, chooseBackupFolder, clearBackupFolder, getBackupFolderName, hydrateBackupFolder, saveCompanyFilePreferFolder, useBackupFolderName } from "@/lib/finance/backup-folder";
-import { backupPayload, consumeLastAndroidSaveLocation, hasAndroidBridge, isMobileOrAndroid, saveCompanyFile } from "@/lib/finance/export";
+import { backupFreshness } from "@/lib/finance/backup-freshness";
+import {
+  canPickBackupFolder,
+  chooseBackupFolder,
+  clearBackupFolder,
+  getBackupFolderName,
+  hydrateBackupFolder,
+  saveCompanyFilePreferFolder,
+  useBackupFolderName,
+} from "@/lib/finance/backup-folder";
+import {
+  backupPayload,
+  consumeLastAndroidSaveLocation,
+  hasAndroidBridge,
+  isMobileOrAndroid,
+  saveCompanyFile,
+} from "@/lib/finance/export";
 import { listLocalBackups, readLocalBackup } from "@/lib/finance/local-backup";
-import { isOutdatedPacificHarborSample, SAMPLE_COMPANY_ID } from "@/lib/finance/seed";
+import { isOutdatedPacificHarborSample, SAMPLE_COMPANY_ID } from "@/lib/finance/empty-books";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatDate, formatMoney, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
 import { useEntrySort } from "@/lib/finance/sort";
 import { UNDO_MAX, getActiveBooks, useFinanceData, useFinanceStore } from "@/lib/finance/store";
 import { browserStorage, countEntries, formatBytes, jsonSize } from "@/lib/finance/storage-usage";
-import { archiveClosedYear, packAfterConfirmedSave, parseYearArchive, yearArchiveFilename, yearArchivePayload } from "@/lib/finance/year-archive";
+import {
+  archiveClosedYear,
+  packAfterConfirmedSave,
+  parseYearArchive,
+  yearArchiveFilename,
+  yearArchivePayload,
+} from "@/lib/finance/year-archive";
 import { newId } from "@/lib/finance/ids";
-import { COUNTRY_TAX_PACKS, CURRENCIES, EMPTY_VENDOR, countryTaxPackForCurrency, settingsPatchForCountryPack, withModule, type RecurringItem } from "@/lib/finance/types";
+import {
+  COUNTRY_TAX_PACKS,
+  CURRENCIES,
+  EMPTY_VENDOR,
+  countryTaxPackForCurrency,
+  settingsPatchForCountryPack,
+  withModule,
+  type RecurringItem,
+} from "@/lib/finance/types";
 import { useShallow } from "zustand/react/shallow";
 import { AppearancePicker } from "@/components/theme-toggle";
 import { FULL_STEP_COUNT, QUICK_STEP_COUNT, openTutorial } from "@/components/app-tutorial";
-import { DisplayZoomSettings, ListTypeSettings, DateFormatSettings } from "@/components/ui-zoom-controls";
+import {
+  DisplayZoomSettings,
+  ListTypeSettings,
+  DateFormatSettings,
+} from "@/components/ui-zoom-controls";
 import { useListAlignMode, useStickyHeader } from "@/lib/list-prefs";
 import { nativeCheckpointDb, nativeDbInfo, type NativeDbInfo } from "@/lib/finance/native-db";
 import { usePersistStatus, withBusyStatus } from "@/lib/finance/persist-status";
 import { isTauriRuntime, runtimeDevicePhrase, runtimePlatformTag } from "@/lib/runtime";
 import { usePhoneUi } from "@/lib/phone-layout";
-import { findShortcutLabel, isApplePlatform, redoShortcutLabel, undoShortcutLabel } from "@/lib/hotkey";
+import {
+  findShortcutLabel,
+  isApplePlatform,
+  redoShortcutLabel,
+  undoShortcutLabel,
+} from "@/lib/hotkey";
 
 export const Route = createFileRoute("/settings")({ component: SettingsPage });
 
@@ -85,7 +142,11 @@ function ListDisplayPrefsRows() {
             Smart Gestalt (left text, right money, center badges/dates) or center all columns.
           </p>
         </div>
-        <div className="mx-auto inline-flex shrink-0 rounded-full border border-border/70 bg-muted p-0.5 sm:mx-0" role="group" aria-label="Default table alignment">
+        <div
+          className="mx-auto inline-flex shrink-0 rounded-full border border-border/70 bg-muted p-0.5 sm:mx-0"
+          role="group"
+          aria-label="Default table alignment"
+        >
           {(["smart", "center"] as const).map((mode) => (
             <button
               key={mode}
@@ -111,7 +172,11 @@ function ListDisplayPrefsRows() {
             Keep toolbars and table column headers pinned while scrolling lists.
           </p>
         </div>
-        <Switch checked={stickyHeader} onCheckedChange={setStickyHeader} aria-label="Sticky headers" />
+        <Switch
+          checked={stickyHeader}
+          onCheckedChange={setStickyHeader}
+          aria-label="Sticky headers"
+        />
       </div>
     </>
   );
@@ -125,12 +190,42 @@ const OPTIONS_CATEGORIES: Array<{
   desc: string;
   icon: typeof Building2;
 }> = [
-  { id: "general", label: "Company & sample", desc: "Profile, multi-company & 5-year sample", icon: Building2 },
-  { id: "display", label: "Display & lists", desc: "Theme, zoom, date format, tables", icon: SlidersHorizontal },
-  { id: "tax", label: "Tax & modules", desc: "Currency, packs, FX & payroll stubs", icon: Calculator },
-  { id: "backup", label: "Backup, close & DB", desc: "JSON, period lock & SQLite WAL", icon: HardDrive },
-  { id: "recurring", label: "Recurring", desc: "Scheduled bills, checks & due queue", icon: Repeat },
-  { id: "help", label: "Tutorial & shortcuts", desc: "Floating Coach Dock & chords", icon: HelpCircle },
+  {
+    id: "general",
+    label: "Company & sample",
+    desc: "Profile, multi-company & 5-year sample",
+    icon: Building2,
+  },
+  {
+    id: "display",
+    label: "Display & lists",
+    desc: "Theme, zoom, date format, tables",
+    icon: SlidersHorizontal,
+  },
+  {
+    id: "tax",
+    label: "Tax & modules",
+    desc: "Currency, packs, FX & payroll stubs",
+    icon: Calculator,
+  },
+  {
+    id: "backup",
+    label: "Backup, close & DB",
+    desc: "JSON, period lock & SQLite WAL",
+    icon: HardDrive,
+  },
+  {
+    id: "recurring",
+    label: "Recurring",
+    desc: "Scheduled bills, checks & due queue",
+    icon: Repeat,
+  },
+  {
+    id: "help",
+    label: "Tutorial & shortcuts",
+    desc: "Floating Coach Dock & chords",
+    icon: HelpCircle,
+  },
 ];
 
 function categoryForOptionsHash(hash: string): OptionsCategory | null {
@@ -189,16 +284,37 @@ function KeyboardOrTipsCard() {
       <Card id="opt-tips" className="scroll-mt-16">
         <CardHeader>
           <CardTitle>Gestures & tips</CardTitle>
-          <CardDescription>Touch-friendly — keyboard chords live on desktop Options.</CardDescription>
+          <CardDescription>
+            Touch-friendly — keyboard chords live on desktop Options.
+          </CardDescription>
         </CardHeader>
         <CardContent>
           <ul className="options-tips-list">
-            <li>Tap a row or card to open and edit — reconciled entries lock financial fields (only Memo stays editable until undone in Reconcile).</li>
-            <li>In <strong>Register</strong>, tap <strong>+ Post</strong> for fast 3-tab cash entry (<strong>Out</strong>, <strong>In</strong>, <strong>Transfer</strong>), with explicit <strong>Check</strong>, <strong>Expense</strong>, and <strong>Pay Bill</strong> modes.</li>
-            <li>Change the active <strong>Period</strong> anytime from the bar below the header (synced across lists and reports).</li>
-            <li>Find, display zoom, export, theme, and tutorial are under <strong>More</strong> in the header.</li>
-            <li>Long-press a column header to align left / center / right (Smart Gestalt defaults apply).</li>
-            <li>Tap <strong>⋯</strong> or long-press a card for actions (Open, Copy, Delete), or toggle <strong>Sticky headers</strong> in View or Options → Display.</li>
+            <li>
+              Tap a row or card to open and edit — reconciled entries lock financial fields (only
+              Memo stays editable until undone in Reconcile).
+            </li>
+            <li>
+              In <strong>Register</strong>, tap <strong>+ Post</strong> for fast 3-tab cash entry (
+              <strong>Out</strong>, <strong>In</strong>, <strong>Transfer</strong>), with explicit{" "}
+              <strong>Check</strong>, <strong>Expense</strong>, and <strong>Pay Bill</strong> modes.
+            </li>
+            <li>
+              Change the active <strong>Period</strong> anytime from the bar below the header
+              (synced across lists and reports).
+            </li>
+            <li>
+              Find, display zoom, export, theme, and tutorial are under <strong>More</strong> in the
+              header.
+            </li>
+            <li>
+              Long-press a column header to align left / center / right (Smart Gestalt defaults
+              apply).
+            </li>
+            <li>
+              Tap <strong>⋯</strong> or long-press a card for actions (Open, Copy, Delete), or
+              toggle <strong>Sticky headers</strong> in View or Options → Display.
+            </li>
             <li>Pinch to zoom the whole app (or Options → Display zoom).</li>
           </ul>
         </CardContent>
@@ -211,14 +327,18 @@ function KeyboardOrTipsCard() {
       <CardHeader>
         <CardTitle>Keyboard shortcuts</CardTitle>
         <OptionsDescMore>
-          Shortcuts that work in the app today. List focus needs a click on the table first. Undo/redo skip when you are typing in a field.
+          Shortcuts that work in the app today. List focus needs a click on the table first.
+          Undo/redo skip when you are typing in a field.
         </OptionsDescMore>
       </CardHeader>
       <CardContent className="grid gap-4">
         <div>
           <h2 className="options-shortcut-heading">General</h2>
           <div className="grid gap-1.5">
-            <ShortcutRow keys={findChord} label="Find transaction (SQLite FTS5 on Desktop & Android)" />
+            <ShortcutRow
+              keys={findChord}
+              label="Find transaction (SQLite FTS5 on Desktop & Android)"
+            />
             <ShortcutRow keys={undoChord} label="Undo last change" />
             <ShortcutRow keys={redoChord} label="Redo" />
           </div>
@@ -241,7 +361,10 @@ function KeyboardOrTipsCard() {
             <ShortcutRow keys="↑ / ↓" label="Move focused row" />
             <ShortcutRow keys="Enter" label="Open / edit focused row" />
             <ShortcutRow keys="Space" label="Tick / untick (Register & Reconcile)" />
-            <ShortcutRow keys="Right-click / long-press / Shift+F10" label="Align column (Smart Gestalt defaults; prefs persist)" />
+            <ShortcutRow
+              keys="Right-click / long-press / Shift+F10"
+              label="Align column (Smart Gestalt defaults; prefs persist)"
+            />
           </div>
         </div>
         <div>
@@ -288,7 +411,6 @@ function OptionsSwitchRow({
     </div>
   );
 }
-
 
 function DecimalNumberInput({
   value,
@@ -337,10 +459,12 @@ function BlurCommitInput({
   value,
   onCommit,
   type,
+  placeholder,
 }: {
   value: string;
   onCommit: (next: string) => void;
   type?: string;
+  placeholder?: string;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => {
@@ -349,6 +473,7 @@ function BlurCommitInput({
   return (
     <Input
       type={type}
+      placeholder={placeholder}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
@@ -362,10 +487,12 @@ function BlurCommitTextarea({
   value,
   onCommit,
   rows = 2,
+  placeholder,
 }: {
   value: string;
   onCommit: (next: string) => void;
   rows?: number;
+  placeholder?: string;
 }) {
   const [draft, setDraft] = useState(value);
   useEffect(() => {
@@ -374,6 +501,7 @@ function BlurCommitTextarea({
   return (
     <Textarea
       rows={rows}
+      placeholder={placeholder}
       value={draft}
       onChange={(e) => setDraft(e.target.value)}
       onBlur={() => {
@@ -398,7 +526,9 @@ function SettingsPage() {
   /** When applying a country tax pack, also set home currency to the pack’s currency. */
   const [updateCurrencyWithPack, setUpdateCurrencyWithPack] = useState(true);
   const [activeCategory, setActiveCategory] = useState<OptionsCategory>(
-    () => categoryForOptionsHash(typeof window !== "undefined" ? window.location.hash : "") ?? "general",
+    () =>
+      categoryForOptionsHash(typeof window !== "undefined" ? window.location.hash : "") ??
+      "general",
   );
   const { order, companies, activeId, switchCompany, addCompany, removeCompany } = useFinanceStore(
     useShallow((s) => ({
@@ -412,7 +542,11 @@ function SettingsPage() {
   );
   const [newOpen, setNewOpen] = useState(false);
   const [booksConfirm, setBooksConfirm] = useState<
-    { kind: "blank" } | { kind: "reload" } | { kind: "restore" } | { kind: "drop"; id: string } | null
+    | { kind: "blank" }
+    | { kind: "reload" }
+    | { kind: "restore" }
+    | { kind: "drop"; id: string }
+    | null
   >(null);
   const [localStamp, setLocalStamp] = useState<string | null>(null);
   const [backupStampTick, setBackupStampTick] = useState(0);
@@ -421,7 +555,6 @@ function SettingsPage() {
   const sampleMissing = !sampleBooks;
   const sampleOutdated = !!sampleBooks && isOutdatedPacificHarborSample(sampleBooks);
   const sampleNeedsReload = sampleMissing || sampleOutdated;
-
 
   useEffect(() => {
     function syncFromHash() {
@@ -443,7 +576,10 @@ function SettingsPage() {
     let alive = true;
     (async () => {
       const mine = await readLocalBackup(activeId);
-      const stamp = mine?.savedAt ?? (await listLocalBackups()).sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0]?.savedAt ?? null;
+      const stamp =
+        mine?.savedAt ??
+        (await listLocalBackups()).sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0]?.savedAt ??
+        null;
       if (alive) setLocalStamp(stamp);
     })();
     return () => {
@@ -452,9 +588,16 @@ function SettingsPage() {
   }, [activeId, backupStampTick]);
 
   return (
-    <AppShell title="Options" description="Company profile, display, currency and tax, multi-company files, backups, and local storage. Changes apply to the open company unless noted.">
+    <AppShell
+      title="Options"
+      description="Company profile, display, currency and tax, multi-company files, backups, and local storage. Changes apply to the open company unless noted."
+    >
       <div className="options-console">
-        <nav className="options-nav-mobile no-print" aria-label="Options categories" data-coach="options-nav">
+        <nav
+          className="options-nav-mobile no-print"
+          aria-label="Options categories"
+          data-coach="options-nav"
+        >
           {OPTIONS_CATEGORIES.map((cat) => {
             const Icon = cat.icon;
             const active = activeCategory === cat.id;
@@ -473,7 +616,11 @@ function SettingsPage() {
           })}
         </nav>
 
-        <aside className="options-nav-desktop no-print" aria-label="Options categories" data-coach="options-nav">
+        <aside
+          className="options-nav-desktop no-print"
+          aria-label="Options categories"
+          data-coach="options-nav"
+        >
           {OPTIONS_CATEGORIES.map((cat) => {
             const Icon = cat.icon;
             const active = activeCategory === cat.id;
@@ -488,7 +635,14 @@ function SettingsPage() {
                 <Icon className="size-4 shrink-0" />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate">{cat.label}</span>
-                  <span className={cn("block truncate text-[11px] font-normal", active ? "text-primary-foreground/85" : "text-muted-foreground")}>{cat.desc}</span>
+                  <span
+                    className={cn(
+                      "block truncate text-[11px] font-normal",
+                      active ? "text-primary-foreground/85" : "text-muted-foreground",
+                    )}
+                  >
+                    {cat.desc}
+                  </span>
                 </span>
               </button>
             );
@@ -501,7 +655,9 @@ function SettingsPage() {
               <Card className="options-desktop-only">
                 <CardHeader>
                   <CardTitle>Switch company</CardTitle>
-                  <OptionsDescMore>Pick which company&apos;s books you are working in. Same control as the top bar.</OptionsDescMore>
+                  <OptionsDescMore>
+                    Pick which company&apos;s books you are working in. Same control as the top bar.
+                  </OptionsDescMore>
                 </CardHeader>
                 <CardContent>
                   <CompanySwitcher className="w-full rounded-xl border border-border bg-muted/60 px-2" />
@@ -512,7 +668,8 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Company files</CardTitle>
                   <OptionsDescMore>
-                    Each company has its own banks and books. The Pacific Harbor sample can be removed — Reload sample brings it back.
+                    Each company has its own banks and books. The Pacific Harbor sample can be
+                    removed — Reload sample brings it back.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-2">
@@ -520,7 +677,10 @@ function SettingsPage() {
                     const label = companies[id]?.settings.companyName ?? "Company";
                     const on = id === activeId;
                     return (
-                      <div key={id} className="flex min-h-11 items-center gap-2 rounded-xl bg-muted/70 px-3 py-2">
+                      <div
+                        key={id}
+                        className="flex min-h-11 items-center gap-2 rounded-xl bg-muted/70 px-3 py-2"
+                      >
                         <button
                           type="button"
                           className="min-w-0 flex-1 text-left text-sm font-medium"
@@ -530,9 +690,15 @@ function SettingsPage() {
                           {id === SAMPLE_COMPANY_ID ? (
                             <span className="ml-1 font-normal text-muted-foreground">sample</span>
                           ) : null}
-                          {on ? <span className="ml-1 font-normal text-muted-foreground">· open</span> : null}
+                          {on ? (
+                            <span className="ml-1 font-normal text-muted-foreground">· open</span>
+                          ) : null}
                         </button>
-                        <Button size="sm" variant="ghost" onClick={() => setBooksConfirm({ kind: "drop", id })}>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setBooksConfirm({ kind: "drop", id })}
+                        >
                           Remove
                         </Button>
                       </div>
@@ -546,10 +712,15 @@ function SettingsPage() {
                       {sampleMissing
                         ? `Pacific Harbor sample is not in ${runtimeDevicePhrase()}.`
                         : `${runtimeDevicePhrase()} still has the smaller Pacific Harbor sample.`}{" "}
-                      <a href="#opt-sample" className="font-medium text-foreground underline-offset-2 hover:underline">
+                      <a
+                        href="#opt-sample"
+                        className="font-medium text-foreground underline-offset-2 hover:underline"
+                      >
                         Reload sample
                       </a>{" "}
-                      for the 5-year sample (2022–2026: reconciled & closed through Nov 2026 with live Dec 2026 activity, 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK).
+                      for the 5-year sample (2022–2026: reconciled & closed through Nov 2026 with
+                      live Dec 2026 activity, 100 customers, 50 vendors, 30 employees, 5 banks + 5
+                      -SK).
                     </p>
                   ) : null}
                 </CardContent>
@@ -558,23 +729,54 @@ function SettingsPage() {
               <Card id="opt-profile" className="scroll-mt-16 xl:col-span-2">
                 <CardHeader>
                   <CardTitle>Company profile</CardTitle>
-                  <OptionsDescMore>Printed on invoices and the register for the company you are in.</OptionsDescMore>
+                  <OptionsDescMore>
+                    Printed on invoices and the register for the company you are in.
+                  </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-4">
                   <Field label="Name">
-                    <BlurCommitInput value={settings.companyName} onCommit={(companyName) => updateSettings({ companyName })} />
+                    <BlurCommitInput
+                      value={settings.companyName}
+                      onCommit={(companyName) => updateSettings({ companyName })}
+                    />
                   </Field>
                   <Field label="Address">
-                    <BlurCommitTextarea rows={2} value={settings.companyAddress} onCommit={(companyAddress) => updateSettings({ companyAddress })} />
+                    <BlurCommitTextarea
+                      rows={2}
+                      value={settings.companyAddress}
+                      onCommit={(companyAddress) => updateSettings({ companyAddress })}
+                    />
                   </Field>
                   <div className="grid gap-4 sm:grid-cols-2">
                     <Field label="Phone">
-                      <BlurCommitInput value={settings.companyPhone} onCommit={(companyPhone) => updateSettings({ companyPhone })} />
+                      <BlurCommitInput
+                        value={settings.companyPhone}
+                        onCommit={(companyPhone) => updateSettings({ companyPhone })}
+                      />
                     </Field>
                     <Field label="Email">
-                      <BlurCommitInput type="email" value={settings.companyEmail} onCommit={(companyEmail) => updateSettings({ companyEmail })} />
+                      <BlurCommitInput
+                        type="email"
+                        value={settings.companyEmail}
+                        onCommit={(companyEmail) => updateSettings({ companyEmail })}
+                      />
                     </Field>
                   </div>
+                  <Field label="Tax ID / TIN (optional)">
+                    <BlurCommitInput
+                      value={settings.companyTaxId ?? ""}
+                      placeholder="e.g. TIN 123-456-789-000, VAT #, EIN, ABN, or UEN"
+                      onCommit={(companyTaxId) => updateSettings({ companyTaxId })}
+                    />
+                  </Field>
+                  <Field label="Invoice payment instructions (optional)">
+                    <BlurCommitTextarea
+                      rows={3}
+                      value={settings.paymentInstructions ?? ""}
+                      placeholder="e.g. Bank transfer to BDO Checking #0012-3456-7890 (Account Name: Your Company)"
+                      onCommit={(paymentInstructions) => updateSettings({ paymentInstructions })}
+                    />
+                  </Field>
                 </CardContent>
               </Card>
 
@@ -582,7 +784,14 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Sample data</CardTitle>
                   <OptionsDescMore>
-                    Pacific Harbor Trading is the default sample (5 years: 2022–2026 reconciled & closed through Nov 2026 with live Dec 2026 activity, 100 customers, 50 vendors, 30 employees, 5 banks + 5 -SK safekeeping accounts, grouped check receipts, and VATable recurring schedules). Reload sample replaces that file with the latest demo. Remove sample deletes that file locally — a blank company takes its place if it was the only one. Restore last local copy brings the last automatic snapshot back without Reload sample. Start blank clears the company you are in, not the others.
+                    Pacific Harbor Trading is the default sample (5 years: 2022–2026 reconciled &
+                    closed through Nov 2026 with live Dec 2026 activity, 100 customers, 50 vendors,
+                    30 employees, 5 banks + 5 -SK safekeeping accounts, grouped check receipts, and
+                    VATable recurring schedules). Reload sample replaces that file with the latest
+                    demo. Remove sample deletes that file locally — a blank company takes its place
+                    if it was the only one. Restore last local copy brings the last automatic
+                    snapshot back without Reload sample. Start blank clears the company you are in,
+                    not the others.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-3">
@@ -604,7 +813,10 @@ function SettingsPage() {
                       Reload sample
                     </Button>
                     {order.includes(SAMPLE_COMPANY_ID) ? (
-                      <Button variant="ghost" onClick={() => setBooksConfirm({ kind: "drop", id: SAMPLE_COMPANY_ID })}>
+                      <Button
+                        variant="ghost"
+                        onClick={() => setBooksConfirm({ kind: "drop", id: SAMPLE_COMPANY_ID })}
+                      >
                         Remove sample
                       </Button>
                     ) : null}
@@ -620,8 +832,9 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Display / Formatting</CardTitle>
                   <OptionsDescMore>
-                    Appearance, display zoom, type size, and date format apply on every tab. Zoom stays on this device; type size
-                    and date format are stored with the company file along with thousand separators and decimal places.
+                    Appearance, display zoom, type size, and date format apply on every tab. Zoom
+                    stays on this device; type size and date format are stored with the company file
+                    along with thousand separators and decimal places.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-4">
@@ -664,7 +877,8 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Entry lists</CardTitle>
                   <OptionsDescMore>
-                    Sort by clicking column headers on every register. Drag-and-drop is optional and off by default.
+                    Sort by clicking column headers on every register. Drag-and-drop is optional and
+                    off by default.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent>
@@ -689,7 +903,11 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Interactive Coach Dock</CardTitle>
                   <OptionsDescMore>
-                    Non-blocking Floating Coach Dock ({QUICK_STEP_COUNT}-step Quick Tour or {FULL_STEP_COUNT}-step Full Guide covering per-bank -SK safekeeping, configurable Cash Calendar, QuickBooks DateInput + Tab autofill, Daily Bank Balances matrix, and Reconcile). Stays visible while you click through routes. Replay anytime.
+                    Non-blocking Floating Coach Dock ({QUICK_STEP_COUNT}-step Quick Tour or{" "}
+                    {FULL_STEP_COUNT}-step Full Guide covering per-bank -SK safekeeping,
+                    configurable Cash Calendar, QuickBooks DateInput + Tab autofill, Daily Bank
+                    Balances matrix, and Reconcile). Stays visible while you click through routes.
+                    Replay anytime.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="flex flex-wrap gap-2">
@@ -712,8 +930,9 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Currency and tax</CardTitle>
                   <OptionsDescMore>
-                    One home currency for now. Country packs fill a common default tax rate — they are starting points, not
-                    legal advice. Confirm current rates with your accountant or tax authority.
+                    One home currency for now. Country packs fill a common default tax rate — they
+                    are starting points, not legal advice. Confirm current rates with your
+                    accountant or tax authority.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-4">
@@ -740,11 +959,15 @@ function SettingsPage() {
                       </SelectContent>
                     </Select>
                     <p className="mt-1.5 text-xs text-muted-foreground">
-                      Unlocked anytime. Changes display currency symbol and tax pack defaults only; existing recorded numeric amounts stay unchanged (no FX conversion).
+                      Unlocked anytime. Changes display currency symbol and tax pack defaults only;
+                      existing recorded numeric amounts stay unchanged (no FX conversion).
                     </p>
                   </Field>
                   <Field label="Country / tax defaults">
-                    <Select value={countryPackId || "__none__"} onValueChange={(v) => setCountryPackId(v === "__none__" ? "" : v)}>
+                    <Select
+                      value={countryPackId || "__none__"}
+                      onValueChange={(v) => setCountryPackId(v === "__none__" ? "" : v)}
+                    >
                       <SelectTrigger>
                         <SelectValue placeholder="Choose a country pack…" />
                       </SelectTrigger>
@@ -769,7 +992,10 @@ function SettingsPage() {
                           <>
                             <p className="text-xs text-muted-foreground">{pack.note}</p>
                             <p className="text-xs text-muted-foreground">
-                              Apply turns this pack’s tax &amp; payroll modules on and turns other region packs off (PH / US / SG / AU / UK). Multi-currency is unchanged. VAT/GST packs also enable the generic VAT workbook when that matches the pack.
+                              Apply turns this pack’s tax &amp; payroll modules on and turns other
+                              region packs off (PH / US / SG / AU / UK). Multi-currency is
+                              unchanged. VAT/GST packs also enable the generic VAT workbook when
+                              that matches the pack.
                             </p>
                             <OptionsSwitchRow
                               title="Also update home currency"
@@ -790,7 +1016,8 @@ function SettingsPage() {
                               variant="secondary"
                               className="w-fit"
                               onClick={() => {
-                                const willUpdateCurrency = canChangeCurrency && updateCurrencyWithPack;
+                                const willUpdateCurrency =
+                                  canChangeCurrency && updateCurrencyWithPack;
                                 const patch: Parameters<typeof updateSettings>[0] = {
                                   taxEnabled: pack.taxEnabled,
                                   defaultTaxRate: pack.defaultTaxRate,
@@ -806,7 +1033,9 @@ function SettingsPage() {
                               }}
                             >
                               Apply tax defaults
-                              {canChangeCurrency && updateCurrencyWithPack ? ` + ${pack.currency}` : " (no currency update)"}
+                              {canChangeCurrency && updateCurrencyWithPack
+                                ? ` + ${pack.currency}`
+                                : " (no currency update)"}
                             </Button>
                           </>
                         );
@@ -817,7 +1046,10 @@ function SettingsPage() {
                     title="Enable VAT / sales tax"
                     hint="Turns on the VAT / sales tax controls and default rate across invoices, cash sales, bills, checks, and direct expenses."
                   >
-                    <Switch checked={settings.taxEnabled} onCheckedChange={(v) => updateSettings({ taxEnabled: v })} />
+                    <Switch
+                      checked={settings.taxEnabled}
+                      onCheckedChange={(v) => updateSettings({ taxEnabled: v })}
+                    />
                   </OptionsSwitchRow>
                   {settings.taxEnabled ? (
                     <Field label="Default tax %">
@@ -834,12 +1066,13 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Tax &amp; payroll modules</CardTitle>
                   <CardDescription>
-                    Worksheets and CSV for the books — not IRS, CPF Board, ATO, HMRC, or BIR eFiling.
+                    Worksheets and CSV for the books — not IRS, CPF Board, ATO, HMRC, or BIR
+                    eFiling.
                   </CardDescription>
                   <OptionsDescMore>
-                    Turn on modules for your country. Practical stubs for the books and accountant — not statutory filing
-                    engines. Toggles only hide UI and exports — they do not delete posted paychecks, balances, rates, or
-                    accounts.
+                    Turn on modules for your country. Practical stubs for the books and accountant —
+                    not statutory filing engines. Toggles only hide UI and exports — they do not
+                    delete posted paychecks, balances, rates, or accounts.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-4">
@@ -921,7 +1154,9 @@ function SettingsPage() {
                   >
                     <Switch
                       checked={settings.modules.multiCurrency}
-                      onCheckedChange={(v) => updateSettings(withModule(settings, "multiCurrency", v))}
+                      onCheckedChange={(v) =>
+                        updateSettings(withModule(settings, "multiCurrency", v))
+                      }
                     />
                   </OptionsSwitchRow>
                   {settings.modules.multiCurrency ? (
@@ -929,7 +1164,9 @@ function SettingsPage() {
                       <Field label="Secondary currency">
                         <Select
                           value={settings.secondaryCurrency || "__none__"}
-                          onValueChange={(v) => updateSettings({ secondaryCurrency: v === "__none__" ? "" : v })}
+                          onValueChange={(v) =>
+                            updateSettings({ secondaryCurrency: v === "__none__" ? "" : v })
+                          }
                         >
                           <SelectTrigger>
                             <SelectValue placeholder="None" />
@@ -945,19 +1182,24 @@ function SettingsPage() {
                         </Select>
                       </Field>
                       <p className="text-xs text-muted-foreground">
-                        Rate is units of To per 1 From (e.g. 1 USD = 56 PHP → From USD, To PHP, Rate 56). Latest rate on or before a
-                        document date is used.
+                        Rate is units of To per 1 From (e.g. 1 USD = 56 PHP → From USD, To PHP, Rate
+                        56). Latest rate on or before a document date is used.
                       </p>
                       <div className="grid gap-2">
                         {(settings.fxRates ?? []).map((row) => (
-                          <div key={row.id} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]">
+                          <div
+                            key={row.id}
+                            className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_1fr_auto]"
+                          >
                             <Input
                               value={row.from}
                               placeholder="From"
                               onChange={(e) =>
                                 updateSettings({
                                   fxRates: settings.fxRates.map((r) =>
-                                    r.id === row.id ? { ...r, from: e.target.value.toUpperCase() } : r,
+                                    r.id === row.id
+                                      ? { ...r, from: e.target.value.toUpperCase() }
+                                      : r,
                                   ),
                                 })
                               }
@@ -968,7 +1210,9 @@ function SettingsPage() {
                               onChange={(e) =>
                                 updateSettings({
                                   fxRates: settings.fxRates.map((r) =>
-                                    r.id === row.id ? { ...r, to: e.target.value.toUpperCase() } : r,
+                                    r.id === row.id
+                                      ? { ...r, to: e.target.value.toUpperCase() }
+                                      : r,
                                   ),
                                 })
                               }
@@ -979,7 +1223,9 @@ function SettingsPage() {
                               placeholder="Rate"
                               onCommit={(rate) =>
                                 updateSettings({
-                                  fxRates: settings.fxRates.map((r) => (r.id === row.id ? { ...r, rate } : r)),
+                                  fxRates: settings.fxRates.map((r) =>
+                                    r.id === row.id ? { ...r, rate } : r,
+                                  ),
                                 })
                               }
                             />
@@ -987,7 +1233,9 @@ function SettingsPage() {
                               value={row.asOf}
                               onChange={(asOf) =>
                                 updateSettings({
-                                  fxRates: settings.fxRates.map((r) => (r.id === row.id ? { ...r, asOf } : r)),
+                                  fxRates: settings.fxRates.map((r) =>
+                                    r.id === row.id ? { ...r, asOf } : r,
+                                  ),
                                 })
                               }
                               aria-label="FX rate as of date"
@@ -995,7 +1243,11 @@ function SettingsPage() {
                             <Button
                               type="button"
                               variant="outline"
-                              onClick={() => updateSettings({ fxRates: settings.fxRates.filter((r) => r.id !== row.id) })}
+                              onClick={() =>
+                                updateSettings({
+                                  fxRates: settings.fxRates.filter((r) => r.id !== row.id),
+                                })
+                              }
                             >
                               Remove
                             </Button>
@@ -1034,9 +1286,10 @@ function SettingsPage() {
                     </div>
                   ) : null}
                   <p className="text-xs text-muted-foreground">
-                    Defaults: PH on for PHP / Pacific Harbor; US payroll for USD; CPF for SGD; PAYG/BAS for AUD; PAYE
-                    for GBP; generic VAT when sales tax is already on. Off otherwise until you turn them on. Toggles
-                    hide UI — they do not delete posted paychecks, rates, or accounts.
+                    Defaults: PH on for PHP / Pacific Harbor; US payroll for USD; CPF for SGD;
+                    PAYG/BAS for AUD; PAYE for GBP; generic VAT when sales tax is already on. Off
+                    otherwise until you turn them on. Toggles hide UI — they do not delete posted
+                    paychecks, rates, or accounts.
                   </p>
                 </CardContent>
               </Card>
@@ -1050,11 +1303,13 @@ function SettingsPage() {
                 <CardHeader>
                   <CardTitle>Backup and restore</CardTitle>
                   <OptionsDescMore>
-                    This JSON is this company — banks, invoices, receipts, recon, close, and audit. There is no cloud sync;
-                    all books live locally in {runtimeDevicePhrase()}. Pick a backup folder on this computer so Save writes JSON
-                    there; otherwise it uses the save picker or a download. Save exports. Open loads a file as a new company
-                    alongside your existing companies and switches to it. Merge adds records that are not already here and leaves
-                    yours alone. Restore last local copy loads the local automatic snapshot kept on {runtimeDevicePhrase()}.
+                    This JSON is this company — banks, invoices, receipts, recon, close, and audit.
+                    There is no cloud sync; all books live locally in {runtimeDevicePhrase()}. Pick
+                    a backup folder on this computer so Save writes JSON there; otherwise it uses
+                    the save picker or a download. Save exports. Open loads a file as a new company
+                    alongside your existing companies and switches to it. Merge adds records that
+                    are not already here and leaves yours alone. Restore last local copy loads the
+                    local automatic snapshot kept on {runtimeDevicePhrase()}.
                   </OptionsDescMore>
                 </CardHeader>
                 <CardContent className="grid gap-4">
@@ -1065,12 +1320,13 @@ function SettingsPage() {
                       onClick={async () => {
                         setSavingFile(true);
                         try {
-                          const name = `prowtege-company-${new Date().toISOString().slice(0, 10)}.json`;
+                          const name = `prowtege-company-${todayIso()}.json`;
                           const how = await withBusyStatus(
                             "Saving company JSON…",
                             () => saveCompanyFilePreferFolder(name, backupPayload(data)),
                             { yieldFirst: !isMobileOrAndroid() },
                           );
+                          updateSettings({ lastBackupExportedAt: new Date().toISOString() });
                           const folder = getBackupFolderName();
                           const androidLoc = consumeLastAndroidSaveLocation();
                           if (how === "fallback-saved" || how === "fallback-downloaded") {
@@ -1103,13 +1359,25 @@ function SettingsPage() {
                     >
                       {savingFile ? "Saving…" : "Save company file"}
                     </Button>
-                    <Button variant="outline" onClick={() => fileRef.current?.click()} aria-label="Open company file — add as a new company">
+                    <Button
+                      variant="outline"
+                      onClick={() => fileRef.current?.click()}
+                      aria-label="Open company file — add as a new company"
+                    >
                       Open company file
                     </Button>
-                    <Button variant="outline" onClick={() => mergeRef.current?.click()} aria-label="Merge company file — add missing records">
+                    <Button
+                      variant="outline"
+                      onClick={() => mergeRef.current?.click()}
+                      aria-label="Merge company file — add missing records"
+                    >
                       Merge company file
                     </Button>
-                    <Button variant="outline" onClick={() => setBooksConfirm({ kind: "restore" })} disabled={!localStamp}>
+                    <Button
+                      variant="outline"
+                      onClick={() => setBooksConfirm({ kind: "restore" })}
+                      disabled={!localStamp}
+                    >
                       Restore last local copy
                     </Button>
                   </div>
@@ -1127,13 +1395,18 @@ function SettingsPage() {
                         const res = openCompanyFileAsNew(text);
                         setBackupStampTick((n) => n + 1);
                         if (res.kind === "workspace") {
-                          const activeName = res.names[res.addedIds.indexOf(res.activeId)] ?? res.names[0];
-                          toast.success(`Opened ${res.addedIds.length} companies from file. Switched to "${activeName}".`);
+                          const activeName =
+                            res.names[res.addedIds.indexOf(res.activeId)] ?? res.names[0];
+                          toast.success(
+                            `Opened ${res.addedIds.length} companies from file. Switched to "${activeName}".`,
+                          );
                         } else {
                           toast.success(`Opened "${res.names[0]}" as a new company.`);
                         }
                       } catch (err) {
-                        toast.error(err instanceof Error ? err.message : "Could not read that file.");
+                        toast.error(
+                          err instanceof Error ? err.message : "Could not read that file.",
+                        );
                       }
                     }}
                   />
@@ -1152,7 +1425,9 @@ function SettingsPage() {
                         if (added === 0 && skipped === 0) {
                           toast.info("Nothing new in that file.");
                         } else if (added === 0) {
-                          toast.info(`No new records merged — all ${skipped} ${skipped === 1 ? "record is" : "records are"} already here.`);
+                          toast.info(
+                            `No new records merged — all ${skipped} ${skipped === 1 ? "record is" : "records are"} already here.`,
+                          );
                         } else {
                           toast.success(
                             `Merged ${added} new record${added === 1 ? "" : "s"}${skipped ? ` · ${skipped} skipped` : ""}.`,
@@ -1163,11 +1438,25 @@ function SettingsPage() {
                       }
                     }}
                   />
-                  <p className="text-xs text-muted-foreground">
-                    {localStamp
-                      ? `Last local snapshot ${new Date(localStamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.`
-                      : `No local snapshot yet — post or save once and ${runtimeDevicePhrase()} will keep one.`}
-                  </p>
+                  {(() => {
+                    const bf = backupFreshness(settings.lastBackupExportedAt);
+                    return (
+                      <div className="grid gap-1 text-xs text-muted-foreground">
+                        <p
+                          className={bf.state === "stale" ? "font-medium text-warning" : undefined}
+                        >
+                          {bf.state === "never"
+                            ? "No manual JSON backup exported yet — save a copy to external storage periodically."
+                            : bf.tip}
+                        </p>
+                        <p>
+                          {localStamp
+                            ? `Last local snapshot ${new Date(localStamp).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}.`
+                            : `No local snapshot yet — post or save once and ${runtimeDevicePhrase()} will keep one.`}
+                        </p>
+                      </div>
+                    );
+                  })()}
                 </CardContent>
               </Card>
 
@@ -1249,7 +1538,7 @@ function SettingsPage() {
               startFresh();
               toast.success("Blank books. Add a bank to begin.");
             } else if (booksConfirm.kind === "reload") {
-              resetDemo();
+              await resetDemo();
               toast.success("Pacific Harbor 5-year sample reloaded.");
             } else if (booksConfirm.kind === "restore") {
               const result = await restoreLocalCopy();
@@ -1287,7 +1576,8 @@ function CloseBooksCard() {
       <CardHeader>
         <CardTitle>Close the month</CardTitle>
         <OptionsDescMore>
-          Rec every bank, post recurring, print the period pack, then lock — on Close. Reopen is a dated event.
+          Rec every bank, post recurring, print the period pack, then lock — on Close. Reopen is a
+          dated event.
         </OptionsDescMore>
       </CardHeader>
       <CardContent className="grid gap-4">
@@ -1394,7 +1684,10 @@ function RecurringCard() {
   const [recTaxRate, setRecTaxRate] = useState("0");
   const [recActive, setRecActive] = useState(true);
 
-  const activeBanks = useMemo(() => data.banks.filter((b) => !b.archived && !b.isSafekeeping), [data.banks]);
+  const activeBanks = useMemo(
+    () => data.banks.filter((b) => !b.archived && !b.isSafekeeping),
+    [data.banks],
+  );
   const realVendors = useMemo(
     () => data.vendors.filter((v) => !(v.notes || "").includes("Employee payee (")),
     [data.vendors],
@@ -1476,7 +1769,8 @@ function RecurringCard() {
         dayOfMonth: dayNum,
         nextDate: recNextDate,
         active: recActive,
-        ...((data.settings.taxEnabled || (editingRec && editingRec !== "new" && (editingRec.taxRate ?? 0) > 0))
+        ...(data.settings.taxEnabled ||
+        (editingRec && editingRec !== "new" && (editingRec.taxRate ?? 0) > 0)
           ? { taxRate: Math.max(0, Number(recTaxRate) || 0) }
           : {}),
       });
@@ -1487,7 +1781,14 @@ function RecurringCard() {
     }
   }
   const [recView, setRecView] = useListView("options-recurring");
-  const recVis = useColVisible("prowtege-recurring-vis-v2", ["name", "kind", "next", "status", "amount", "actions"]);
+  const recVis = useColVisible("prowtege-recurring-vis-v2", [
+    "name",
+    "kind",
+    "next",
+    "status",
+    "amount",
+    "actions",
+  ]);
   const recChips = [
     { id: "name", label: "Name" },
     { id: "kind", label: "Kind" },
@@ -1510,19 +1811,27 @@ function RecurringCard() {
       name: (r: RecurringItem) => r.name,
       kind: (r: RecurringItem) => (r.kind === "bill" ? "Bill" : "Check"),
       next: (r: RecurringItem) => r.nextDate,
-      status: (r: RecurringItem) => (!r.active ? "Paused" : r.nextDate <= today ? "Due" : "Scheduled"),
+      status: (r: RecurringItem) =>
+        !r.active ? "Paused" : r.nextDate <= today ? "Due" : "Scheduled",
       amount: (r: RecurringItem) => r.amount,
     }),
     [today],
   );
   const sort = useEntrySort(visible, "next", getters, "asc");
   const cols = useColWidths("prowtege-recurring-cols-v2", REC_COLS);
-  const colAligns = useColAligns("prowtege-recurring-col-aligns-v2", Object.keys(REC_COLS) as Array<keyof typeof REC_COLS>);
+  const colAligns = useColAligns(
+    "prowtege-recurring-col-aligns-v2",
+    Object.keys(REC_COLS) as Array<keyof typeof REC_COLS>,
+  );
   const gridRef = useRef<HTMLDivElement>(null);
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((r) => r.id),
   });
-  const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.id ?? index);
+  const listVirt = useListVirtualizer(
+    sort.sorted.length,
+    gridRef,
+    (index) => sort.sorted[index]?.id ?? index,
+  );
   function fit(id: keyof typeof REC_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
     if (!table) return;
@@ -1562,7 +1871,11 @@ function RecurringCard() {
       },
       "separator",
       ...copyMoneyEntries(item.amount, data.settings.currency, "amount"),
-      { label: "Copy name", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(item.name, "name") },
+      {
+        label: "Copy name",
+        icon: <Copy className="size-3.5" />,
+        onSelect: () => void copyText(item.name, "name"),
+      },
       "separator",
       {
         label: "Remove recurring item",
@@ -1593,8 +1906,8 @@ function RecurringCard() {
         <div className="min-w-0 flex-1 space-y-1.5">
           <CardTitle>Recurring</CardTitle>
           <OptionsDescMore>
-            Scheduled templates for recurring rent, utilities, and expenses. Post due creates a real check or bill and
-            rolls the next date forward one month.
+            Scheduled templates for recurring rent, utilities, and expenses. Post due creates a real
+            check or bill and rolls the next date forward one month.
           </OptionsDescMore>
         </div>
         <div className="flex flex-wrap items-center gap-2 no-print">
@@ -1639,7 +1952,12 @@ function RecurringCard() {
           <p className="text-sm text-muted-foreground">No recurring items in this company.</p>
         ) : (
           <>
-            <ListToolbar query={recQuery} onQuery={setRecQuery} placeholder="Search recurring item…" label="Search recurring">
+            <ListToolbar
+              query={recQuery}
+              onQuery={setRecQuery}
+              placeholder="Search recurring item…"
+              label="Search recurring"
+            >
               <ListFilters
                 selects={[
                   {
@@ -1690,7 +2008,11 @@ function RecurringCard() {
                 Nothing matches these filters.
               </p>
             ) : recView === "grid" ? (
-              <CardGrid items={sort.sorted} empty="Nothing matches these filters." getId={(item) => item.id}>
+              <CardGrid
+                items={sort.sorted}
+                empty="Nothing matches these filters."
+                getId={(item) => item.id}
+              >
                 {(item) => {
                   const dueNow = item.active && item.nextDate <= today;
                   return (
@@ -1702,12 +2024,20 @@ function RecurringCard() {
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-medium">{item.name}</p>
                           <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                            {item.kind === "bill" ? "Bill" : "Check"} · Next {formatDate(item.nextDate)}
+                            {item.kind === "bill" ? "Bill" : "Check"} · Next{" "}
+                            {formatDate(item.nextDate)}
                           </p>
                         </div>
-                        <div className="flex shrink-0 items-center gap-1" onClick={stopOpen} onPointerDown={stopOpen}>
+                        <div
+                          className="flex shrink-0 items-center gap-1"
+                          onClick={stopOpen}
+                          onPointerDown={stopOpen}
+                        >
                           {renderRecStatusBadge(item)}
-                          <CardMoreButton onMenu={(e) => openRecMenu(e, item)} label={`Actions for ${item.name}`} />
+                          <CardMoreButton
+                            onMenu={(e) => openRecMenu(e, item)}
+                            label={`Actions for ${item.name}`}
+                          />
                         </div>
                       </div>
                       <div className="flex items-center justify-between gap-2 border-t border-border/60 pt-2 text-sm font-medium tabular-nums">
@@ -1724,10 +2054,18 @@ function RecurringCard() {
                                 Post
                               </Button>
                             }
-                            primaryAsItem={item.active ? { label: "Post", onSelect: () => handlePostRec(item) } : undefined}
+                            primaryAsItem={
+                              item.active
+                                ? { label: "Post", onSelect: () => handlePostRec(item) }
+                                : undefined
+                            }
                             items={[
                               { label: "Edit", onSelect: () => openRecDialog(item) },
-                              { label: "Remove", onSelect: () => setDeletingRec(item), danger: true },
+                              {
+                                label: "Remove",
+                                onSelect: () => setDeletingRec(item),
+                                danger: true,
+                              },
                             ]}
                           />
                         </div>
@@ -1753,13 +2091,18 @@ function RecurringCard() {
                               {renderRecStatusBadge(item)}
                             </div>
                             <p className="mt-0.5 text-xs text-muted-foreground tabular-nums">
-                              {item.kind === "bill" ? "Bill" : "Check"} · Next {formatDate(item.nextDate)}
+                              {item.kind === "bill" ? "Bill" : "Check"} · Next{" "}
+                              {formatDate(item.nextDate)}
                             </p>
                             <p className="mt-1 text-sm tabular-nums">
                               <Money amount={item.amount} currency={data.settings.currency} />
                             </p>
                           </div>
-                          <div className="flex shrink-0 items-center gap-1" onClick={stopOpen} onPointerDown={stopOpen}>
+                          <div
+                            className="flex shrink-0 items-center gap-1"
+                            onClick={stopOpen}
+                            onPointerDown={stopOpen}
+                          >
                             <Button
                               size="sm"
                               disabled={!item.active}
@@ -1768,7 +2111,10 @@ function RecurringCard() {
                             >
                               Post
                             </Button>
-                            <CardMoreButton onMenu={(e) => openRecMenu(e, item)} label={`Actions for ${item.name}`} />
+                            <CardMoreButton
+                              onMenu={(e) => openRecMenu(e, item)}
+                              label={`Actions for ${item.name}`}
+                            />
                           </div>
                         </div>
                       </li>
@@ -1794,97 +2140,226 @@ function RecurringCard() {
                       (recVis.on.status !== false ? 1 : 0) +
                       (recVis.on.amount !== false ? 1 : 0);
                     return (
-                      <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, { ...recVis.on, actions: true }))}>
+                      <table
+                        ref={cols.tableRef}
+                        className="text-sm"
+                        style={listTableStyle(
+                          visibleTableWidth(cols.widths, { ...recVis.on, actions: true }),
+                        )}
+                      >
                         <colgroup>
                           {(Object.keys(REC_COLS) as Array<keyof typeof REC_COLS>)
                             .filter((id) => id === "actions" || recVis.on[id] !== false)
                             .map((id) => (
-                              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
+                              <col
+                                key={id}
+                                className={listColClass(id)}
+                                style={listColWidthStyle(id, cols.widths[id], true)}
+                                data-col={id}
+                              />
                             ))}
                         </colgroup>
                         <thead>
                           <tr className="border-b border-border text-muted-foreground">
                             {recVis.on.name !== false ? (
-                              <SortHeader label="Name" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Name")} align={colAligns.aligns.name ?? "center"} onAlign={(a) => colAligns.setAlign("name", a)} fill />
+                              <SortHeader
+                                label="Name"
+                                column="name"
+                                sortKey={sort.key}
+                                dir={sort.dir}
+                                onToggle={sort.toggle}
+                                width={cols.widths.name}
+                                onWidth={(n) => cols.setWidth("name", n)}
+                                onFit={() => fit("name", "Name")}
+                                align={colAligns.aligns.name ?? "center"}
+                                onAlign={(a) => colAligns.setAlign("name", a)}
+                                fill
+                              />
                             ) : null}
                             {recVis.on.kind !== false ? (
-                              <SortHeader label="Kind" column="kind" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.kind} onWidth={(n) => cols.setWidth("kind", n)} onFit={() => fit("kind", "Kind")} align={colAligns.aligns.kind ?? "center"} onAlign={(a) => colAligns.setAlign("kind", a)} />
+                              <SortHeader
+                                label="Kind"
+                                column="kind"
+                                sortKey={sort.key}
+                                dir={sort.dir}
+                                onToggle={sort.toggle}
+                                width={cols.widths.kind}
+                                onWidth={(n) => cols.setWidth("kind", n)}
+                                onFit={() => fit("kind", "Kind")}
+                                align={colAligns.aligns.kind ?? "center"}
+                                onAlign={(a) => colAligns.setAlign("kind", a)}
+                              />
                             ) : null}
                             {recVis.on.next !== false ? (
-                              <SortHeader label="Next" column="next" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.next} onWidth={(n) => cols.setWidth("next", n)} onFit={() => fit("next", "Next")} align={colAligns.aligns.next ?? "center"} onAlign={(a) => colAligns.setAlign("next", a)} />
+                              <SortHeader
+                                label="Next"
+                                column="next"
+                                sortKey={sort.key}
+                                dir={sort.dir}
+                                onToggle={sort.toggle}
+                                width={cols.widths.next}
+                                onWidth={(n) => cols.setWidth("next", n)}
+                                onFit={() => fit("next", "Next")}
+                                align={colAligns.aligns.next ?? "center"}
+                                onAlign={(a) => colAligns.setAlign("next", a)}
+                              />
                             ) : null}
                             {recVis.on.status !== false ? (
-                              <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
+                              <SortHeader
+                                label="Status"
+                                column="status"
+                                sortKey={sort.key}
+                                dir={sort.dir}
+                                onToggle={sort.toggle}
+                                width={cols.widths.status}
+                                onWidth={(n) => cols.setWidth("status", n)}
+                                onFit={() => fit("status", "Status")}
+                                align={colAligns.aligns.status ?? "center"}
+                                onAlign={(a) => colAligns.setAlign("status", a)}
+                              />
                             ) : null}
                             {recVis.on.amount !== false ? (
-                              <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
+                              <SortHeader
+                                label="Amount"
+                                column="amount"
+                                sortKey={sort.key}
+                                dir={sort.dir}
+                                onToggle={sort.toggle}
+                                width={cols.widths.amount}
+                                onWidth={(n) => cols.setWidth("amount", n)}
+                                onFit={() => fit("amount", "Amount")}
+                                align={colAligns.aligns.amount ?? "center"}
+                                onAlign={(a) => colAligns.setAlign("amount", a)}
+                              />
                             ) : null}
-                            <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
+                            <ActionsHeader
+                              width={cols.widths.actions}
+                              onWidth={(n) => cols.setWidth("actions", n)}
+                              onFit={() => fit("actions", "Actions")}
+                            />
                           </tr>
                         </thead>
                         <tbody>
                           <>
-                          <VirtPad height={listVirt.padTop} colSpan={recVisibleCount} />
-                          {listVirt.items.map((v) => {
-                            const item = sort.sorted[v.index];
-                            if (!item) return null;
-                            const dueNow = item.active && item.nextDate <= today;
-                            return (
-                            <tr
-                              key={item.id}
-                              className="border-b border-border/70 last:border-0"
-                              data-focused={pointer.activeId === item.id ? "true" : undefined}
-                              data-row-id={item.id}
-                              aria-current={pointer.activeId === item.id ? "true" : undefined}
-                              onClick={() => pointer.setActiveId(item.id)}
-                              onDoubleClick={() => openRecDialog(item)}
-                              onContextMenu={(e) => {
-                                pointer.setActiveId(item.id);
-                                openRecMenu(e, item);
-                              }}
-                            >
-                              {recVis.on.name !== false ? (
-                                <td className={cn("px-4 py-2 font-medium", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{item.name}</td>
-                              ) : null}
-                              {recVis.on.kind !== false ? (
-                                <td className={cn("px-4 py-2 text-muted-foreground", alignClass(colAligns.aligns.kind ?? "center"))} data-col="kind" data-align={colAligns.aligns.kind ?? "center"}>{item.kind === "bill" ? "Bill" : "Check"}</td>
-                              ) : null}
-                              {recVis.on.next !== false ? (
-                                <td className={cn("px-4 py-2 whitespace-nowrap tabular-nums", alignClass(colAligns.aligns.next ?? "center"))} data-col="next" data-align={colAligns.aligns.next ?? "center"}>{formatDate(item.nextDate)}</td>
-                              ) : null}
-                              {recVis.on.status !== false ? (
-                                <td className={cn("px-4 py-2", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
-                                  {renderRecStatusBadge(item)}
-                                </td>
-                              ) : null}
-                              {recVis.on.amount !== false ? (
-                                <td className={cn("px-4 py-2 whitespace-nowrap tabular-nums", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                                  <Money amount={item.amount} currency={data.settings.currency} />
-                                </td>
-                              ) : null}
-                              <td className="col-actions px-4 py-2" data-col="actions" onClick={stopOpen} onDoubleClick={stopOpen} onPointerDown={stopOpen}>
-                                <RowActions
-                                  primary={
-                                    <Button
-                                      size="row"
-                                      disabled={!item.active}
-                                      variant={dueNow ? "default" : "outline"}
-                                      onClick={() => handlePostRec(item)}
+                            <VirtPad height={listVirt.padTop} colSpan={recVisibleCount} />
+                            {listVirt.items.map((v) => {
+                              const item = sort.sorted[v.index];
+                              if (!item) return null;
+                              const dueNow = item.active && item.nextDate <= today;
+                              return (
+                                <tr
+                                  key={item.id}
+                                  className="border-b border-border/70 last:border-0"
+                                  data-focused={pointer.activeId === item.id ? "true" : undefined}
+                                  data-row-id={item.id}
+                                  aria-current={pointer.activeId === item.id ? "true" : undefined}
+                                  onClick={() => pointer.setActiveId(item.id)}
+                                  onDoubleClick={() => openRecDialog(item)}
+                                  onContextMenu={(e) => {
+                                    pointer.setActiveId(item.id);
+                                    openRecMenu(e, item);
+                                  }}
+                                >
+                                  {recVis.on.name !== false ? (
+                                    <td
+                                      className={cn(
+                                        "px-4 py-2 font-medium",
+                                        alignClass(colAligns.aligns.name ?? "center"),
+                                      )}
+                                      data-col="name"
+                                      data-align={colAligns.aligns.name ?? "center"}
                                     >
-                                      Post
-                                    </Button>
-                                  }
-                                  primaryAsItem={item.active ? { label: "Post", onSelect: () => handlePostRec(item) } : undefined}
-                                  items={[
-                                    { label: "Edit", onSelect: () => openRecDialog(item) },
-                                    { label: "Remove", onSelect: () => setDeletingRec(item), danger: true },
-                                  ]}
-                                />
-                              </td>
-                            </tr>
-                            );
-                          })}
-                          <VirtPad height={listVirt.padBottom} colSpan={recVisibleCount} />
+                                      {item.name}
+                                    </td>
+                                  ) : null}
+                                  {recVis.on.kind !== false ? (
+                                    <td
+                                      className={cn(
+                                        "px-4 py-2 text-muted-foreground",
+                                        alignClass(colAligns.aligns.kind ?? "center"),
+                                      )}
+                                      data-col="kind"
+                                      data-align={colAligns.aligns.kind ?? "center"}
+                                    >
+                                      {item.kind === "bill" ? "Bill" : "Check"}
+                                    </td>
+                                  ) : null}
+                                  {recVis.on.next !== false ? (
+                                    <td
+                                      className={cn(
+                                        "px-4 py-2 whitespace-nowrap tabular-nums",
+                                        alignClass(colAligns.aligns.next ?? "center"),
+                                      )}
+                                      data-col="next"
+                                      data-align={colAligns.aligns.next ?? "center"}
+                                    >
+                                      {formatDate(item.nextDate)}
+                                    </td>
+                                  ) : null}
+                                  {recVis.on.status !== false ? (
+                                    <td
+                                      className={cn(
+                                        "px-4 py-2",
+                                        alignClass(colAligns.aligns.status ?? "center"),
+                                      )}
+                                      data-col="status"
+                                      data-align={colAligns.aligns.status ?? "center"}
+                                    >
+                                      {renderRecStatusBadge(item)}
+                                    </td>
+                                  ) : null}
+                                  {recVis.on.amount !== false ? (
+                                    <td
+                                      className={cn(
+                                        "px-4 py-2 whitespace-nowrap tabular-nums",
+                                        alignClass(colAligns.aligns.amount ?? "center"),
+                                      )}
+                                      data-col="amount"
+                                      data-align={colAligns.aligns.amount ?? "center"}
+                                    >
+                                      <Money
+                                        amount={item.amount}
+                                        currency={data.settings.currency}
+                                      />
+                                    </td>
+                                  ) : null}
+                                  <td
+                                    className="col-actions px-4 py-2"
+                                    data-col="actions"
+                                    onClick={stopOpen}
+                                    onDoubleClick={stopOpen}
+                                    onPointerDown={stopOpen}
+                                  >
+                                    <RowActions
+                                      primary={
+                                        <Button
+                                          size="row"
+                                          disabled={!item.active}
+                                          variant={dueNow ? "default" : "outline"}
+                                          onClick={() => handlePostRec(item)}
+                                        >
+                                          Post
+                                        </Button>
+                                      }
+                                      primaryAsItem={
+                                        item.active
+                                          ? { label: "Post", onSelect: () => handlePostRec(item) }
+                                          : undefined
+                                      }
+                                      items={[
+                                        { label: "Edit", onSelect: () => openRecDialog(item) },
+                                        {
+                                          label: "Remove",
+                                          onSelect: () => setDeletingRec(item),
+                                          danger: true,
+                                        },
+                                      ]}
+                                    />
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                            <VirtPad height={listVirt.padBottom} colSpan={recVisibleCount} />
                           </>
                         </tbody>
                       </table>
@@ -1896,17 +2371,23 @@ function RecurringCard() {
           </>
         )}
         {due.length > 0 ? (
-          <p className="mt-3 text-sm text-muted-foreground">
-            {due.length} due on or before today.
-          </p>
+          <p className="mt-3 text-sm text-muted-foreground">{due.length} due on or before today.</p>
         ) : null}
       </CardContent>
-      <Dialog open={Boolean(editingRec)} onOpenChange={(v) => { if (!v) setEditingRec(null); }}>
+      <Dialog
+        open={Boolean(editingRec)}
+        onOpenChange={(v) => {
+          if (!v) setEditingRec(null);
+        }}
+      >
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editingRec === "new" ? "Add recurring schedule" : "Edit recurring schedule"}</DialogTitle>
+            <DialogTitle>
+              {editingRec === "new" ? "Add recurring schedule" : "Edit recurring schedule"}
+            </DialogTitle>
             <DialogDescription>
-              Schedule a monthly check or vendor bill. Posting writes a live entry and advances the next due date.
+              Schedule a monthly check or vendor bill. Posting writes a live entry and advances the
+              next due date.
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-3 py-1 sm:grid-cols-2">
@@ -1952,7 +2433,7 @@ function RecurringCard() {
                 />
               </Field>
             </div>
-            {(data.settings.taxEnabled || Number(recTaxRate) > 0) ? (
+            {data.settings.taxEnabled || Number(recTaxRate) > 0 ? (
               <div className="sm:col-span-2">
                 <Field label="Tax % (optional — included in total)">
                   <Input
@@ -1997,7 +2478,11 @@ function RecurringCard() {
             </Field>
             <div className="sm:col-span-2">
               <Field label="Memo">
-                <Input value={recMemo} onChange={(e) => setRecMemo(e.target.value)} placeholder="Optional memo" />
+                <Input
+                  value={recMemo}
+                  onChange={(e) => setRecMemo(e.target.value)}
+                  placeholder="Optional memo"
+                />
               </Field>
             </div>
             <label className="sm:col-span-2 flex items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2 text-sm cursor-pointer">
@@ -2018,7 +2503,11 @@ function RecurringCard() {
       <ConfirmDelete
         open={Boolean(deletingRec)}
         title="Remove recurring item?"
-        body={deletingRec ? `Stops recurring schedule for ${deletingRec.name}. Already posted checks or bills stay on the books.` : ""}
+        body={
+          deletingRec
+            ? `Stops recurring schedule for ${deletingRec.name}. Already posted checks or bills stay on the books.`
+            : ""
+        }
         confirmLabel="Remove"
         onClose={() => setDeletingRec(null)}
         onConfirm={() => {
@@ -2056,7 +2545,8 @@ function BackupFolderPanel() {
       <div className="min-w-0">
         <p className="text-sm font-medium">Backup folder</p>
         <p className="text-xs text-muted-foreground">
-          JSON company files land here when you tap Save company file. Clear forgets the folder. Open and Merge still pick a file.
+          JSON company files land here when you tap Save company file. Clear forgets the folder.
+          Open and Merge still pick a file.
         </p>
       </div>
       <p className="text-sm">{folderName ?? "Not set"}</p>
@@ -2073,7 +2563,9 @@ function BackupFolderPanel() {
                 toast.success(`Backup folder set to ${name}.`);
               } catch (err) {
                 if (err instanceof DOMException && err.name === "AbortError") return;
-                toast.error(err instanceof Error ? err.message : "Could not set the backup folder.");
+                toast.error(
+                  err instanceof Error ? err.message : "Could not set the backup folder.",
+                );
               } finally {
                 setPickingFolder(false);
               }
@@ -2090,7 +2582,9 @@ function BackupFolderPanel() {
                   await clearBackupFolder();
                   toast.message("Backup folder cleared.");
                 } catch (err) {
-                  toast.error(err instanceof Error ? err.message : "Could not clear the backup folder.");
+                  toast.error(
+                    err instanceof Error ? err.message : "Could not clear the backup folder.",
+                  );
                 }
               }}
             >
@@ -2194,12 +2688,15 @@ function StoragePanel() {
             : !isSqlite && browser.persisted === false
               ? " · not persistent — download a company JSON backup regularly"
               : ""}
-          . Zero cloud sync — books stay on {runtimeDevicePhrase()}. Undo/redo keeps up to {UNDO_MAX} in-memory steps
-          per session.
+          . Zero cloud sync — books stay on {runtimeDevicePhrase()}. Undo/redo keeps up to{" "}
+          {UNDO_MAX} in-memory steps per session.
         </p>
         {isSqlite && dbInfo?.path ? (
           <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
-            <p className="min-w-0 flex-1 truncate text-[11px] font-mono text-muted-foreground" title={dbInfo.path}>
+            <p
+              className="min-w-0 flex-1 truncate text-[11px] font-mono text-muted-foreground"
+              title={dbInfo.path}
+            >
               DB: {dbInfo.path}
             </p>
             <Button
@@ -2221,7 +2718,9 @@ function StoragePanel() {
                   }
                 })
                   .catch((err) => {
-                    toast.error(err instanceof Error ? err.message : "Could not checkpoint database.");
+                    toast.error(
+                      err instanceof Error ? err.message : "Could not checkpoint database.",
+                    );
                   })
                   .finally(() => setCompactingDb(false));
               }}
@@ -2232,8 +2731,16 @@ function StoragePanel() {
         ) : null}
       </div>
       <dl className="stat-grid stat-grid-4">
-        <Stat label="This company" value={formatBytes(companyBytes)} hint={`${counts.total} entries`} />
-        <Stat label="All companies" value={formatBytes(allBytes)} hint={`${Object.keys(companies).length} files`} />
+        <Stat
+          label="This company"
+          value={formatBytes(companyBytes)}
+          hint={`${counts.total} entries`}
+        />
+        <Stat
+          label="All companies"
+          value={formatBytes(allBytes)}
+          hint={`${Object.keys(companies).length} files`}
+        />
         <Stat
           label="Documents"
           value={String(counts.invoices + counts.bills + counts.receipts + counts.checks)}
@@ -2251,7 +2758,11 @@ function StoragePanel() {
             <DateInput value={through} onChange={setThrough} />
           </Field>
         </div>
-        <Button variant="outline" onClick={() => setPurging(true)} disabled={!through || packingYear}>
+        <Button
+          variant="outline"
+          onClick={() => setPurging(true)}
+          disabled={!through || packingYear}
+        >
           {packingYear ? "Packing…" : "Pack closed year"}
         </Button>
         <Button variant="outline" onClick={() => yearFileRef.current?.click()}>
@@ -2269,16 +2780,19 @@ function StoragePanel() {
             try {
               const archive = parseYearArchive(await file.text());
               restoreYearArchive(archive);
-              toast.success(`Restored the year packed through ${archive.through}. Balances are unchanged.`);
+              toast.success(
+                `Restored the year packed through ${archive.through}. Balances are unchanged.`,
+              );
             } catch (err) {
               toast.error(err instanceof Error ? err.message : "Could not restore that year.");
             }
           }}
         />
         <p className="w-full text-xs text-muted-foreground">
-          Books must already be closed through that date. Paid, void, and cleared activity leaves this file, including
-          expenses and deposits. Open invoices, bills, pending checks, budgets, and the roster stay. A year file
-          downloads so you can put that year back. Balances stay the same.
+          Books must already be closed through that date. Paid, void, and cleared activity leaves
+          this file, including expenses and deposits. Open invoices, bills, pending checks, budgets,
+          and the roster stay. A year file downloads so you can put that year back. Balances stay
+          the same.
         </p>
       </div>
       <ConfirmDelete
@@ -2297,34 +2811,40 @@ function StoragePanel() {
           void withBusyStatus(
             "Packing closed year archive…",
             async () => {
-            try {
-              const preview = archiveClosedYear(data, through);
-              const result = await packAfterConfirmedSave(
-                () => saveCompanyFile(yearArchiveFilename(preview.archive), yearArchivePayload(preview.archive)),
-                () => purgeClosedThrough(through),
-              );
-              const androidLoc = consumeLastAndroidSaveLocation();
-              if (!result.packed) {
-                toast.error("The year file downloaded, but the save could not be confirmed, so nothing was packed.");
+              try {
+                const preview = archiveClosedYear(data, through);
+                const result = await packAfterConfirmedSave(
+                  () =>
+                    saveCompanyFile(
+                      yearArchiveFilename(preview.archive),
+                      yearArchivePayload(preview.archive),
+                    ),
+                  () => purgeClosedThrough(through),
+                );
+                const androidLoc = consumeLastAndroidSaveLocation();
+                if (!result.packed) {
+                  toast.error(
+                    "The year file downloaded, but the save could not be confirmed, so nothing was packed.",
+                  );
+                  setPurging(false);
+                  return;
+                }
+                const packed = result.packed;
+                toast.success(
+                  `Packed ${packed.removed} entries${androidLoc ? ` (saved to ${androidLoc})` : ""}. This file ${formatBytes(packed.beforeBytes)} → ${formatBytes(packed.afterBytes)}.`,
+                );
                 setPurging(false);
-                return;
+              } catch (err) {
+                if (!(err instanceof DOMException && err.name === "AbortError")) {
+                  toast.error(err instanceof Error ? err.message : "Could not pack that year.");
+                }
+                setPurging(false);
+              } finally {
+                setPackingYear(false);
               }
-              const packed = result.packed;
-              toast.success(
-                `Packed ${packed.removed} entries${androidLoc ? ` (saved to ${androidLoc})` : ""}. This file ${formatBytes(packed.beforeBytes)} → ${formatBytes(packed.afterBytes)}.`,
-              );
-              setPurging(false);
-            } catch (err) {
-              if (!(err instanceof DOMException && err.name === "AbortError")) {
-                toast.error(err instanceof Error ? err.message : "Could not pack that year.");
-              }
-              setPurging(false);
-            } finally {
-              setPackingYear(false);
-            }
-          },
-          { yieldFirst: !isMobileOrAndroid() },
-        );
+            },
+            { yieldFirst: !isMobileOrAndroid() },
+          );
         }}
       />
     </div>

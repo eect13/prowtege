@@ -10,7 +10,12 @@ import { Copy, ExternalLink, Plus, Printer, Trash2 } from "lucide-react";
 import { useCallback, useDeferredValue, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/app-shell";
-import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
+import {
+  copyMoneyEntries,
+  copyText,
+  useContextMenu,
+  type ContextMenuEntry,
+} from "@/components/context-menu-provider";
 import { ConfirmDelete } from "@/components/confirm-delete";
 import { DragHandle } from "@/components/drag-handle";
 import { CsvButton } from "@/components/export-menu";
@@ -18,7 +23,7 @@ import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue, useListPeriod } from "@/components/list-filters";
 import { useReportViewCount } from "@/components/status-bar";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
-import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
+import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { RowActions } from "@/components/row-actions";
 import { Field } from "@/components/field";
 import { ListPrint } from "@/components/list-print";
@@ -43,12 +48,26 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { DuplicateWarningDialog } from "@/components/shared/duplicate-warning-dialog";
 import { billRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
-import { addDaysIso, dueDateFromTerms, formatDate, formatMoney, parseAmountToCents, parseStrictAmountCents, todayIso } from "@/lib/finance/format";
+import {
+  addDaysIso,
+  dueDateFromTerms,
+  formatDate,
+  formatMoney,
+  parseAmountToCents,
+  parseStrictAmountCents,
+  todayIso,
+} from "@/lib/finance/format";
 import { newId } from "@/lib/finance/ids";
 import { billBalance, invoiceTax } from "@/lib/finance/ledger";
 import { detectPreSaveDuplicate, type DuplicateMatch } from "@/lib/finance/register";
@@ -102,7 +121,11 @@ function BillsPage() {
   const reorderBills = useFinanceStore((s) => s.reorderBills);
   const dragEnabled = data.settings.dragDropEnabled;
   const today = todayIso();
-  const expenseAccounts = data.accounts.filter((a) => !a.bankId && a.code !== "2000" && a.type === "expense");
+  const billAccounts = data.accounts.filter(
+    (a) => !a.bankId && a.code !== "1200" && a.code !== "2000" && a.type !== "income",
+  );
+  const defaultBillAccountId =
+    billAccounts.find((a) => a.type === "expense")?.id ?? billAccounts[0]?.id ?? "";
 
   const [createOpen, setCreateOpen] = useState(false);
   const [payId, setPayId] = useState<string | null>(null);
@@ -121,7 +144,7 @@ function BillsPage() {
     date: today,
     dueDate: addDaysIso(today, 15),
     amount: "",
-    accountId: expenseAccounts[0]?.id ?? "",
+    accountId: defaultBillAccountId,
     memo: "",
     reference: "",
     taxRate: String(data.settings.taxEnabled ? data.settings.defaultTaxRate : 0),
@@ -178,12 +201,21 @@ function BillsPage() {
   const vis = useColVisible("prowtege-bills-vis", BILL_VIS_IDS);
   const gridRef = useRef<HTMLDivElement>(null);
   const openBill = useCallback((id: string) => openTxn("bill", id), []);
-  const colAligns = useColAligns("prowtege-bills-col-aligns", Object.keys(BILL_COLS) as Array<keyof typeof BILL_COLS>);
+  const colAligns = useColAligns(
+    "prowtege-bills-col-aligns",
+    Object.keys(BILL_COLS) as Array<keyof typeof BILL_COLS>,
+  );
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((b) => b.id),
     onOpen: openBill,
   });
-  const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.id ?? index, 48, view === "list");
+  const listVirt = useListVirtualizer(
+    sort.sorted.length,
+    gridRef,
+    (index) => sort.sorted[index]?.id ?? index,
+    48,
+    view === "list",
+  );
   function fit(id: keyof typeof BILL_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
     if (!table) return;
@@ -198,16 +230,35 @@ function BillsPage() {
 
   function openCreateBill() {
     const t = todayIso();
+    setDueEdited(false);
     setForm({
       vendorId: "",
       date: t,
       dueDate: addDaysIso(t, 15),
       amount: "",
-      accountId: expenseAccounts[0]?.id ?? "",
+      accountId: defaultBillAccountId,
       memo: "",
       reference: "",
       taxRate: String(data.settings.taxEnabled ? data.settings.defaultTaxRate : 0),
       taxMode: "exclusive",
+    });
+    setCreateOpen(true);
+  }
+
+  function openDuplicateBill(bill: Bill) {
+    const t = todayIso();
+    const vendor = idx.vendorsById.get(bill.vendorId);
+    setDueEdited(false);
+    setForm({
+      vendorId: bill.vendorId,
+      date: t,
+      dueDate: dueDateFromTerms(t, vendor?.terms),
+      amount: (bill.amount / 100).toFixed(2),
+      accountId: bill.accountId || defaultBillAccountId,
+      memo: bill.memo ?? "",
+      reference: "",
+      taxRate: String(data.settings.taxEnabled ? (bill.taxRate ?? 0) : 0),
+      taxMode: "inclusive",
     });
     setCreateOpen(true);
   }
@@ -219,7 +270,11 @@ function BillsPage() {
       wide
       actions={
         <>
-          <CsvButton filename="bills.csv" rows={() => billRows({ ...data, bills: sort.sorted })} visible={vis.on} />
+          <CsvButton
+            filename="bills.csv"
+            rows={() => billRows({ ...data, bills: sort.sorted })}
+            visible={vis.on}
+          />
           <Button variant="outline" onClick={requestPrint}>
             <Printer />
             Print
@@ -232,7 +287,9 @@ function BillsPage() {
       }
     >
       {data.vendors.every((v) => isEmployeeShadowVendor(v)) ? (
-        <p className="mb-4 text-sm text-muted-foreground">Type a new vendor on the bill and press Enter to add them.</p>
+        <p className="mb-4 text-sm text-muted-foreground">
+          Type a new vendor on the bill and press Enter to add them.
+        </p>
       ) : null}
 
       <ListToolbar
@@ -283,7 +340,8 @@ function BillsPage() {
       {outsideOpenCount > 0 ? (
         <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
           <span>
-            {outsideOpenCount} open unpaid {outsideOpenCount === 1 ? "bill sits" : "bills sit"} outside this date period.
+            {outsideOpenCount} open unpaid {outsideOpenCount === 1 ? "bill sits" : "bills sit"}{" "}
+            outside this date period.
           </span>
           <button
             type="button"
@@ -297,10 +355,13 @@ function BillsPage() {
 
       {view === "grid" ? (
         <DocCards
-          empty={data.bills.length === 0 ? "No bills yet." : "No bills match this search or filter."}
+          empty={
+            data.bills.length === 0 ? "No bills yet." : "No bills match this search or filter."
+          }
           rows={sort.sorted.map((bill) => {
             const due = billBalance(bill);
-            const overdue = due > 0 && bill.dueDate < today && bill.status !== "void" && bill.status !== "paid";
+            const overdue =
+              due > 0 && bill.dueDate < today && bill.status !== "void" && bill.status !== "paid";
             const canPay = due > 0 && bill.status !== "void";
             const defaultPayBankId =
               data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
@@ -318,17 +379,56 @@ function BillsPage() {
               open: due > 0 && due !== bill.amount ? due : undefined,
               currency: data.settings.currency,
               status: <BillBadge status={bill.status} overdue={overdue} />,
-              actions: canPay ? (
-                <Button type="button" size="row" variant="outline" onClick={openPay}>
-                  Pay
-                </Button>
-              ) : undefined,
+              actions: (
+                <RowActions
+                  primary={
+                    canPay ? (
+                      <Button type="button" size="row" variant="outline" onClick={openPay}>
+                        Pay
+                      </Button>
+                    ) : undefined
+                  }
+                  primaryAsItem={canPay ? { label: "Pay", onSelect: openPay } : undefined}
+                  items={[
+                    { label: "Duplicate", onSelect: () => openDuplicateBill(bill) },
+                    ...(bill.status !== "void"
+                      ? [
+                          {
+                            label: "Void",
+                            onSelect: () => {
+                              try {
+                                voidBill(bill.id);
+                                toast.success("Bill voided.");
+                              } catch (err) {
+                                toast.error(
+                                  err instanceof Error ? err.message : "Could not void bill.",
+                                );
+                              }
+                            },
+                          },
+                        ]
+                      : []),
+                    { label: "Delete", danger: true, onSelect: () => setDeleting(bill) },
+                  ]}
+                />
+              ),
               onOpen: () => openTxn("bill", bill.id),
               onContextMenu: (e) => {
                 const items: ContextMenuEntry[] = [
-                  { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bill", bill.id) },
+                  {
+                    label: "Open / Edit",
+                    icon: <ExternalLink className="size-3.5" />,
+                    onSelect: () => openTxn("bill", bill.id),
+                  },
                   ...(canPay ? [{ label: "Pay bill…", onSelect: openPay }] : []),
-                  ...(bill.vendorId ? [{ label: "Open vendor", onSelect: () => openTxn("vendor", bill.vendorId) }] : []),
+                  {
+                    label: "Duplicate bill…",
+                    icon: <Copy className="size-3.5" />,
+                    onSelect: () => openDuplicateBill(bill),
+                  },
+                  ...(bill.vendorId
+                    ? [{ label: "Open vendor", onSelect: () => openTxn("vendor", bill.vendorId) }]
+                    : []),
                   ...(bill.status !== "void"
                     ? [
                         "separator" as const,
@@ -340,7 +440,9 @@ function BillsPage() {
                               voidBill(bill.id);
                               toast.success("Bill voided.");
                             } catch (err) {
-                              toast.error(err instanceof Error ? err.message : "Could not void bill.");
+                              toast.error(
+                                err instanceof Error ? err.message : "Could not void bill.",
+                              );
                             }
                           },
                         },
@@ -348,210 +450,437 @@ function BillsPage() {
                     : []),
                   "separator",
                   ...copyMoneyEntries(bill.amount, data.settings.currency, "bill amount"),
-                  ...(due > 0 && due !== bill.amount ? copyMoneyEntries(due, data.settings.currency, "balance due") : []),
-                  { label: "Copy bill #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bill.number, "bill number") },
+                  ...(due > 0 && due !== bill.amount
+                    ? copyMoneyEntries(due, data.settings.currency, "balance due")
+                    : []),
+                  {
+                    label: "Copy bill #",
+                    icon: <Copy className="size-3.5" />,
+                    onSelect: () => void copyText(bill.number, "bill number"),
+                  },
                   "separator",
-                  { label: "Delete bill", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeleting(bill) },
+                  {
+                    label: "Delete bill",
+                    icon: <Trash2 className="size-3.5" />,
+                    destructive: true,
+                    onSelect: () => setDeleting(bill),
+                  },
                 ];
                 openMenu(e, items);
               },
             };
           })}
         />
-      ) : (() => {
-        const visibleBillKeys = (Object.keys(BILL_COLS) as Array<keyof typeof BILL_COLS>).filter((id) => vis.on[id] !== false);
-        const billColSpan = Math.max(1, visibleBillKeys.length + (dragEnabled ? 1 : 0));
-        return (
-      <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="doc-list outline-none">
-        <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
-          <colgroup>
-            {dragEnabled ? <col style={{ width: 44 }} /> : null}
-            {visibleBillKeys.map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
-            ))}
-          </colgroup>
-          <thead>
-            <tr className="border-b border-border text-muted-foreground">
-              {dragEnabled ? (
-                <SortHeader label="Order" column="order" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} />
-              ) : null}
-              {vis.on.number !== false ? (
-                <SortHeader label="Number" column="number" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.number} onWidth={(n) => cols.setWidth("number", n)} onFit={() => fit("number", "Number")} align={colAligns.aligns.number ?? "center"} onAlign={(a) => colAligns.setAlign("number", a)} fill={vis.on.vendor === false} />
-              ) : null}
-              {vis.on.vendor !== false ? (
-                <SortHeader label="Vendor" column="vendor" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.vendor} onWidth={(n) => cols.setWidth("vendor", n)} onFit={() => fit("vendor", "Vendor")} align={colAligns.aligns.vendor ?? "center"} onAlign={(a) => colAligns.setAlign("vendor", a)} fill />
-              ) : null}
-              {vis.on.date !== false ? (
-                <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} />
-              ) : null}
-              {vis.on.due !== false ? (
-                <SortHeader label="Due" column="due" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.due} onWidth={(n) => cols.setWidth("due", n)} onFit={() => fit("due", "Due")} align={colAligns.aligns.due ?? "center"} onAlign={(a) => colAligns.setAlign("due", a)} />
-              ) : null}
-              {vis.on.amount !== false ? (
-                <SortHeader label="Amount" column="amount" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.amount} onWidth={(n) => cols.setWidth("amount", n)} onFit={() => fit("amount", "Amount")} align={colAligns.aligns.amount ?? "center"} onAlign={(a) => colAligns.setAlign("amount", a)} />
-              ) : null}
-              {vis.on.balance !== false ? (
-                <SortHeader label="Balance" column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", "Balance")} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} />
-              ) : null}
-              {vis.on.status !== false ? (
-                <SortHeader label="Status" column="status" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.status} onWidth={(n) => cols.setWidth("status", n)} onFit={() => fit("status", "Status")} align={colAligns.aligns.status ?? "center"} onAlign={(a) => colAligns.setAlign("status", a)} />
-              ) : null}
-              {vis.on.actions !== false ? (
-                <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} />
-              ) : null}
-            </tr>
-          </thead>
-          <tbody>
-            {sort.sorted.length === 0 ? (
-              <tr>
-                <td colSpan={billColSpan} className="px-4 py-8 text-center text-muted-foreground">
-                  {data.bills.length === 0 ? "No bills yet." : "No bills match this search or filter."}
-                </td>
-              </tr>
-            ) : (
-              <>
-              <VirtPad height={listVirt.padTop} colSpan={billColSpan} />
-              {listVirt.items.map((v) => {
-                const bill = sort.sorted[v.index];
-                if (!bill) return null;
-                const vendor = idx.vendorsById.get(bill.vendorId);
-                const due = billBalance(bill);
-                const overdue = due > 0 && bill.dueDate < today && bill.status !== "void" && bill.status !== "paid";
-                const canPay = due > 0 && bill.status !== "void";
-                const openPay = () => {
-                  const defaultPayBankId =
-                    data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
-                    data.banks.find((b) => !b.archived)?.id ??
-                    "";
-                  setPayId(bill.id);
-                  setPayForm({
-                    amount: String(due / 100),
-                    date: today,
-                    bankId: defaultPayBankId,
-                  });
-                };
-                const rowActions = (
-                  <RowActions
-                    primary={
-                      canPay ? (
-                        <Button size="row" variant="outline" onClick={openPay}>
-                          Pay
-                        </Button>
-                      ) : undefined
-                    }
-                    primaryAsItem={canPay ? { label: "Pay", onSelect: openPay } : undefined}
-                    items={[
-                      ...(bill.status !== "void"
-                        ? [
-                            {
-                              label: "Void",
-                              onSelect: () => {
-                                try {
-                                  voidBill(bill.id);
-                                  toast.success("Bill voided.");
-                                } catch (err) {
-                                  toast.error(err instanceof Error ? err.message : "Could not void bill.");
-                                }
-                              },
-                            },
-                          ]
-                        : []),
-                      { label: "Delete", danger: true, onSelect: () => setDeleting(bill) },
-                    ]}
-                  />
-                );
-                return (
-                  <tr
-                      key={bill.id}
-                        className="border-b border-border/70 last:border-0"
-                        data-active={pointer.activeId === bill.id ? "true" : undefined}
-                        data-focused={pointer.activeId === bill.id ? "true" : undefined}
-                        data-row-id={bill.id}
-                        aria-current={pointer.activeId === bill.id ? "true" : undefined}
-                        {...drag.bind(bill.id)}
-                        {...openProps("bill", bill.id)}
-                        onClick={() => pointer.setActiveId(bill.id)}
-                        onContextMenu={(e) => {
-                          pointer.setActiveId(bill.id);
-                          const items: ContextMenuEntry[] = [
-                            { label: "Open / Edit", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("bill", bill.id) },
-                            ...(canPay ? [{ label: "Pay bill…", onSelect: openPay }] : []),
-                            ...(bill.vendorId ? [{ label: "Open vendor", onSelect: () => openTxn("vendor", bill.vendorId) }] : []),
-                            ...(bill.status !== "void"
-                              ? [
-                                  "separator" as const,
-                                  {
-                                    label: "Void bill",
-                                    destructive: true,
-                                    onSelect: () => {
-                                      try {
-                                        voidBill(bill.id);
-                                        toast.success("Bill voided.");
-                                      } catch (err) {
-                                        toast.error(err instanceof Error ? err.message : "Could not void bill.");
-                                      }
-                                    },
-                                  },
-                                ]
-                              : []),
-                            "separator",
-                            ...copyMoneyEntries(bill.amount, data.settings.currency, "bill amount"),
-                            ...(due > 0 && due !== bill.amount ? copyMoneyEntries(due, data.settings.currency, "balance due") : []),
-                            { label: "Copy bill #", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(bill.number, "bill number") },
-                            "separator",
-                            { label: "Delete bill", icon: <Trash2 className="size-3.5" />, destructive: true, onSelect: () => setDeleting(bill) },
-                          ];
-                          openMenu(e, items);
-                        }}
+      ) : (
+        (() => {
+          const visibleBillKeys = (Object.keys(BILL_COLS) as Array<keyof typeof BILL_COLS>).filter(
+            (id) => vis.on[id] !== false,
+          );
+          const billColSpan = Math.max(1, visibleBillKeys.length + (dragEnabled ? 1 : 0));
+          return (
+            <ListCard
+              ref={pointer.bindContainer(gridRef)}
+              tabIndex={0}
+              className="doc-list outline-none"
+            >
+              <table
+                ref={cols.tableRef}
+                className="text-sm"
+                style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}
+              >
+                <colgroup>
+                  {dragEnabled ? <col style={{ width: 44 }} /> : null}
+                  {visibleBillKeys.map((id) => (
+                    <col
+                      key={id}
+                      className={listColClass(id)}
+                      style={listColWidthStyle(id, cols.widths[id], true)}
+                      data-col={id}
+                    />
+                  ))}
+                </colgroup>
+                <thead>
+                  <tr className="border-b border-border text-muted-foreground">
+                    {dragEnabled ? (
+                      <SortHeader
+                        label="Order"
+                        column="order"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                      />
+                    ) : null}
+                    {vis.on.number !== false ? (
+                      <SortHeader
+                        label="Number"
+                        column="number"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.number}
+                        onWidth={(n) => cols.setWidth("number", n)}
+                        onFit={() => fit("number", "Number")}
+                        align={colAligns.aligns.number ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("number", a)}
+                        fill={vis.on.vendor === false}
+                      />
+                    ) : null}
+                    {vis.on.vendor !== false ? (
+                      <SortHeader
+                        label="Vendor"
+                        column="vendor"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.vendor}
+                        onWidth={(n) => cols.setWidth("vendor", n)}
+                        onFit={() => fit("vendor", "Vendor")}
+                        align={colAligns.aligns.vendor ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("vendor", a)}
+                        fill
+                      />
+                    ) : null}
+                    {vis.on.date !== false ? (
+                      <SortHeader
+                        label="Date"
+                        column="date"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.date}
+                        onWidth={(n) => cols.setWidth("date", n)}
+                        onFit={() => fit("date", "Date")}
+                        align={colAligns.aligns.date ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("date", a)}
+                      />
+                    ) : null}
+                    {vis.on.due !== false ? (
+                      <SortHeader
+                        label="Due"
+                        column="due"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.due}
+                        onWidth={(n) => cols.setWidth("due", n)}
+                        onFit={() => fit("due", "Due")}
+                        align={colAligns.aligns.due ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("due", a)}
+                      />
+                    ) : null}
+                    {vis.on.amount !== false ? (
+                      <SortHeader
+                        label="Amount"
+                        column="amount"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.amount}
+                        onWidth={(n) => cols.setWidth("amount", n)}
+                        onFit={() => fit("amount", "Amount")}
+                        align={colAligns.aligns.amount ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("amount", a)}
+                      />
+                    ) : null}
+                    {vis.on.balance !== false ? (
+                      <SortHeader
+                        label="Balance"
+                        column="balance"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.balance}
+                        onWidth={(n) => cols.setWidth("balance", n)}
+                        onFit={() => fit("balance", "Balance")}
+                        align={colAligns.aligns.balance ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("balance", a)}
+                      />
+                    ) : null}
+                    {vis.on.status !== false ? (
+                      <SortHeader
+                        label="Status"
+                        column="status"
+                        sortKey={sort.key}
+                        dir={sort.dir}
+                        onToggle={sort.toggle}
+                        width={cols.widths.status}
+                        onWidth={(n) => cols.setWidth("status", n)}
+                        onFit={() => fit("status", "Status")}
+                        align={colAligns.aligns.status ?? "center"}
+                        onAlign={(a) => colAligns.setAlign("status", a)}
+                      />
+                    ) : null}
+                    {vis.on.actions !== false ? (
+                      <ActionsHeader
+                        width={cols.widths.actions}
+                        onWidth={(n) => cols.setWidth("actions", n)}
+                        onFit={() => fit("actions", "Actions")}
+                      />
+                    ) : null}
+                  </tr>
+                </thead>
+                <tbody>
+                  {sort.sorted.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={billColSpan}
+                        className="px-4 py-8 text-center text-muted-foreground"
                       >
-                        {dragEnabled ? (
-                          <td className="px-4 py-3">
-                            <DragHandle enabled={dragOn} />
-                          </td>
-                        ) : null}
-                        {vis.on.number !== false ? (
-                          <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.number ?? "center"))} data-col="number" data-align={colAligns.aligns.number ?? "center"}>{bill.number}</td>
-                        ) : null}
-                        {vis.on.vendor !== false ? (
-                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.vendor ?? "center"))} data-col="vendor" data-align={colAligns.aligns.vendor ?? "center"}>{vendor?.name ?? "—"}</td>
-                        ) : null}
-                        {vis.on.date !== false ? (
-                          <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatDate(bill.date)}</td>
-                        ) : null}
-                        {vis.on.due !== false ? (
-                          <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.due ?? "center"))} data-col="due" data-align={colAligns.aligns.due ?? "center"}>{formatDate(bill.dueDate)}</td>
-                        ) : null}
-                        {vis.on.amount !== false ? (
-                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.amount ?? "center"))} data-col="amount" data-align={colAligns.aligns.amount ?? "center"}>
-                            <Money amount={bill.amount} currency={data.settings.currency} />
-                          </td>
-                        ) : null}
-                        {vis.on.balance !== false ? (
-                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
-                            <Money amount={due} currency={data.settings.currency} />
-                          </td>
-                        ) : null}
-                        {vis.on.status !== false ? (
-                          <td className={cn("px-4 py-3", alignClass(colAligns.aligns.status ?? "center"))} data-col="status" data-align={colAligns.aligns.status ?? "center"}>
-                            <BillBadge status={bill.status} overdue={overdue} />
-                          </td>
-                        ) : null}
-                        {vis.on.actions !== false ? (
-                          <td className="col-actions" data-col="actions" onDoubleClick={stopOpen}>
-                            {rowActions}
-                          </td>
-                        ) : null}
-                      </tr>
-                );
-              })}
-              <VirtPad height={listVirt.padBottom} colSpan={billColSpan} />
-              </>
-            )}
-          </tbody>
-        </table>
-      </ListCard>
-        );
-      })()}
+                        {data.bills.length === 0
+                          ? "No bills yet."
+                          : "No bills match this search or filter."}
+                      </td>
+                    </tr>
+                  ) : (
+                    <>
+                      <VirtPad height={listVirt.padTop} colSpan={billColSpan} />
+                      {listVirt.items.map((v) => {
+                        const bill = sort.sorted[v.index];
+                        if (!bill) return null;
+                        const vendor = idx.vendorsById.get(bill.vendorId);
+                        const due = billBalance(bill);
+                        const overdue =
+                          due > 0 &&
+                          bill.dueDate < today &&
+                          bill.status !== "void" &&
+                          bill.status !== "paid";
+                        const canPay = due > 0 && bill.status !== "void";
+                        const openPay = () => {
+                          const defaultPayBankId =
+                            data.banks.find((b) => !b.archived && !b.isSafekeeping)?.id ??
+                            data.banks.find((b) => !b.archived)?.id ??
+                            "";
+                          setPayId(bill.id);
+                          setPayForm({
+                            amount: String(due / 100),
+                            date: today,
+                            bankId: defaultPayBankId,
+                          });
+                        };
+                        const rowActions = (
+                          <RowActions
+                            primary={
+                              canPay ? (
+                                <Button size="row" variant="outline" onClick={openPay}>
+                                  Pay
+                                </Button>
+                              ) : undefined
+                            }
+                            primaryAsItem={canPay ? { label: "Pay", onSelect: openPay } : undefined}
+                            items={[
+                              { label: "Duplicate", onSelect: () => openDuplicateBill(bill) },
+                              ...(bill.status !== "void"
+                                ? [
+                                    {
+                                      label: "Void",
+                                      onSelect: () => {
+                                        try {
+                                          voidBill(bill.id);
+                                          toast.success("Bill voided.");
+                                        } catch (err) {
+                                          toast.error(
+                                            err instanceof Error
+                                              ? err.message
+                                              : "Could not void bill.",
+                                          );
+                                        }
+                                      },
+                                    },
+                                  ]
+                                : []),
+                              { label: "Delete", danger: true, onSelect: () => setDeleting(bill) },
+                            ]}
+                          />
+                        );
+                        return (
+                          <tr
+                            key={bill.id}
+                            className="border-b border-border/70 last:border-0"
+                            data-active={pointer.activeId === bill.id ? "true" : undefined}
+                            data-focused={pointer.activeId === bill.id ? "true" : undefined}
+                            data-row-id={bill.id}
+                            aria-current={pointer.activeId === bill.id ? "true" : undefined}
+                            {...drag.bind(bill.id)}
+                            {...openProps("bill", bill.id)}
+                            onClick={() => pointer.setActiveId(bill.id)}
+                            onContextMenu={(e) => {
+                              pointer.setActiveId(bill.id);
+                              const items: ContextMenuEntry[] = [
+                                {
+                                  label: "Open / Edit",
+                                  icon: <ExternalLink className="size-3.5" />,
+                                  onSelect: () => openTxn("bill", bill.id),
+                                },
+                                ...(canPay ? [{ label: "Pay bill…", onSelect: openPay }] : []),
+                                {
+                                  label: "Duplicate bill…",
+                                  icon: <Copy className="size-3.5" />,
+                                  onSelect: () => openDuplicateBill(bill),
+                                },
+                                ...(bill.vendorId
+                                  ? [
+                                      {
+                                        label: "Open vendor",
+                                        onSelect: () => openTxn("vendor", bill.vendorId),
+                                      },
+                                    ]
+                                  : []),
+                                ...(bill.status !== "void"
+                                  ? [
+                                      "separator" as const,
+                                      {
+                                        label: "Void bill",
+                                        destructive: true,
+                                        onSelect: () => {
+                                          try {
+                                            voidBill(bill.id);
+                                            toast.success("Bill voided.");
+                                          } catch (err) {
+                                            toast.error(
+                                              err instanceof Error
+                                                ? err.message
+                                                : "Could not void bill.",
+                                            );
+                                          }
+                                        },
+                                      },
+                                    ]
+                                  : []),
+                                "separator",
+                                ...copyMoneyEntries(
+                                  bill.amount,
+                                  data.settings.currency,
+                                  "bill amount",
+                                ),
+                                ...(due > 0 && due !== bill.amount
+                                  ? copyMoneyEntries(due, data.settings.currency, "balance due")
+                                  : []),
+                                {
+                                  label: "Copy bill #",
+                                  icon: <Copy className="size-3.5" />,
+                                  onSelect: () => void copyText(bill.number, "bill number"),
+                                },
+                                "separator",
+                                {
+                                  label: "Delete bill",
+                                  icon: <Trash2 className="size-3.5" />,
+                                  destructive: true,
+                                  onSelect: () => setDeleting(bill),
+                                },
+                              ];
+                              openMenu(e, items);
+                            }}
+                          >
+                            {dragEnabled ? (
+                              <td className="px-4 py-3">
+                                <DragHandle enabled={dragOn} />
+                              </td>
+                            ) : null}
+                            {vis.on.number !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3 font-medium",
+                                  alignClass(colAligns.aligns.number ?? "center"),
+                                )}
+                                data-col="number"
+                                data-align={colAligns.aligns.number ?? "center"}
+                              >
+                                {bill.number}
+                              </td>
+                            ) : null}
+                            {vis.on.vendor !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.vendor ?? "center"),
+                                )}
+                                data-col="vendor"
+                                data-align={colAligns.aligns.vendor ?? "center"}
+                              >
+                                {vendor?.name ?? "—"}
+                              </td>
+                            ) : null}
+                            {vis.on.date !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3 whitespace-nowrap",
+                                  alignClass(colAligns.aligns.date ?? "center"),
+                                )}
+                                data-col="date"
+                                data-align={colAligns.aligns.date ?? "center"}
+                              >
+                                {formatDate(bill.date)}
+                              </td>
+                            ) : null}
+                            {vis.on.due !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3 whitespace-nowrap",
+                                  alignClass(colAligns.aligns.due ?? "center"),
+                                )}
+                                data-col="due"
+                                data-align={colAligns.aligns.due ?? "center"}
+                              >
+                                {formatDate(bill.dueDate)}
+                              </td>
+                            ) : null}
+                            {vis.on.amount !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.amount ?? "center"),
+                                )}
+                                data-col="amount"
+                                data-align={colAligns.aligns.amount ?? "center"}
+                              >
+                                <Money amount={bill.amount} currency={data.settings.currency} />
+                              </td>
+                            ) : null}
+                            {vis.on.balance !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.balance ?? "center"),
+                                )}
+                                data-col="balance"
+                                data-align={colAligns.aligns.balance ?? "center"}
+                              >
+                                <Money amount={due} currency={data.settings.currency} />
+                              </td>
+                            ) : null}
+                            {vis.on.status !== false ? (
+                              <td
+                                className={cn(
+                                  "px-4 py-3",
+                                  alignClass(colAligns.aligns.status ?? "center"),
+                                )}
+                                data-col="status"
+                                data-align={colAligns.aligns.status ?? "center"}
+                              >
+                                <BillBadge status={bill.status} overdue={overdue} />
+                              </td>
+                            ) : null}
+                            {vis.on.actions !== false ? (
+                              <td
+                                className="col-actions"
+                                data-col="actions"
+                                onDoubleClick={stopOpen}
+                              >
+                                {rowActions}
+                              </td>
+                            ) : null}
+                          </tr>
+                        );
+                      })}
+                      <VirtPad height={listVirt.padBottom} colSpan={billColSpan} />
+                    </>
+                  )}
+                </tbody>
+              </table>
+            </ListCard>
+          );
+        })()
+      )}
       <ListPrint
         title="Bills"
         visible={vis.on}
@@ -567,7 +896,8 @@ function BillsPage() {
         rows={() =>
           sort.sorted.map((b) => {
             const due = billBalance(b);
-            const overdue = due > 0 && b.dueDate < today && b.status !== "void" && b.status !== "paid";
+            const overdue =
+              due > 0 && b.dueDate < today && b.status !== "void" && b.status !== "paid";
             return {
               number: b.number,
               vendor: idx.vendorsById.get(b.vendorId)?.name ?? "",
@@ -651,13 +981,29 @@ function BillsPage() {
               </Field>
             </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={data.settings.taxEnabled && form.taxMode === "inclusive" ? "Total amount (tax-inclusive)" : "Subtotal / amount"}>
-                <Input value={form.amount} onChange={(e) => setForm({ ...form, amount: e.target.value })} inputMode="decimal" placeholder="0.00" />
+              <Field
+                label={
+                  data.settings.taxEnabled && form.taxMode === "inclusive"
+                    ? "Total amount (tax-inclusive)"
+                    : "Subtotal / amount"
+                }
+              >
+                <Input
+                  value={form.amount}
+                  onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                  inputMode="decimal"
+                  placeholder="0.00"
+                />
               </Field>
               {data.settings.taxEnabled ? (
                 <div className="grid grid-cols-[1fr_5.5rem] gap-2">
                   <Field label="Tax mode">
-                    <Select value={form.taxMode} onValueChange={(v) => setForm({ ...form, taxMode: v as "exclusive" | "inclusive" })}>
+                    <Select
+                      value={form.taxMode}
+                      onValueChange={(v) =>
+                        setForm({ ...form, taxMode: v as "exclusive" | "inclusive" })
+                      }
+                    >
                       <SelectTrigger>
                         <SelectValue />
                       </SelectTrigger>
@@ -668,7 +1014,11 @@ function BillsPage() {
                     </Select>
                   </Field>
                   <Field label="Tax %">
-                    <Input value={form.taxRate} onChange={(e) => setForm({ ...form, taxRate: e.target.value })} inputMode="decimal" />
+                    <Input
+                      value={form.taxRate}
+                      onChange={(e) => setForm({ ...form, taxRate: e.target.value })}
+                      inputMode="decimal"
+                    />
                   </Field>
                 </div>
               ) : null}
@@ -686,15 +1036,30 @@ function BillsPage() {
               return (
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-border/70 bg-muted/35 px-3 py-2 text-xs text-muted-foreground">
                   <span>
-                    Subtotal <Money amount={netCents} currency={data.settings.currency} className="font-medium text-foreground" />
+                    Subtotal{" "}
+                    <Money
+                      amount={netCents}
+                      currency={data.settings.currency}
+                      className="font-medium text-foreground"
+                    />
                   </span>
                   {taxCents > 0 ? (
                     <span>
-                      Input VAT ({taxPct}%) <Money amount={taxCents} currency={data.settings.currency} className="font-medium text-foreground" />
+                      Input VAT ({taxPct}%){" "}
+                      <Money
+                        amount={taxCents}
+                        currency={data.settings.currency}
+                        className="font-medium text-foreground"
+                      />
                     </span>
                   ) : null}
                   <span>
-                    Total AP <Money amount={gross} currency={data.settings.currency} className="font-semibold text-foreground" />
+                    Total AP{" "}
+                    <Money
+                      amount={gross}
+                      currency={data.settings.currency}
+                      className="font-semibold text-foreground"
+                    />
                   </span>
                 </div>
               );
@@ -708,10 +1073,16 @@ function BillsPage() {
               />
             </Field>
             <Field label="Reference">
-              <Input value={form.reference} onChange={(e) => setForm({ ...form, reference: e.target.value })} />
+              <Input
+                value={form.reference}
+                onChange={(e) => setForm({ ...form, reference: e.target.value })}
+              />
             </Field>
             <Field label="Memo">
-              <Textarea value={form.memo} onChange={(e) => setForm({ ...form, memo: e.target.value })} />
+              <Textarea
+                value={form.memo}
+                onChange={(e) => setForm({ ...form, memo: e.target.value })}
+              />
             </Field>
           </div>
           <DialogFooter>
@@ -727,7 +1098,9 @@ function BillsPage() {
                     toast.error(parsed.error);
                     return;
                   }
-                  const taxRate = data.settings.taxEnabled ? Math.max(0, Number(form.taxRate) || 0) : 0;
+                  const taxRate = data.settings.taxEnabled
+                    ? Math.max(0, Number(form.taxRate) || 0)
+                    : 0;
                   const grossAmount =
                     taxRate > 0 && form.taxMode === "exclusive"
                       ? parsed.cents + invoiceTax(parsed.cents, taxRate, data.settings.taxEnabled)
@@ -753,7 +1126,9 @@ function BillsPage() {
                   }));
                   setDueEdited(false);
                   setCreateOpen(false);
-                  toast.success(`Bill posted — ${formatMoney(grossAmount, data.settings.currency)}.`);
+                  toast.success(
+                    `Bill posted — ${formatMoney(grossAmount, data.settings.currency)}.`,
+                  );
                 } catch (err) {
                   toast.error(err instanceof Error ? err.message : "Could not create bill.");
                 }
@@ -787,10 +1162,17 @@ function BillsPage() {
               />
             </Field>
             <Field label="Date">
-              <DateInput value={payForm.date} onChange={(date) => setPayForm({ ...payForm, date })} />
+              <DateInput
+                value={payForm.date}
+                onChange={(date) => setPayForm({ ...payForm, date })}
+              />
             </Field>
             <Field label="Amount">
-              <Input value={payForm.amount} onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })} inputMode="decimal" />
+              <Input
+                value={payForm.amount}
+                onChange={(e) => setPayForm({ ...payForm, amount: e.target.value })}
+                inputMode="decimal"
+              />
             </Field>
           </div>
           <DialogFooter>
@@ -805,7 +1187,9 @@ function BillsPage() {
                   }
                   const dueNow = billBalance(paying);
                   if (parsed.cents > dueNow) {
-                    toast.error(`Payment exceeds remaining bill balance of ${formatMoney(dueNow, data.settings.currency)}.`);
+                    toast.error(
+                      `Payment exceeds remaining bill balance of ${formatMoney(dueNow, data.settings.currency)}.`,
+                    );
                     return;
                   }
                   const vendorName = idx.vendorsById.get(paying.vendorId)?.name ?? "";

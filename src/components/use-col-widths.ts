@@ -22,7 +22,8 @@ function readStoredColWidths<K extends string>(
     if (saved._fit !== FIT_VERSION) return { widths: next, hasSaved: false };
     for (const key of Object.keys(defaults) as K[]) {
       const value = saved[key];
-      if (typeof value === "number" && Number.isFinite(value)) next[key] = clampCol(value, min, max);
+      if (typeof value === "number" && Number.isFinite(value))
+        next[key] = clampCol(value, min, max);
     }
     return { widths: next, hasSaved: true };
   } catch {
@@ -78,7 +79,11 @@ export function useColWidths<K extends string>(
           for (const id of ids) {
             const w = measured[id];
             if (typeof w === "number" && Number.isFinite(w)) {
-              next[id] = clampCol(w, id === "actions" ? Math.max(min, ACTIONS_COL_MIN) : min, id === "actions" ? Math.min(max, 320) : max);
+              next[id] = clampCol(
+                w,
+                id === "actions" ? Math.max(min, ACTIONS_COL_MIN) : min,
+                id === "actions" ? Math.min(max, 320) : max,
+              );
             }
           }
           return next;
@@ -114,7 +119,10 @@ export function useColWidths<K extends string>(
     writeStoragePref(storageKey, JSON.stringify({ ...fresh, _fit: FIT_VERSION }));
   }, [storageKey]);
 
-  const tableWidth = (Object.keys(defaults) as K[]).reduce((sum, key) => sum + (widths[key] ?? defaults[key]), 0);
+  const tableWidth = (Object.keys(defaults) as K[]).reduce(
+    (sum, key) => sum + (widths[key] ?? defaults[key]),
+    0,
+  );
 
   return { widths, setWidth, resetWidths, tableWidth, tableRef };
 }

@@ -43,7 +43,9 @@ export function CardMoreButton({
  * 500ms touch long-press hook for opening a card context menu on mobile without fighting OS back swipes.
  * Cancels automatically if the finger moves more than 8px (scrolling).
  */
-export function useCardLongPress(onTrigger: (pos: { clientX: number; clientY: number; preventDefault: () => void }) => void) {
+export function useCardLongPress(
+  onTrigger: (pos: { clientX: number; clientY: number; preventDefault: () => void }) => void,
+) {
   const timer = useRef<number | null>(null);
   const startPos = useRef<{ x: number; y: number } | null>(null);
 

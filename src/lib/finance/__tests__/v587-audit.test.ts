@@ -10,11 +10,7 @@ import {
   finishRecon,
 } from "../actions";
 import { cpaHealthCheck } from "../cpa-check";
-import {
-  consumeLastAndroidSaveLocation,
-  mergeBooks,
-  saveViaAndroidBridge,
-} from "../export";
+import { consumeLastAndroidSaveLocation, mergeBooks, saveViaAndroidBridge } from "../export";
 import { dueDateFromTerms } from "../format";
 import { bookByBankId, safekeepingCash } from "../ledger";
 import { reconcileSnapshot } from "../reconcile";
@@ -45,15 +41,26 @@ describe("v5.8.7 audit suite: Android Gin bridge binding, Dec 2026 seed realism,
     let chunkedCalls = 0;
 
     const strictBridge = {
-      saveDocument(this: unknown, filename: string, mime: string, content: string, callbackId: string) {
+      saveDocument(
+        this: unknown,
+        filename: string,
+        mime: string,
+        content: string,
+        callbackId: string,
+      ) {
         // Simulates Android Chromium Gin Java Bridge receiver validation
         if (this !== strictBridge) {
           throw new Error("Java bridge method can't be invoked on a non-injected object");
         }
         directCalls += 1;
         lastWritten = `${filename}|${mime}|${content}`;
-        (globalThis as { window?: { __prowtegeAndroidSaveResult?: (id: string, status: string, err: string) => void } })
-          .window?.__prowtegeAndroidSaveResult?.(callbackId, "saved:Downloads/test-export.csv", "");
+        (
+          globalThis as {
+            window?: {
+              __prowtegeAndroidSaveResult?: (id: string, status: string, err: string) => void;
+            };
+          }
+        ).window?.__prowtegeAndroidSaveResult?.(callbackId, "saved:Downloads/test-export.csv", "");
       },
       beginSave(this: unknown, transferId: string) {
         if (this !== strictBridge) {
@@ -70,15 +77,26 @@ describe("v5.8.7 audit suite: Android Gin bridge binding, Dec 2026 seed realism,
         expect(lastCode >= 0xd800 && lastCode <= 0xdbff).toBe(false);
         buffers.set(transferId, (buffers.get(transferId) ?? "") + chunk);
       },
-      finishSave(this: unknown, transferId: string, _filename: string, _mime: string, callbackId: string) {
+      finishSave(
+        this: unknown,
+        transferId: string,
+        _filename: string,
+        _mime: string,
+        callbackId: string,
+      ) {
         if (this !== strictBridge) {
           throw new Error("Java bridge method can't be invoked on a non-injected object");
         }
         chunkedCalls += 1;
         lastWritten = buffers.get(transferId) ?? "";
         buffers.delete(transferId);
-        (globalThis as { window?: { __prowtegeAndroidSaveResult?: (id: string, status: string, err: string) => void } })
-          .window?.__prowtegeAndroidSaveResult?.(callbackId, "saved", "");
+        (
+          globalThis as {
+            window?: {
+              __prowtegeAndroidSaveResult?: (id: string, status: string, err: string) => void;
+            };
+          }
+        ).window?.__prowtegeAndroidSaveResult?.(callbackId, "saved", "");
       },
       cancelSave(this: unknown, transferId: string) {
         if (this !== strictBridge) {
@@ -93,7 +111,11 @@ describe("v5.8.7 audit suite: Android Gin bridge binding, Dec 2026 seed realism,
     };
 
     // 1) Direct saveDocument (<= 200k chars) must preserve `this === strictBridge` and expose Downloads fallback location
-    const res1 = await saveViaAndroidBridge("test-export.csv", "a,b\n1,2", "text/csv;charset=utf-8");
+    const res1 = await saveViaAndroidBridge(
+      "test-export.csv",
+      "a,b\n1,2",
+      "text/csv;charset=utf-8",
+    );
     expect(res1).toBe("saved");
     expect(directCalls).toBe(1);
     expect(lastWritten).toBe("test-export.csv|text/csv|a,b\n1,2");
@@ -167,10 +189,18 @@ describe("v5.8.7 audit suite: Android Gin bridge binding, Dec 2026 seed realism,
     expect(healthDec31.checks.some((c) => c.status !== "ok")).toBe(false);
 
     // Rich Dec 2026 activity across invoices, bills, receipts, checks, grouped receipt, -SK vaults & VAT/day-31 recurrences
-    expect(seed.invoices.filter((i) => i.date.startsWith("2026-12-")).length).toBeGreaterThanOrEqual(3);
-    expect(seed.bills.filter((b) => b.date.startsWith("2026-12-")).length).toBeGreaterThanOrEqual(2);
-    expect(seed.receipts.filter((r) => r.date.startsWith("2026-12-")).length).toBeGreaterThanOrEqual(4);
-    expect(seed.checks.filter((c) => c.issueDate.startsWith("2026-12-")).length).toBeGreaterThanOrEqual(3);
+    expect(
+      seed.invoices.filter((i) => i.date.startsWith("2026-12-")).length,
+    ).toBeGreaterThanOrEqual(3);
+    expect(seed.bills.filter((b) => b.date.startsWith("2026-12-")).length).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(
+      seed.receipts.filter((r) => r.date.startsWith("2026-12-")).length,
+    ).toBeGreaterThanOrEqual(4);
+    expect(
+      seed.checks.filter((c) => c.issueDate.startsWith("2026-12-")).length,
+    ).toBeGreaterThanOrEqual(3);
     expect(seed.receipts.some((r) => (r.applications?.length ?? 0) >= 2)).toBe(true);
 
     const bals = bookByBankId(seed);
@@ -202,8 +232,25 @@ describe("v5.8.7 audit suite: Android Gin bridge binding, Dec 2026 seed realism,
 
   it("mergeBooks skips grouped receipts referencing skipped invoices and skips orphan unclosed closeHistory snapshots", () => {
     let base = emptyBooks("Merge Guard Co");
-    base = addBank(base, { id: "b1", name: "Main", nickname: "Main", accountNumber: "100", openingBalance: 100_000, date: "2026-01-01" });
-    base = addCustomer(base, { id: "c1", name: "Alpha Corp", contact: "", email: "", phone: "", address: "", terms: "Net 15", notes: "", sortOrder: 0 });
+    base = addBank(base, {
+      id: "b1",
+      name: "Main",
+      nickname: "Main",
+      accountNumber: "100",
+      openingBalance: 100_000,
+      date: "2026-01-01",
+    });
+    base = addCustomer(base, {
+      id: "c1",
+      name: "Alpha Corp",
+      contact: "",
+      email: "",
+      phone: "",
+      address: "",
+      terms: "Net 15",
+      notes: "",
+      sortOrder: 0,
+    });
     base = createInvoice(base, {
       customerId: "c1",
       date: "2026-12-01",
@@ -239,7 +286,11 @@ describe("v5.8.7 audit suite: Android Gin bridge binding, Dec 2026 seed realism,
       bankId: "b1",
       statementDate: "2026-12-04",
       statementEnding: snap.book,
-      lines: [...snap.uncleared, ...snap.uncleared].map((l) => ({ id: l.id, kind: l.kind, sourceId: l.sourceId })),
+      lines: [...snap.uncleared, ...snap.uncleared].map((l) => ({
+        id: l.id,
+        kind: l.kind,
+        sourceId: l.sourceId,
+      })),
     });
     const incomingClosed = closeBooks(rec, "2026-12-04", true, { closeFiscalYear: true });
 
@@ -256,11 +307,50 @@ describe("v5.8.7 audit suite: Android Gin bridge binding, Dec 2026 seed realism,
     expect(dueDateFromTerms("2026-12-01", "COD")).toBe("2026-12-01");
 
     let d = emptyBooks("Guard Co");
-    d = addBank(d, { id: "b1", name: "Main", nickname: "Main", accountNumber: "1", openingBalance: 50_000, date: "2026-01-01" });
-    d = addCustomer(d, { id: "c1", name: "Cust 1", contact: "", email: "", phone: "", address: "", terms: "Net 15", notes: "", sortOrder: 0 });
-    d = addCustomer(d, { id: "c2", name: "Cust 2", contact: "", email: "", phone: "", address: "", terms: "Net 15", notes: "", sortOrder: 1 });
-    d = createInvoice(d, { customerId: "c1", date: "2026-12-01", dueDate: "2026-12-16", status: "sent", lines: [{ id: "1", description: "A", quantity: 1, unitPrice: 5_000 }] });
-    d = createInvoice(d, { customerId: "c2", date: "2026-12-01", dueDate: "2026-12-16", status: "sent", lines: [{ id: "2", description: "B", quantity: 1, unitPrice: 5_000 }] });
+    d = addBank(d, {
+      id: "b1",
+      name: "Main",
+      nickname: "Main",
+      accountNumber: "1",
+      openingBalance: 50_000,
+      date: "2026-01-01",
+    });
+    d = addCustomer(d, {
+      id: "c1",
+      name: "Cust 1",
+      contact: "",
+      email: "",
+      phone: "",
+      address: "",
+      terms: "Net 15",
+      notes: "",
+      sortOrder: 0,
+    });
+    d = addCustomer(d, {
+      id: "c2",
+      name: "Cust 2",
+      contact: "",
+      email: "",
+      phone: "",
+      address: "",
+      terms: "Net 15",
+      notes: "",
+      sortOrder: 1,
+    });
+    d = createInvoice(d, {
+      customerId: "c1",
+      date: "2026-12-01",
+      dueDate: "2026-12-16",
+      status: "sent",
+      lines: [{ id: "1", description: "A", quantity: 1, unitPrice: 5_000 }],
+    });
+    d = createInvoice(d, {
+      customerId: "c2",
+      date: "2026-12-01",
+      dueDate: "2026-12-16",
+      status: "sent",
+      lines: [{ id: "2", description: "B", quantity: 1, unitPrice: 5_000 }],
+    });
 
     expect(() =>
       applyCustomerPayments(d, {

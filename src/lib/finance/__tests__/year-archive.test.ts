@@ -27,14 +27,37 @@ function bare(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash — Operating", type: "asset", bankId: "bank-op", system: true },
-      { id: "acc-equity", code: "3000", name: "Opening Balance Equity", type: "equity", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash — Operating",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
+      {
+        id: "acc-equity",
+        code: "3000",
+        name: "Opening Balance Equity",
+        type: "equity",
+        system: true,
+      },
       { id: "acc-ar", code: "1200", name: "Accounts Receivable", type: "asset", system: true },
       { id: "acc-sales", code: "4000", name: "Sales", type: "income", system: true },
       { id: "acc-fees", code: "5500", name: "Fees", type: "expense", system: true },
     ],
     customers: [
-      { id: "cust-1", name: "Walk-up", contact: "", email: "", phone: "", address: "", terms: "Due on receipt", notes: "", sortOrder: 0 },
+      {
+        id: "cust-1",
+        name: "Walk-up",
+        contact: "",
+        email: "",
+        phone: "",
+        address: "",
+        terms: "Due on receipt",
+        notes: "",
+        sortOrder: 0,
+      },
     ],
     employees: [
       {
@@ -55,7 +78,15 @@ function bare(): FinanceData {
       },
     ],
     budgetItems: [
-      { id: "bud-fees", name: "Fees", kind: "outflow", amount: 1000, cadence: "monthly", startMonth: "2024-01", accountId: "acc-fees" },
+      {
+        id: "bud-fees",
+        name: "Fees",
+        kind: "outflow",
+        amount: 1000,
+        cadence: "monthly",
+        startMonth: "2024-01",
+        accountId: "acc-fees",
+      },
     ],
   });
 }
@@ -85,7 +116,13 @@ describe("closed year pack", () => {
         });
       }
     }
-    data = addExpense(data, { bankId: "bank-op", date: "2026-03-01", amount: 999, accountId: "acc-fees", memo: "open-year" });
+    data = addExpense(data, {
+      bankId: "bank-op",
+      date: "2026-03-01",
+      amount: 999,
+      accountId: "acc-fees",
+      memo: "open-year",
+    });
     data = createInvoice(data, {
       customerId: "cust-1",
       date: "2024-06-01",
@@ -97,12 +134,17 @@ describe("closed year pack", () => {
     assert.equal(before.debit, before.credit);
     const journalsBefore = data.journals.length;
     const packed = archiveClosedYear(data, "2025-12-31");
-    assert.ok(packed.afterBytes < packed.beforeBytes / 2, `${packed.beforeBytes} → ${packed.afterBytes}`);
+    assert.ok(
+      packed.afterBytes < packed.beforeBytes / 2,
+      `${packed.beforeBytes} → ${packed.afterBytes}`,
+    );
     assert.ok(packed.data.journals.length < journalsBefore / 5);
     assert.equal(packed.data.employees.length, 1);
     assert.equal(packed.data.budgetItems.length, 1);
     assert.equal(packed.data.invoices.length, 1);
-    assert.ok(packed.data.journals.some((j) => j.sourceType === "condensed" && j.sourceId === "2025-12-31"));
+    assert.ok(
+      packed.data.journals.some((j) => j.sourceType === "condensed" && j.sourceId === "2025-12-31"),
+    );
     assert.ok(packed.data.journals.some((j) => j.date === "2026-03-01"));
     const after = tb(packed.data);
     assert.equal(after.debit, before.debit);

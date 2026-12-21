@@ -4,7 +4,15 @@ import { AUDIT_MAX_EVENTS, capAuditEvents, contentFingerprint } from "../audit-c
 import type { AuditEvent } from "../types.ts";
 
 function ev(i: number): AuditEvent {
-  return { id: `a${i}`, at: i, who: "this browser", action: "recon", detail: `n${i}`, old: "", new: "" };
+  return {
+    id: `a${i}`,
+    at: i,
+    who: "this browser",
+    action: "recon",
+    detail: `n${i}`,
+    old: "",
+    new: "",
+  };
 }
 
 describe("audit cap / fingerprint", () => {

@@ -1,4 +1,9 @@
-import { observeElementRect, useVirtualizer, useWindowVirtualizer, type Virtualizer } from "@tanstack/react-virtual";
+import {
+  observeElementRect,
+  useVirtualizer,
+  useWindowVirtualizer,
+  type Virtualizer,
+} from "@tanstack/react-virtual";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { getWorkspaceScrollElement, listScrollMargin } from "@/lib/workspace-scroll";
 
@@ -61,10 +66,15 @@ export function cardEstimateSize(baseComfortable = 110): number {
  * Walk ancestors — CardGrid lives inside `.party-pane-list` (max-height + overflow auto),
  * so using only the wrap node bound virt to the workspace and painted a huge empty pad.
  */
-function resolveScrollMode(node: HTMLElement | null): { el: HTMLElement | null; useWindow: boolean } {
+function resolveScrollMode(node: HTMLElement | null): {
+  el: HTMLElement | null;
+  useWindow: boolean;
+} {
   const workspace = getWorkspaceScrollElement();
   if (!node || typeof getComputedStyle === "undefined") {
-    return isWorkspaceWindowScrolled() ? { el: null, useWindow: true } : { el: workspace, useWindow: false };
+    return isWorkspaceWindowScrolled()
+      ? { el: null, useWindow: true }
+      : { el: workspace, useWindow: false };
   }
   let el: HTMLElement | null = node;
   while (el && el !== workspace) {
@@ -115,7 +125,10 @@ export function useListVirtualizer(
     sync();
     if (typeof document === "undefined") return;
     const mo = new MutationObserver(sync);
-    mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-sticky-header"] });
+    mo.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ["data-sticky-header"],
+    });
     return () => mo.disconnect();
   }, [scrollRef, enabled, count]);
   const getScrollElement = useCallback(
@@ -191,7 +204,10 @@ export function cardLaneCount(width: number, compact?: boolean): number {
 }
 
 /** Measure container width (or workspace width) so CardGrid columns match actual available width. */
-export function useCardLanes(compact?: boolean, containerRef?: RefObject<HTMLElement | null>): number {
+export function useCardLanes(
+  compact?: boolean,
+  containerRef?: RefObject<HTMLElement | null>,
+): number {
   const [lanes, setLanes] = useState(() =>
     cardLaneCount(typeof window !== "undefined" ? window.innerWidth : 390, compact),
   );
@@ -208,7 +224,8 @@ export function useCardLanes(compact?: boolean, containerRef?: RefObject<HTMLEle
     read();
     const el = containerRef?.current;
     const ws = getWorkspaceScrollElement();
-    const ro = typeof ResizeObserver !== "undefined" && (el || ws) ? new ResizeObserver(read) : null;
+    const ro =
+      typeof ResizeObserver !== "undefined" && (el || ws) ? new ResizeObserver(read) : null;
     if (el) ro?.observe(el);
     if (ws && ws !== el) ro?.observe(ws);
     window.addEventListener("resize", read);
@@ -266,12 +283,12 @@ export function useCardVirtualizer(
     const ws = getWorkspaceScrollElement();
     if (ws && ws !== mode.el) ro?.observe(ws);
     if (typeof document !== "undefined" && document.body) ro?.observe(document.body);
-    const mo =
-      typeof document !== "undefined"
-        ? new MutationObserver(syncMode)
-        : null;
+    const mo = typeof document !== "undefined" ? new MutationObserver(syncMode) : null;
     if (mo && typeof document !== "undefined") {
-      mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-sticky-header"] });
+      mo.observe(document.documentElement, {
+        attributes: true,
+        attributeFilter: ["data-sticky-header"],
+      });
     }
     window.addEventListener("resize", syncMode);
     return () => {

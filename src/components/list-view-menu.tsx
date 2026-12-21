@@ -32,7 +32,9 @@ export function ListViewMenu({
   const [open, setOpen] = useState(false);
   const [alignMode, setAlignMode] = useListAlignMode();
   const [stickyHeader, setStickyHeader] = useStickyHeader();
-  const fontSize = useFinanceStore((s) => s.companies[s.activeCompanyId]?.settings.registerFontSize ?? 12);
+  const fontSize = useFinanceStore(
+    (s) => s.companies[s.activeCompanyId]?.settings.registerFontSize ?? 12,
+  );
   const updateSettings = useFinanceStore((s) => s.updateSettings);
 
   const body = (
@@ -54,7 +56,11 @@ export function ListViewMenu({
           <span className="text-sm font-medium">Alignment</span>
           <p className="text-[0.7rem] text-muted-foreground">Smart Gestalt or all centered</p>
         </div>
-        <div className="inline-flex shrink-0 rounded-full bg-muted p-1" role="group" aria-label="Column alignment mode">
+        <div
+          className="inline-flex shrink-0 rounded-full bg-muted p-1"
+          role="group"
+          aria-label="Column alignment mode"
+        >
           {(["smart", "center"] as const).map((mode) => (
             <button
               key={mode}
@@ -78,7 +84,11 @@ export function ListViewMenu({
           <span className="text-sm font-medium">Sticky headers</span>
           <p className="text-[0.7rem] text-muted-foreground">Pin toolbar & headers on scroll</p>
         </div>
-        <div className="inline-flex shrink-0 rounded-full bg-muted p-1" role="group" aria-label="Sticky headers">
+        <div
+          className="inline-flex shrink-0 rounded-full bg-muted p-1"
+          role="group"
+          aria-label="Sticky headers"
+        >
           {[true, false].map((val) => (
             <button
               key={String(val)}
@@ -159,7 +169,9 @@ export function ListViewMenu({
           onChange={(e) => updateSettings({ registerFontSize: Number(e.target.value) })}
         />
       </div>
-      <p className="text-[0.7rem] text-muted-foreground">Same type size as every list (Options → Display).</p>
+      <p className="text-[0.7rem] text-muted-foreground">
+        Same type size as every list (Options → Display).
+      </p>
     </>
   );
 

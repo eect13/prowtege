@@ -68,7 +68,11 @@ export class FinanceIndex {
     return map;
   }
 
-  scopedAccountTotals(asOf?: string, from?: string, excludeClosing = false): Map<string, AccountTotals> {
+  scopedAccountTotals(
+    asOf?: string,
+    from?: string,
+    excludeClosing = false,
+  ): Map<string, AccountTotals> {
     if (!asOf && !from && !excludeClosing) return this.accountTotals();
     const key = `${asOf ?? ""}|${from ?? ""}|${excludeClosing ? 1 : 0}`;
     const hit = this._scopedAccountTotals.get(key);
@@ -260,7 +264,12 @@ export function getFinanceIndex(data: FinanceData): FinanceIndex {
   return hit;
 }
 
-function scanAccountTotals(journals: JournalEntry[], asOf?: string, from?: string, excludeClosing = false): Map<string, AccountTotals> {
+function scanAccountTotals(
+  journals: JournalEntry[],
+  asOf?: string,
+  from?: string,
+  excludeClosing = false,
+): Map<string, AccountTotals> {
   const map = new Map<string, AccountTotals>();
   const closingIds = excludeClosing
     ? new Set(journals.filter((e) => e.sourceType === "close").map((e) => e.id))
@@ -305,7 +314,10 @@ export function computeAccountTotals(
   return getFinanceIndex(data).scopedAccountTotals(asOf, from, Boolean(opts?.excludeClosing));
 }
 
-export function balanceForAccount(account: Account | undefined, totals: Map<string, AccountTotals>): number {
+export function balanceForAccount(
+  account: Account | undefined,
+  totals: Map<string, AccountTotals>,
+): number {
   if (!account) return 0;
   const cell = totals.get(account.id);
   if (!cell) return 0;

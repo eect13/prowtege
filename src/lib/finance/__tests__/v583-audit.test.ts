@@ -34,7 +34,14 @@ import { cashBook } from "../register";
 import { emptyBooks } from "../seed";
 import { computeSgCpf } from "../tax/sg-cpf";
 import { activePayrollRegime, computeCompanyPayroll } from "../tax/statutory-payroll";
-import { ALL_STATUTORY_OFF, DEFAULT_REGIONAL_MODULES, EMPTY_CUSTOMER, EMPTY_VENDOR, parseForecastDays, type FinanceData } from "../types";
+import {
+  ALL_STATUTORY_OFF,
+  DEFAULT_REGIONAL_MODULES,
+  EMPTY_CUSTOMER,
+  EMPTY_VENDOR,
+  parseForecastDays,
+  type FinanceData,
+} from "../types";
 
 function cleanBooks(patch?: Partial<FinanceData["settings"]>): FinanceData {
   const base = emptyBooks();
@@ -74,7 +81,12 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
       },
     });
     const phEmp = data.employees[0]!;
-    data = payEmployee(data, { employeeId: phEmp.id, amount: 3_000_000, date: "2026-03-15", bankId: "b1" });
+    data = payEmployee(data, {
+      employeeId: phEmp.id,
+      amount: 3_000_000,
+      date: "2026-03-15",
+      bankId: "b1",
+    });
     const phChk = data.checks.at(-1)!;
     const phJrn = data.journals.find((j) => j.id === phChk.journalId)!;
     const phCredits = new Map(
@@ -86,7 +98,9 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
     expect(phCredits.has("2212")).toBe(false);
     expect(phCredits.has("2213")).toBe(false);
     expect(phCredits.has("2214")).toBe(false);
-    expect(phJrn.lines.reduce((s, l) => s + l.debit, 0)).toBe(phJrn.lines.reduce((s, l) => s + l.credit, 0));
+    expect(phJrn.lines.reduce((s, l) => s + l.debit, 0)).toBe(
+      phJrn.lines.reduce((s, l) => s + l.credit, 0),
+    );
 
     // US / UK / AU / SG: payEmployees posts balanced multi-region GL entries and creates 2214 + 5310 lazily
     for (const cfg of [
@@ -108,11 +122,18 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
         openingBalance: 50_000_000,
         date: "2026-01-01",
       });
-      regData = addEmployee(regData, { name: `${cfg.regime} Emp`, payType: "salary", rate: 600_000, bankId: "b1" });
+      regData = addEmployee(regData, {
+        name: `${cfg.regime} Emp`,
+        payType: "salary",
+        rate: 600_000,
+        bankId: "b1",
+      });
       const res = payEmployees(regData, { date: "2026-04-15", bankId: "b1" });
       expect(res.posted).toBe(1);
       const j = res.data.journals.at(-1)!;
-      expect(j.lines.reduce((s, l) => s + l.debit, 0)).toBe(j.lines.reduce((s, l) => s + l.credit, 0));
+      expect(j.lines.reduce((s, l) => s + l.debit, 0)).toBe(
+        j.lines.reduce((s, l) => s + l.credit, 0),
+      );
       expect(res.data.accounts.some((a) => a.code === "2214")).toBe(true);
       expect(res.data.accounts.some((a) => a.code === "5310")).toBe(true);
     }
@@ -139,23 +160,45 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
     expect(parseForecastDays(0)).toBe(90);
 
     let data = cleanBooks();
-    data = addBank(data, { id: "b1", name: "Jan Bank", nickname: "Jan", accountNumber: "1", openingBalance: 100_000, date: "2026-01-01" });
-    data = addBank(data, { id: "b2", name: "Jun Bank", nickname: "Jun", accountNumber: "2", openingBalance: 500_000, date: "2026-06-15" });
+    data = addBank(data, {
+      id: "b1",
+      name: "Jan Bank",
+      nickname: "Jan",
+      accountNumber: "1",
+      openingBalance: 100_000,
+      date: "2026-01-01",
+    });
+    data = addBank(data, {
+      id: "b2",
+      name: "Jun Bank",
+      nickname: "Jun",
+      accountNumber: "2",
+      openingBalance: 500_000,
+      date: "2026-06-15",
+    });
     const q1 = cashBook(data, undefined, { dateFrom: "", dateTo: "2026-03-31" });
     expect(q1.opening).toBe(100_000);
-    expect(q1.opening + q1.lines.filter((l) => l.counts).reduce((s, l) => s + l.deposit - l.payment, 0)).toBe(
-      totalCash(data, "2026-03-31"),
-    );
+    expect(
+      q1.opening + q1.lines.filter((l) => l.counts).reduce((s, l) => s + l.deposit - l.payment, 0),
+    ).toBe(totalCash(data, "2026-03-31"));
     const jul = cashBook(data, undefined, { dateFrom: "", dateTo: "2026-07-01" });
     expect(jul.opening).toBe(600_000);
-    expect(jul.opening + jul.lines.filter((l) => l.counts).reduce((s, l) => s + l.deposit - l.payment, 0)).toBe(
-      totalCash(data, "2026-07-01"),
-    );
+    expect(
+      jul.opening +
+        jul.lines.filter((l) => l.counts).reduce((s, l) => s + l.deposit - l.payment, 0),
+    ).toBe(totalCash(data, "2026-07-01"));
   });
 
   it("excludes future PDCs from asOf cash and pending check totals", () => {
     let data = cleanBooks();
-    data = addBank(data, { id: "b1", name: "Main", nickname: "Main", accountNumber: "1", openingBalance: 100_000, date: "2026-01-01" });
+    data = addBank(data, {
+      id: "b1",
+      name: "Main",
+      nickname: "Main",
+      accountNumber: "1",
+      openingBalance: 100_000,
+      date: "2026-01-01",
+    });
     const expAcct = data.accounts.find((a) => !a.bankId && a.type === "expense")!;
     data = issueCheck(data, {
       bankId: "b1",
@@ -167,7 +210,13 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
     });
     expect(totalCash(data, "2026-12-02")).toBe(100_000);
     expect(spendableCash(data, "2026-12-02")).toBe(100_000);
-    expect(pendingChecksTotal(data, undefined, { activeOnly: true, excludeSafekeeping: true, asOf: "2026-12-02" })).toBe(0);
+    expect(
+      pendingChecksTotal(data, undefined, {
+        activeOnly: true,
+        excludeSafekeeping: true,
+        asOf: "2026-12-02",
+      }),
+    ).toBe(0);
     expect(pendingByBankId(data, "2026-12-02").b1 ?? 0).toBe(0);
     expect(totalCash(data, "2026-12-25")).toBe(75_000);
     expect(pendingByBankId(data, "2026-12-25").b1).toBe(25_000);
@@ -175,12 +224,38 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
 
   it("preserves reconciliation status on reconciled memo-only edits for transfers and expenses", () => {
     let data = cleanBooks();
-    data = addBank(data, { id: "b1", name: "B1", nickname: "B1", accountNumber: "1", openingBalance: 500_000, date: "2026-01-01" });
-    data = addBank(data, { id: "b2", name: "B2", nickname: "B2", accountNumber: "2", openingBalance: 0, date: "2026-01-01" });
+    data = addBank(data, {
+      id: "b1",
+      name: "B1",
+      nickname: "B1",
+      accountNumber: "1",
+      openingBalance: 500_000,
+      date: "2026-01-01",
+    });
+    data = addBank(data, {
+      id: "b2",
+      name: "B2",
+      nickname: "B2",
+      accountNumber: "2",
+      openingBalance: 0,
+      date: "2026-01-01",
+    });
     const expAcct = data.accounts.find((a) => !a.bankId && a.type === "expense")!;
-    data = addExpense(data, { date: "2026-02-05", bankId: "b1", amount: 10_000, accountId: expAcct.id, description: "Supplies" });
+    data = addExpense(data, {
+      date: "2026-02-05",
+      bankId: "b1",
+      amount: 10_000,
+      accountId: expAcct.id,
+      description: "Supplies",
+    });
     const expJ = data.journals.at(-1)!;
-    data = transferBanks(data, { fromBankId: "b1", toBankId: "b2", amount: 50_000, date: "2026-02-06", memo: "Fund B2" });
+    data = transferBanks(data, {
+      fromBankId: "b1",
+      toBankId: "b2",
+      amount: 50_000,
+      date: "2026-02-06",
+      memo: "Fund B2",
+    });
     const trfJ = data.journals.at(-1)!;
 
     const snap1 = reconcileSnapshot(data, "b1", "2026-02-28");
@@ -221,7 +296,14 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
 
   it("allows voiding stale prior-period invoices and bills into an open reversal period while enforcing payment-date and packed-year guards", () => {
     let data = cleanBooks();
-    data = addBank(data, { id: "b1", name: "Main", nickname: "Main", accountNumber: "1", openingBalance: 1_000_000, date: "2026-01-01" });
+    data = addBank(data, {
+      id: "b1",
+      name: "Main",
+      nickname: "Main",
+      accountNumber: "1",
+      openingBalance: 1_000_000,
+      date: "2026-01-01",
+    });
     data = addVendor(data, { ...EMPTY_VENDOR, name: "Acme Vendor" });
     const vendId = data.vendors[0]!.id;
     const custId = "c1";
@@ -238,7 +320,13 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
       lines: [{ description: "Work", quantity: 1, unitPrice: 100_000 }],
     });
     const invId = data.invoices[0]!.id;
-    data = recordInvoicePayment(data, { invoiceId: invId, date: "2026-01-15", bankId: "b1", amount: 50_000, method: "cash" });
+    data = recordInvoicePayment(data, {
+      invoiceId: invId,
+      date: "2026-01-15",
+      bankId: "b1",
+      amount: 50_000,
+      method: "cash",
+    });
     expect(() => updateInvoiceRecord(data, invId, { date: "2026-01-20" })).toThrow(/payment/i);
 
     data = createBill(data, {
@@ -280,8 +368,20 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
   });
 
   it("supports RecurringItem taxRate and excludes bonus/13th-month & post-cutoff voids accurately in payroll", () => {
-    let data = cleanBooks({ taxEnabled: true, defaultTaxRate: 12, modulePhPayroll: true, currency: "PHP" });
-    data = addBank(data, { id: "b1", name: "Main", nickname: "Main", accountNumber: "1", openingBalance: 10_000_000, date: "2026-01-01" });
+    let data = cleanBooks({
+      taxEnabled: true,
+      defaultTaxRate: 12,
+      modulePhPayroll: true,
+      currency: "PHP",
+    });
+    data = addBank(data, {
+      id: "b1",
+      name: "Main",
+      nickname: "Main",
+      accountNumber: "1",
+      openingBalance: 10_000_000,
+      date: "2026-01-01",
+    });
     data = addVendor(data, { ...EMPTY_VENDOR, name: "ISP Vendor" });
     const vendId = data.vendors[0]!.id;
     const expAcct = data.accounts.find((a) => !a.bankId && a.type === "expense")!;
@@ -306,20 +406,44 @@ describe("v5.8.3 audit — statutory toggles, 2026 taxes, and accounting fixes",
 
     // PH 13th month: monthsWorkedInYear stays inclusive, 13th/bonus excluded from postedGrossInYear, historical void respected
     expect(monthsWorkedInYear("2026-03-20", 2026, "2026-12-31")).toBe(10);
-    data = addEmployee(data, { name: "Ana", payType: "salary", rate: 1_200_000, bankId: "b1", hireDate: "2026-01-01" });
+    data = addEmployee(data, {
+      name: "Ana",
+      payType: "salary",
+      rate: 1_200_000,
+      bankId: "b1",
+      hireDate: "2026-01-01",
+    });
     const ana = data.employees[0]!;
-    data = payEmployee(data, { employeeId: ana.id, amount: 1_200_000, date: "2026-01-30", bankId: "b1" });
-    data = payEmployee(data, { employeeId: ana.id, amount: 1_200_000, date: "2026-02-28", bankId: "b1" });
+    data = payEmployee(data, {
+      employeeId: ana.id,
+      amount: 1_200_000,
+      date: "2026-01-30",
+      bankId: "b1",
+    });
+    data = payEmployee(data, {
+      employeeId: ana.id,
+      amount: 1_200_000,
+      date: "2026-02-28",
+      bankId: "b1",
+    });
     const febChk = data.checks.at(-1)!;
     // Pay 13th-month bonus in Dec (memo includes "13th") — must NOT inflate postedGrossInYear!
-    data = payEmployee(data, { employeeId: ana.id, amount: 1_200_000, date: "2026-12-15", bankId: "b1", memo: "13th month payout" });
+    data = payEmployee(data, {
+      employeeId: ana.id,
+      amount: 1_200_000,
+      date: "2026-12-15",
+      bankId: "b1",
+      memo: "13th month payout",
+    });
     const est = estimate13thMonth(data, ana, 2026, "2026-12-31");
     expect(est.postedGross).toBe(2_400_000);
 
     // Void Feb check in March -> historical report asOf 2026-02-28 STILL sees Feb check; asOf 2026-03-31 excludes it
     data = setCheckStatus(data, febChk.id, "voided", "2026-03-05");
     expect(postedEmployeePays(data, "2026-01-01", "2026-02-28")).toHaveLength(2);
-    expect(postedEmployeePays(data, "2026-01-01", "2026-03-31").filter((r) => r.period === "2026-02")).toHaveLength(0);
+    expect(
+      postedEmployeePays(data, "2026-01-01", "2026-03-31").filter((r) => r.period === "2026-02"),
+    ).toHaveLength(0);
     expect(withholding1601cRows(data, "2026-01-01", "2026-01-31").length).toBe(1);
   });
 });

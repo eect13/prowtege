@@ -109,4 +109,3 @@ export function watchPersistentStorage(): void {
   };
   window.addEventListener("pointerdown", retry, { once: true, passive: true });
 }
-

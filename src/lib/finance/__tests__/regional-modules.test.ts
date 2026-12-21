@@ -12,7 +12,10 @@ import {
 describe("regional modules defaults", () => {
   it("infers on for PHP and Pacific Harbor", () => {
     assert.equal(defaultPhModulesOn({ currency: "PHP" }), true);
-    assert.equal(defaultPhModulesOn({ currency: "USD", companyName: "Pacific Harbor Trading" }), true);
+    assert.equal(
+      defaultPhModulesOn({ currency: "USD", companyName: "Pacific Harbor Trading" }),
+      true,
+    );
     assert.equal(defaultPhModulesOn({ currency: "USD", companyName: "Acme LLC" }), false);
   });
 
@@ -44,7 +47,9 @@ describe("regional modules defaults", () => {
     const gbp = normalizeBooks({ settings: { companyName: "Co", currency: "GBP" } });
     assert.equal(gbp.settings.modules.ukPaye, true);
 
-    const vatOn = normalizeBooks({ settings: { companyName: "Co", currency: "EUR", taxEnabled: true } });
+    const vatOn = normalizeBooks({
+      settings: { companyName: "Co", currency: "EUR", taxEnabled: true },
+    });
     assert.equal(vatOn.settings.modules.genericVat, true);
     assert.equal(vatOn.settings.modules.multiCurrency, false);
   });
@@ -55,7 +60,14 @@ describe("regional modules defaults", () => {
         companyName: "Co",
         currency: "USD",
         taxEnabled: true,
-        modules: { usPayroll: false, sgCpf: false, genericVat: false, auBas: false, ukPaye: false, multiCurrency: true },
+        modules: {
+          usPayroll: false,
+          sgCpf: false,
+          genericVat: false,
+          auBas: false,
+          ukPaye: false,
+          multiCurrency: true,
+        },
         secondaryCurrency: "EUR",
       },
     });
@@ -64,7 +76,6 @@ describe("regional modules defaults", () => {
     assert.equal(books.settings.modules.multiCurrency, true);
     assert.equal(books.settings.secondaryCurrency, "EUR");
   });
-
 
   it("preserves explicit false on PHP books", () => {
     const books = normalizeBooks({
@@ -90,7 +101,6 @@ describe("regional modules defaults", () => {
     assert.equal(n.modules.usPayroll, false);
   });
 });
-
 
 describe("country pack module exclusivity", () => {
   it("US pack enables US payroll and clears PH / other regions", () => {
@@ -120,7 +130,12 @@ describe("country pack module exclusivity", () => {
       modulePhPayroll: true,
       modulePh13thMonth: true,
       modulePhBirExports: true,
-      modules: { ...DEFAULT_SETTINGS.modules, usPayroll: false, multiCurrency: true, genericVat: true },
+      modules: {
+        ...DEFAULT_SETTINGS.modules,
+        usPayroll: false,
+        multiCurrency: true,
+        genericVat: true,
+      },
     };
     const patch = settingsPatchForCountryPack(settings, "US");
     assert.equal(patch.modules.usPayroll, true);

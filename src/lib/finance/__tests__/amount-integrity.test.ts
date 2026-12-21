@@ -20,9 +20,28 @@ function bareBooks(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash — Operating", type: "asset", bankId: "bank-op", system: true },
-      { id: "acc-equity", code: "3000", name: "Opening Balance Equity", type: "equity", system: true },
-      { id: "acc-sales", code: "4000", name: "Sales & Service Income", type: "income", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash — Operating",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
+      {
+        id: "acc-equity",
+        code: "3000",
+        name: "Opening Balance Equity",
+        type: "equity",
+        system: true,
+      },
+      {
+        id: "acc-sales",
+        code: "4000",
+        name: "Sales & Service Income",
+        type: "income",
+        system: true,
+      },
       { id: "acc-fees", code: "5500", name: "Professional Fees", type: "expense", system: true },
     ],
   });

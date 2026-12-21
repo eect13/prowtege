@@ -11,7 +11,13 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { formatDate } from "@/lib/finance/format";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
 import { nativeSearchFts } from "@/lib/finance/native-db";
@@ -90,10 +96,7 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
     };
   }, [activeCompanyId, deferredQuery, type, bankId]);
 
-  const raw = useMemo(
-    () => cashRegisterLines(data).filter((l) => l.kind !== "opening"),
-    [data],
-  );
+  const raw = useMemo(() => cashRegisterLines(data).filter((l) => l.kind !== "opening"), [data]);
   const filtered = useMemo(() => {
     const q = deferredQuery.trim();
     const byFields = filterCashLines(raw, {
@@ -112,9 +115,12 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
       if (bankId !== "all" && line.bankId !== bankId) return false;
       if (ftsIds?.has(`${line.kind}:${line.sourceId}`)) return true;
       const bank = idx.banksById.get(line.bankId)?.nickname ?? "";
-      const hay = `${line.party} ${line.memo} ${line.number} ${cashLineTypeLabel(line)} ${bank} ${line.date}`.toLowerCase();
+      const hay =
+        `${line.party} ${line.memo} ${line.number} ${cashLineTypeLabel(line)} ${bank} ${line.date}`.toLowerCase();
       const cents = line.payment || line.deposit;
-      return hay.includes(lower) || String(cents / 100).includes(amountNeedle) || byFieldsSet.has(line);
+      return (
+        hay.includes(lower) || String(cents / 100).includes(amountNeedle) || byFieldsSet.has(line)
+      );
     });
   }, [raw, deferredQuery, type, bankId, idx, ftsIds]);
 
@@ -122,10 +128,7 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
   const totalMatches = hasFilter ? filtered.length : Math.min(raw.length, 12);
   const results = useMemo(
     () =>
-      (hasFilter
-        ? [...filtered]
-        : [...raw]
-      )
+      (hasFilter ? [...filtered] : [...raw])
         .sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id))
         .slice(0, hasFilter ? RESULT_CAP : 12),
     [hasFilter, filtered, raw],
@@ -166,7 +169,9 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
           className="h-10 min-h-10 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
         />
       </div>
-      <p className="px-4 pb-1 text-xs text-muted-foreground">Register only — checks, receipts, transfers, and payments. Not invoices, bills, or people.</p>
+      <p className="px-4 pb-1 text-xs text-muted-foreground">
+        Register only — checks, receipts, transfers, and payments. Not invoices, bills, or people.
+      </p>
       <div className="grid grid-cols-2 gap-2 px-4 py-3">
         <Select value={type} onValueChange={(v) => setType(v as CashTypeFilter)}>
           <SelectTrigger className="h-9 min-h-9" aria-label="Type">
@@ -196,7 +201,9 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
       </div>
       <div className="max-h-80 overflow-y-auto border-t border-border">
         {results.length === 0 ? (
-          <p className="px-4 py-8 text-center text-sm text-muted-foreground">No matching transactions.</p>
+          <p className="px-4 py-8 text-center text-sm text-muted-foreground">
+            No matching transactions.
+          </p>
         ) : (
           <ul>
             {results.map((line, i) => {
@@ -214,15 +221,37 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
                     onClick={() => openLine(line)}
                     onContextMenu={(e) => {
                       openMenu(e, [
-                        { label: "Open transaction", icon: <ExternalLink className="size-3.5" />, onSelect: () => openLine(line) },
+                        {
+                          label: "Open transaction",
+                          icon: <ExternalLink className="size-3.5" />,
+                          onSelect: () => openLine(line),
+                        },
                         "separator",
                         ...copyMoneyEntries(cents, data.settings.currency),
-                        ...(line.party ? [{ label: "Copy payee", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(line.party, "payee") }] : []),
-                        ...(line.number ? [{ label: "Copy reference", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(line.number, "reference") }] : []),
+                        ...(line.party
+                          ? [
+                              {
+                                label: "Copy payee",
+                                icon: <Copy className="size-3.5" />,
+                                onSelect: () => void copyText(line.party, "payee"),
+                              },
+                            ]
+                          : []),
+                        ...(line.number
+                          ? [
+                              {
+                                label: "Copy reference",
+                                icon: <Copy className="size-3.5" />,
+                                onSelect: () => void copyText(line.number, "reference"),
+                              },
+                            ]
+                          : []),
                       ]);
                     }}
                   >
-                    <span className="w-24 shrink-0 text-xs text-muted-foreground">{formatDate(line.date)}</span>
+                    <span className="w-24 shrink-0 text-xs text-muted-foreground">
+                      {formatDate(line.date)}
+                    </span>
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{line.party}</span>
                       <span className="block truncate text-xs text-muted-foreground">
@@ -231,9 +260,17 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
                     </span>
                     <span className="shrink-0 text-sm">
                       {line.payment ? (
-                        <Money amount={line.payment} currency={data.settings.currency} className="text-debit" />
+                        <Money
+                          amount={line.payment}
+                          currency={data.settings.currency}
+                          className="text-debit"
+                        />
                       ) : (
-                        <Money amount={line.deposit} currency={data.settings.currency} className="text-credit" />
+                        <Money
+                          amount={line.deposit}
+                          currency={data.settings.currency}
+                          className="text-credit"
+                        />
                       )}
                     </span>
                   </button>
@@ -247,7 +284,8 @@ function FindTransactionBody({ onClose }: { onClose: () => void }) {
             ? totalMatches > RESULT_CAP
               ? `Showing first ${RESULT_CAP} of ${totalMatches} matches`
               : `${totalMatches} found`
-            : "Recent"} · Enter or click to open · right-click for actions
+            : "Recent"}{" "}
+          · Enter or click to open · right-click for actions
         </p>
       </div>
     </>

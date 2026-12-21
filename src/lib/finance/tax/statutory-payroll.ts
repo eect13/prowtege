@@ -17,7 +17,10 @@ export type StatutoryFieldSpec = {
   shortLabel: string;
 };
 
-export const STATUTORY_FIELDS_BY_REGIME: Record<Exclude<PayrollRegime, "none">, StatutoryFieldSpec[]> = {
+export const STATUTORY_FIELDS_BY_REGIME: Record<
+  Exclude<PayrollRegime, "none">,
+  StatutoryFieldSpec[]
+> = {
   ph: [
     { key: "phSss", label: "SSS", shortLabel: "SSS" },
     { key: "phPhilhealth", label: "PhilHealth", shortLabel: "PhilHealth" },
@@ -255,6 +258,7 @@ export function computeCompanyPayroll(input: {
     employeeDeduct: extra,
     employerCost: 0,
     previewRows: [],
-    liabilityCredits: extra > 0 ? [{ code: "2210", label: "Other payroll deductions", amount: extra }] : [],
+    liabilityCredits:
+      extra > 0 ? [{ code: "2210", label: "Other payroll deductions", amount: extra }] : [],
   };
 }

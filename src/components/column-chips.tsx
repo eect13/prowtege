@@ -97,7 +97,10 @@ export function useColVisible(storageKey: string, ids: readonly string[]) {
   return { on, toggle, showAll, hiddenCount, hideAttrs };
 }
 
-export function visibleTableWidth(widths: Record<string, number>, visible: Record<string, boolean>) {
+export function visibleTableWidth(
+  widths: Record<string, number>,
+  visible: Record<string, boolean>,
+) {
   let sum = 0;
   for (const key of Object.keys(widths)) {
     if (visible[key] === false) continue;
@@ -129,7 +132,9 @@ export function ColumnChips({
     <div>
       {compact ? null : (
         <div className="mb-1 flex items-center justify-between gap-2">
-          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Columns</p>
+          <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+            Columns
+          </p>
           {onShowAll ? (
             <button
               type="button"
@@ -142,7 +147,11 @@ export function ColumnChips({
           ) : null}
         </div>
       )}
-      <div className="flex flex-wrap justify-center gap-1.5 sm:justify-start" role="group" aria-label="Columns">
+      <div
+        className="flex flex-wrap justify-center gap-1.5 sm:justify-start"
+        role="group"
+        aria-label="Columns"
+      >
         {columns.map((col) => {
           const on = map[col.id] !== false;
           return (
@@ -184,7 +193,10 @@ export function ColumnChips({
   );
 }
 
-export function viewColumnExtra(columns: readonly ColChip[], vis: ReturnType<typeof useColVisible>) {
+export function viewColumnExtra(
+  columns: readonly ColChip[],
+  vis: ReturnType<typeof useColVisible>,
+) {
   return (
     <ColumnChips
       columns={columns}

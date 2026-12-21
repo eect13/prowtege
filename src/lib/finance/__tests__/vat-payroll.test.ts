@@ -1,7 +1,13 @@
 import { describe, it } from "vitest";
 import assert from "node:assert/strict";
 import { normalizeBooks } from "../normalize.ts";
-import { createBill, createCashSale, payEmployee, payEmployees, updateReceipt } from "../actions.ts";
+import {
+  createBill,
+  createCashSale,
+  payEmployee,
+  payEmployees,
+  updateReceipt,
+} from "../actions.ts";
 import { computePhPayroll } from "../tax/ph-payroll.ts";
 import { mergeBooks, visibleCsv } from "../export.ts";
 import { invoiceSubtotal } from "../ledger.ts";
@@ -9,7 +15,13 @@ import type { FinanceData } from "../types.ts";
 
 function books(): FinanceData {
   return normalizeBooks({
-    settings: { companyName: "Test Co", currency: "PHP", fiscalYearStart: 1, taxEnabled: true, defaultTaxRate: 12 },
+    settings: {
+      companyName: "Test Co",
+      currency: "PHP",
+      fiscalYearStart: 1,
+      taxEnabled: true,
+      defaultTaxRate: 12,
+    },
     banks: [
       {
         id: "bank-op",
@@ -22,16 +34,60 @@ function books(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash — Operating", type: "asset", bankId: "bank-op", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash — Operating",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
       { id: "acc-ar", code: "1200", name: "Accounts Receivable", type: "asset", system: true },
       { id: "acc-ap", code: "2000", name: "Accounts Payable", type: "liability", system: true },
-      { id: "acc-equity", code: "3000", name: "Opening Balance Equity", type: "equity", system: true },
-      { id: "acc-sales", code: "4000", name: "Sales & Service Income", type: "income", system: true },
+      {
+        id: "acc-equity",
+        code: "3000",
+        name: "Opening Balance Equity",
+        type: "equity",
+        system: true,
+      },
+      {
+        id: "acc-sales",
+        code: "4000",
+        name: "Sales & Service Income",
+        type: "income",
+        system: true,
+      },
       { id: "acc-opex", code: "5000", name: "Operating Expenses", type: "expense", system: true },
       { id: "acc-pay", code: "5300", name: "Payroll", type: "expense", system: true },
     ],
-    customers: [{ id: "cust-1", name: "Acme", contact: "", email: "", phone: "", address: "", terms: "", notes: "", sortOrder: 0 }],
-    vendors: [{ id: "vend-1", name: "Globe", contact: "", email: "", phone: "", address: "", terms: "", notes: "", accountNumber: "", sortOrder: 0 }],
+    customers: [
+      {
+        id: "cust-1",
+        name: "Acme",
+        contact: "",
+        email: "",
+        phone: "",
+        address: "",
+        terms: "",
+        notes: "",
+        sortOrder: 0,
+      },
+    ],
+    vendors: [
+      {
+        id: "vend-1",
+        name: "Globe",
+        contact: "",
+        email: "",
+        phone: "",
+        address: "",
+        terms: "",
+        notes: "",
+        accountNumber: "",
+        sortOrder: 0,
+      },
+    ],
     employees: [
       {
         id: "emp-1",
@@ -166,7 +222,10 @@ describe("pay run and merge", () => {
       notes: "",
       sortOrder: 1,
     });
-    const { data, posted, skippedHourly } = payEmployees(start, { date: "2026-09-01", bankId: "bank-op" });
+    const { data, posted, skippedHourly } = payEmployees(start, {
+      date: "2026-09-01",
+      bankId: "bank-op",
+    });
     assert.equal(posted, 1);
     assert.equal(skippedHourly, 1);
     const check = data.checks.at(-1)!;
@@ -193,7 +252,13 @@ describe("pay run and merge", () => {
       notes: "",
       sortOrder: 2,
     });
-    const next = payEmployee(start, { employeeId: "emp-stat", amount: 4_500_000, date: "2026-09-01", bankId: "bank-op", statutory: true });
+    const next = payEmployee(start, {
+      employeeId: "emp-stat",
+      amount: 4_500_000,
+      date: "2026-09-01",
+      bankId: "bank-op",
+      statutory: true,
+    });
     const expect = computePhPayroll({ gross: 4_500_000, period: "monthly", statutory: true });
     const check = next.checks.at(-1)!;
     assert.equal(check.amount, expect.net);
@@ -206,9 +271,18 @@ describe("pay run and merge", () => {
     assert.equal(journal.lines.find((l) => l.accountId === "acc-pay")?.debit, 4_500_000);
     assert.equal(journal.lines.find((l) => l.accountId === er.id)?.debit, expect.employerCost);
     assert.equal(journal.lines.find((l) => l.accountId === "acc-op")?.credit, expect.net);
-    assert.equal(journal.lines.find((l) => l.accountId === sss.id)?.credit, expect.sssEe + expect.sssEr + expect.sssEc);
-    assert.equal(journal.lines.find((l) => l.accountId === phil.id)?.credit, expect.philEe + expect.philEr);
-    assert.equal(journal.lines.find((l) => l.accountId === pag.id)?.credit, expect.pagEe + expect.pagEr);
+    assert.equal(
+      journal.lines.find((l) => l.accountId === sss.id)?.credit,
+      expect.sssEe + expect.sssEr + expect.sssEc,
+    );
+    assert.equal(
+      journal.lines.find((l) => l.accountId === phil.id)?.credit,
+      expect.philEe + expect.philEr,
+    );
+    assert.equal(
+      journal.lines.find((l) => l.accountId === pag.id)?.credit,
+      expect.pagEe + expect.pagEr,
+    );
     assert.equal(journal.lines.find((l) => l.accountId === wht.id)?.credit, expect.bir);
     assert.equal(
       journal.lines.reduce((s, l) => s + l.debit, 0),
@@ -238,10 +312,11 @@ describe("pay run and merge", () => {
   });
 
   it("visibleCsv drops hidden chip columns", () => {
-    const rows = visibleCsv(
-      [{ Date: "1", Payee: "A", Amount: 1 }],
-      { date: false, payee: true, amount: true },
-    );
+    const rows = visibleCsv([{ Date: "1", Payee: "A", Amount: 1 }], {
+      date: false,
+      payee: true,
+      amount: true,
+    });
     assert.deepEqual(Object.keys(rows[0]), ["Payee", "Amount"]);
   });
 });

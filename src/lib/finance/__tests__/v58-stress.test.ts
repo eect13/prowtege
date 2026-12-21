@@ -57,8 +57,22 @@ function assertTrialBalanceBalanced(data: ReturnType<typeof emptyBooks>, asOf?: 
 describe("v5.8 high-volume stress & regression suite", () => {
   it("handles 1,500+ mixed operations with balanced TB/BS/CF, clean CPA check & stable registerOrder", () => {
     let data = emptyBooks();
-    data = addBank(data, { id: "b1", name: "Main Checking", nickname: "MAIN", accountNumber: "1001", openingBalance: 50_000_00, date: "2026-01-01" });
-    data = addBank(data, { id: "b2", name: "Savings Reserve", nickname: "SAVE", accountNumber: "1002", openingBalance: 20_000_00, date: "2026-01-01" });
+    data = addBank(data, {
+      id: "b1",
+      name: "Main Checking",
+      nickname: "MAIN",
+      accountNumber: "1001",
+      openingBalance: 50_000_00,
+      date: "2026-01-01",
+    });
+    data = addBank(data, {
+      id: "b2",
+      name: "Savings Reserve",
+      nickname: "SAVE",
+      accountNumber: "1002",
+      openingBalance: 20_000_00,
+      date: "2026-01-01",
+    });
     data = addCustomer(data, { ...EMPTY_CUSTOMER, id: "c1", name: "Alpha Trading" });
     data = addVendor(data, { ...EMPTY_VENDOR, id: "v1", name: "Pacific Supply" });
 
@@ -110,7 +124,14 @@ describe("v5.8 high-volume stress & regression suite", () => {
         bankId: "b1",
         customerId: "c1",
         receivedFrom: "Alpha Trading",
-        lines: [{ id: `cs-${i}`, description: "Inventory sale", quantity: 1, unitPrice: 25_00 + (i % 9) * 150 }],
+        lines: [
+          {
+            id: `cs-${i}`,
+            description: "Inventory sale",
+            quantity: 1,
+            unitPrice: 25_00 + (i % 9) * 150,
+          },
+        ],
         taxRate: 0,
       });
       ops++;
@@ -194,7 +215,14 @@ describe("v5.8 high-volume stress & regression suite", () => {
 
   it("handles breakeven fiscal year close/reopen and preserves historical AR on cross-month voidReceipt", () => {
     let data = emptyBooks();
-    data = addBank(data, { id: "b1", name: "Main", nickname: "MAIN", accountNumber: "1001", openingBalance: 100_000, date: "2026-01-01" });
+    data = addBank(data, {
+      id: "b1",
+      name: "Main",
+      nickname: "MAIN",
+      accountNumber: "1001",
+      openingBalance: 100_000,
+      date: "2026-01-01",
+    });
     data = addCustomer(data, { ...EMPTY_CUSTOMER, id: "c1", name: "Cust" });
     const expAcct = data.accounts.find((a) => !a.bankId && a.type === "expense")!;
     const arAcct = findAccount(data, "1200")!;
@@ -207,7 +235,13 @@ describe("v5.8 high-volume stress & regression suite", () => {
       lines: [{ id: "l1", description: "Service", quantity: 1, unitPrice: 50_000 }],
       taxRate: 0,
     });
-    data = issueCheck(data, { bankId: "b1", payee: "Vendor", accountId: expAcct.id, issueDate: "2026-03-12", amount: 50_000 });
+    data = issueCheck(data, {
+      bankId: "b1",
+      payee: "Vendor",
+      accountId: expAcct.id,
+      issueDate: "2026-03-12",
+      amount: 50_000,
+    });
     for (const bank of data.banks) {
       const snap = reconcileSnapshot(data, bank.id, "2026-12-31");
       data = finishRecon(data, {
@@ -221,10 +255,14 @@ describe("v5.8 high-volume stress & regression suite", () => {
     const closedSnap = data.closeHistory?.find((s) => s.through === "2026-12-31" && !s.reopenedAt);
     expect(closedSnap?.fiscalYearClosed).toBe(true);
     expect(incomeStatement(data, "2026-12-31").income).toBe(50_000);
-    expect(incomeStatement(data, "2026-12-31", undefined, { excludeClosing: false }).income).toBe(0);
+    expect(incomeStatement(data, "2026-12-31", undefined, { excludeClosing: false }).income).toBe(
+      0,
+    );
 
     data = reopenBooks(data, "Breakeven reopen check");
-    expect(incomeStatement(data, "2026-12-31", undefined, { excludeClosing: false }).income).toBe(50_000);
+    expect(incomeStatement(data, "2026-12-31", undefined, { excludeClosing: false }).income).toBe(
+      50_000,
+    );
 
     // Cross-month voidReceipt historical AR reconstruction vs GL 1200
     data = createInvoice(data, {
@@ -235,7 +273,13 @@ describe("v5.8 high-volume stress & regression suite", () => {
       taxRate: 0,
     });
     const inv = data.invoices.at(-1)!;
-    data = recordInvoicePayment(data, { invoiceId: inv.id, date: "2026-05-15", amount: 75_000, bankId: "b1", method: "cash" });
+    data = recordInvoicePayment(data, {
+      invoiceId: inv.id,
+      date: "2026-05-15",
+      amount: 75_000,
+      bankId: "b1",
+      method: "cash",
+    });
     const receipt = data.receipts.at(-1)!;
     data = voidReceipt(data, receipt.id, "2026-06-05");
 
@@ -247,35 +291,92 @@ describe("v5.8 high-volume stress & regression suite", () => {
 
   it("enforces bank archive void history, closed reversal guards, category guards, check numbering, archive, merge & shadow vendors", () => {
     let data = emptyBooks();
-    data = addBank(data, { id: "b1", name: "Main", nickname: "MAIN", accountNumber: "1001", openingBalance: 0, date: "2026-01-01" });
-    data = addBank(data, { id: "b2", name: "Secondary", nickname: "SEC", accountNumber: "1002", openingBalance: 50_000, date: "2026-01-01" });
+    data = addBank(data, {
+      id: "b1",
+      name: "Main",
+      nickname: "MAIN",
+      accountNumber: "1001",
+      openingBalance: 0,
+      date: "2026-01-01",
+    });
+    data = addBank(data, {
+      id: "b2",
+      name: "Secondary",
+      nickname: "SEC",
+      accountNumber: "1002",
+      openingBalance: 50_000,
+      date: "2026-01-01",
+    });
     const expAcct = data.accounts.find((a) => !a.bankId && a.type === "expense")!;
 
     // Archiving a $0 bank with a voided check must succeed (voided items have counts === false)
-    data = issueCheck(data, { bankId: "b1", payee: "Test", accountId: expAcct.id, issueDate: "2026-02-01", amount: 5_000 });
+    data = issueCheck(data, {
+      bankId: "b1",
+      payee: "Test",
+      accountId: expAcct.id,
+      issueDate: "2026-02-01",
+      amount: 5_000,
+    });
     const cVoid = data.checks.at(-1)!;
     data = setCheckStatus(data, cVoid.id, "voided", "2026-02-02");
     data = updateBank(data, "b1", { archived: true });
     expect(data.banks.find((b) => b.id === "b1")?.archived).toBe(true);
 
     // Auto check numbering skips already-used numbers in both issueCheck and payEmployee
-    let numTest = issueCheck(data, { bankId: "b2", checkNumber: "0001", payee: "Manual", accountId: expAcct.id, issueDate: "2026-03-01", amount: 1_000 });
+    let numTest = issueCheck(data, {
+      bankId: "b2",
+      checkNumber: "0001",
+      payee: "Manual",
+      accountId: expAcct.id,
+      issueDate: "2026-03-01",
+      amount: 1_000,
+    });
     numTest = updateSettings(numTest, {});
-    numTest = { ...numTest, nextNumbers: { ...numTest.nextNumbers, check: { ...numTest.nextNumbers.check, b2: 1 } } };
-    numTest = issueCheck(numTest, { bankId: "b2", payee: "Auto1", accountId: expAcct.id, issueDate: "2026-03-02", amount: 1_000 });
+    numTest = {
+      ...numTest,
+      nextNumbers: { ...numTest.nextNumbers, check: { ...numTest.nextNumbers.check, b2: 1 } },
+    };
+    numTest = issueCheck(numTest, {
+      bankId: "b2",
+      payee: "Auto1",
+      accountId: expAcct.id,
+      issueDate: "2026-03-02",
+      amount: 1_000,
+    });
     expect(numTest.checks.at(-1)!.checkNumber).toBe("0002");
 
-    numTest = addEmployee(numTest, { name: "Juan Dela Cruz", payType: "salary", rate: 30_000_00, bankId: "b2", payPeriod: "monthly", statutory: false });
+    numTest = addEmployee(numTest, {
+      name: "Juan Dela Cruz",
+      payType: "salary",
+      rate: 30_000_00,
+      bankId: "b2",
+      payPeriod: "monthly",
+      statutory: false,
+    });
     const emp = numTest.employees.at(-1)!;
-    numTest = { ...numTest, nextNumbers: { ...numTest.nextNumbers, check: { ...numTest.nextNumbers.check, b2: 1 } } };
-    numTest = payEmployee(numTest, { employeeId: emp.id, date: "2026-03-15", bankId: "b2", amount: 30_000_00 });
+    numTest = {
+      ...numTest,
+      nextNumbers: { ...numTest.nextNumbers, check: { ...numTest.nextNumbers.check, b2: 1 } },
+    };
+    numTest = payEmployee(numTest, {
+      employeeId: emp.id,
+      date: "2026-03-15",
+      bankId: "b2",
+      amount: 30_000_00,
+    });
     const payChk = numTest.checks.at(-1)!;
     expect(payChk.checkNumber).toBe("0003");
     // Shadow vendor created by payEmployee is excluded from vendorRows CSV export
     expect(vendorRows(numTest).some((r) => String(r.Name).includes("Juan Dela Cruz"))).toBe(false);
 
     // Closed reversal protection on removeCheck / removeReceipt / removeBill / removeBillPayment / removeInvoice
-    let revGuard = issueCheck(numTest, { bankId: "b2", payee: "OpenChk", accountId: expAcct.id, issueDate: "2026-06-01", amount: 2_000 });
+    let revGuard = issueCheck(numTest, {
+      bankId: "b2",
+      payee: "OpenChk",
+      accountId: expAcct.id,
+      issueDate: "2026-06-01",
+      amount: 2_000,
+    });
     const chkG = revGuard.checks.at(-1)!;
     revGuard = setCheckStatus(revGuard, chkG.id, "voided", "2026-04-10"); // reversal dated earlier or before closedThrough
     revGuard = { ...revGuard, settings: { ...revGuard.settings, closedThrough: "2026-04-30" } };
@@ -284,12 +385,30 @@ describe("v5.8 high-volume stress & regression suite", () => {
     // Also test cross-period closed reversal check cleanly via invoice/receipt/bill
     let cross = addCustomer(numTest, { ...EMPTY_CUSTOMER, id: "c-x", name: "Cross Cust" });
     cross = addVendor(cross, { ...EMPTY_VENDOR, id: "v-x", name: "Cross Vend" });
-    cross = createInvoice(cross, { customerId: "c-x", date: "2025-12-01", dueDate: "2025-12-31", lines: [{ id: "cx", description: "Work", quantity: 1, unitPrice: 12_000 }], taxRate: 0 });
+    cross = createInvoice(cross, {
+      customerId: "c-x",
+      date: "2025-12-01",
+      dueDate: "2025-12-31",
+      lines: [{ id: "cx", description: "Work", quantity: 1, unitPrice: 12_000 }],
+      taxRate: 0,
+    });
     const invX = cross.invoices.at(-1)!;
-    cross = recordInvoicePayment(cross, { invoiceId: invX.id, date: "2025-12-10", amount: 12_000, bankId: "b2", method: "cash" });
+    cross = recordInvoicePayment(cross, {
+      invoiceId: invX.id,
+      date: "2025-12-10",
+      amount: 12_000,
+      bankId: "b2",
+      method: "cash",
+    });
     const recX = cross.receipts.at(-1)!;
     cross = voidReceipt(cross, recX.id, "2025-12-20");
-    cross = createBill(cross, { vendorId: "v-x", date: "2025-12-05", dueDate: "2025-12-25", amount: 8_000, accountId: expAcct.id });
+    cross = createBill(cross, {
+      vendorId: "v-x",
+      date: "2025-12-05",
+      dueDate: "2025-12-25",
+      amount: 8_000,
+      accountId: expAcct.id,
+    });
     const billX = cross.bills.at(-1)!;
     cross = payBill(cross, { billId: billX.id, date: "2025-12-15", amount: 8_000, bankId: "b2" });
     const closedCross = { ...cross, settings: { ...cross.settings, closedThrough: "2025-12-31" } };
@@ -300,9 +419,21 @@ describe("v5.8 high-volume stress & regression suite", () => {
 
     // archiveClosedYear preserves voided bill in 2025 whose reversal happened in 2026
     let archBase = addVendor(numTest, { ...EMPTY_VENDOR, id: "v-arch", name: "Arch Vend" });
-    archBase = issueCheck(archBase, { bankId: "b2", payee: "Regular 2025", accountId: expAcct.id, issueDate: "2025-12-10", amount: 3_000 });
+    archBase = issueCheck(archBase, {
+      bankId: "b2",
+      payee: "Regular 2025",
+      accountId: expAcct.id,
+      issueDate: "2025-12-10",
+      amount: 3_000,
+    });
     archBase = setCheckStatus(archBase, archBase.checks.at(-1)!.id, "cleared", "2025-12-12");
-    archBase = createBill(archBase, { vendorId: "v-arch", date: "2025-12-15", dueDate: "2025-12-31", amount: 15_000, accountId: expAcct.id });
+    archBase = createBill(archBase, {
+      vendorId: "v-arch",
+      date: "2025-12-15",
+      dueDate: "2025-12-31",
+      amount: 15_000,
+      accountId: expAcct.id,
+    });
     const archBill = archBase.bills.at(-1)!;
     archBase = voidBill(archBase, archBill.id, "2026-01-05");
     archBase = { ...archBase, settings: { ...archBase.settings, closedThrough: "2025-12-31" } };
@@ -314,7 +445,14 @@ describe("v5.8 high-volume stress & regression suite", () => {
     // mergeBooks guards: remap same-id bank GL, skip existing bank opening & future close, skip closed bill payment
     const seedLocal = createSeed();
     let incoming = emptyBooks();
-    incoming = addBank(incoming, { id: seedLocal.banks[0].id, name: "Dup Bank", nickname: "DUP", accountNumber: "999", openingBalance: 99_999, date: "2026-12-05" });
+    incoming = addBank(incoming, {
+      id: seedLocal.banks[0].id,
+      name: "Dup Bank",
+      nickname: "DUP",
+      accountNumber: "999",
+      openingBalance: 99_999,
+      date: "2026-12-05",
+    });
     const incBill = {
       id: "b-closed-pay",
       number: "BILL-CP",
@@ -327,7 +465,16 @@ describe("v5.8 high-volume stress & regression suite", () => {
       reference: "",
       taxRate: 0,
       status: "paid" as const,
-      payments: [{ id: "bp-1", date: "2025-11-01", amount: 10_000, bankId: seedLocal.banks[0].id, journalId: "j-bp-1", recon: "pending" as const }],
+      payments: [
+        {
+          id: "bp-1",
+          date: "2025-11-01",
+          amount: 10_000,
+          bankId: seedLocal.banks[0].id,
+          journalId: "j-bp-1",
+          recon: "pending" as const,
+        },
+      ],
       journalId: "j-bill-1",
       notes: "",
       sortOrder: 99,
@@ -337,7 +484,15 @@ describe("v5.8 high-volume stress & regression suite", () => {
       bills: [incBill],
       journals: [
         ...incoming.journals,
-        { id: "j-close-future", date: "2026-12-31", description: "Close", sourceType: "close", sourceId: "close-2026", recon: "pending", lines: [] },
+        {
+          id: "j-close-future",
+          date: "2026-12-31",
+          description: "Close",
+          sourceType: "close",
+          sourceId: "close-2026",
+          recon: "pending",
+          lines: [],
+        },
       ],
     });
     expect(merged.data.bills.some((b) => b.id === "b-closed-pay")).toBe(false);
@@ -346,9 +501,28 @@ describe("v5.8 high-volume stress & regression suite", () => {
 
     // Forecast zero-net transfer vs activity delta
     let fcData = emptyBooks();
-    fcData = addBank(fcData, { id: "fb1", name: "B1", nickname: "B1", accountNumber: "1", openingBalance: 100_000, date: "2026-11-28" });
-    fcData = addBank(fcData, { id: "fb2", name: "B2", nickname: "B2", accountNumber: "2", openingBalance: 50_000, date: "2026-11-28" });
-    fcData = transferBanks(fcData, { fromId: "fb1", toId: "fb2", date: "2026-12-02", amount: 25_000 });
+    fcData = addBank(fcData, {
+      id: "fb1",
+      name: "B1",
+      nickname: "B1",
+      accountNumber: "1",
+      openingBalance: 100_000,
+      date: "2026-11-28",
+    });
+    fcData = addBank(fcData, {
+      id: "fb2",
+      name: "B2",
+      nickname: "B2",
+      accountNumber: "2",
+      openingBalance: 50_000,
+      date: "2026-11-28",
+    });
+    fcData = transferBanks(fcData, {
+      fromId: "fb1",
+      toId: "fb2",
+      date: "2026-12-02",
+      amount: 25_000,
+    });
     const fc = bankDailyBalanceForecast(fcData, 5, "2026-12-01", { includeSafekeeping: false });
     expect(fc.rows[1].dayDelta).toBe(0);
     expect(fc.rows[1].hasActivity).toBe(true);

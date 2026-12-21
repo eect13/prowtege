@@ -10,6 +10,7 @@ import {
   addEmployee,
   addDeposit,
   addExpense,
+  addManualJournal,
   addVendor,
   applyCustomerPayments,
   createBill,
@@ -74,11 +75,21 @@ import {
 import { mergeBooks, parseBackupFile } from "./export";
 import { restoreClosedYear, type YearArchive } from "./year-archive";
 import { newId } from "./ids";
-import { listLocalBackups, readLocalBackup, writeLocalBackup, writeLocalBackups } from "./local-backup";
+import {
+  listLocalBackups,
+  readLocalBackup,
+  writeLocalBackup,
+  writeLocalBackups,
+} from "./local-backup";
 import { normalizeBooks } from "./normalize";
 import { parseDateFormat, setDateFormatPref, setMoneyFormatPrefs } from "./format";
 import { usePersistStatus } from "./persist-status";
-import { createSeed, emptyBooks, SAMPLE_COMPANY_ID } from "./seed";
+import { emptyBooks, SAMPLE_COMPANY_ID } from "./empty-books";
+
+async function loadSeed(): Promise<FinanceData> {
+  const mod = await import("./seed");
+  return mod.createSeed();
+}
 import {
   booksStorage,
   createDebouncedPersistStorage,
@@ -160,6 +171,7 @@ const DISPLAY_ONLY_SETTING_KEYS = new Set<keyof Settings>([
   "decimalPlaces",
   "dateFormat",
   "forecastDays",
+  "lastBackupExportedAt",
 ]);
 
 function isDisplayOnlySettingsPatch(patch: Partial<Settings>): boolean {
@@ -198,25 +210,34 @@ function pushUndo(
   };
 }
 
-function packSeed(): Pick<FinanceState, "companies" | "companyOrder" | "activeCompanyId"> {
+async function packSeedAsync(): Promise<
+  Pick<FinanceState, "companies" | "companyOrder" | "activeCompanyId">
+> {
   return {
-    companies: { [SAMPLE_COMPANY_ID]: createSeed() },
+    companies: { [SAMPLE_COMPANY_ID]: await loadSeed() },
     companyOrder: [SAMPLE_COMPANY_ID],
     activeCompanyId: SAMPLE_COMPANY_ID,
   };
 }
 
 function isLegacyBooks(raw: unknown): boolean {
-  return !!raw && typeof raw === "object" && "settings" in raw && "banks" in raw && !("companies" in raw);
+  return (
+    !!raw && typeof raw === "object" && "settings" in raw && "banks" in raw && !("companies" in raw)
+  );
 }
 
-function wrapLegacy(raw: unknown): Pick<FinanceState, "companies" | "companyOrder" | "activeCompanyId"> {
+function wrapLegacy(
+  raw: unknown,
+): Pick<FinanceState, "companies" | "companyOrder" | "activeCompanyId"> {
   const books = normalizeBooks(raw);
   const id = books.settings.companyName === "Pacific Harbor Trading" ? SAMPLE_COMPANY_ID : newId();
   return { companies: { [id]: books }, companyOrder: [id], activeCompanyId: id };
 }
 
-function migrateBooks(persisted: unknown, version: number): Pick<FinanceState, "companies" | "companyOrder" | "activeCompanyId"> {
+function migrateBooks(
+  persisted: unknown,
+  version: number,
+): Pick<FinanceState, "companies" | "companyOrder" | "activeCompanyId"> {
   if (version < 5 || isLegacyBooks(persisted)) {
     // Migrate in place — do not wipe real edits to the sample company.
     return wrapLegacy(persisted);
@@ -230,7 +251,9 @@ function migrateBooks(persisted: unknown, version: number): Pick<FinanceState, "
   for (const [id, books] of Object.entries(p.companies ?? {})) {
     companies[id] = normalizeBooks(books);
   }
-  if (Object.keys(companies).length === 0) return packSeed();
+  if (Object.keys(companies).length === 0) {
+    return { companies: {}, companyOrder: [], activeCompanyId: SAMPLE_COMPANY_ID };
+  }
   const order = (p.companyOrder ?? Object.keys(companies)).filter((id) => companies[id]);
   for (const id of Object.keys(companies)) {
     if (!order.includes(id)) order.push(id);
@@ -245,9 +268,9 @@ export interface FinanceState {
   activeCompanyId: string;
   hydrated: boolean;
   hydrate: () => void;
-  ensureBooks: () => void;
+  ensureBooks: () => Promise<void>;
   patch: (fn: DataFn, label?: string) => void;
-  resetDemo: () => void;
+  resetDemo: () => Promise<void>;
   startFresh: () => void;
   importBackup: (raw: string) => "company" | "workspace";
   openCompanyFileAsNew: (raw: string) => {
@@ -266,8 +289,20 @@ export interface FinanceState {
   removeCompany: (id: string) => void;
   addBank: (input: Parameters<typeof addBank>[1]) => void;
   addSafekeepingForBank: (parentBankId: string) => void;
-  addAccount: (input: { id?: string; name: string; type: "asset" | "liability" | "equity" | "income" | "expense" }) => void;
-  updateBank: (id: string, patch: Partial<Pick<Bank, "name" | "nickname" | "accountNumber" | "archived" | "isSafekeeping" | "parentBankId">>) => void;
+  addAccount: (input: {
+    id?: string;
+    name: string;
+    type: "asset" | "liability" | "equity" | "income" | "expense";
+  }) => void;
+  updateBank: (
+    id: string,
+    patch: Partial<
+      Pick<
+        Bank,
+        "name" | "nickname" | "accountNumber" | "archived" | "isSafekeeping" | "parentBankId"
+      >
+    >,
+  ) => void;
   removeBank: (id: string) => void;
   addCustomer: (input: Omit<Customer, "id"> & { id?: string }) => void;
   updateCustomer: (id: string, patch: Partial<Omit<Customer, "id">>) => void;
@@ -281,7 +316,10 @@ export interface FinanceState {
   setCheckStatus: (id: string, status: CheckStatus) => void;
   removeCheck: (id: string) => void;
   rescheduleCashLine: (input: Parameters<typeof rescheduleCashLine>[1]) => void;
-  arrangeCashLine: (input: Parameters<typeof arrangeCashLine>[1]) => { dateChanged: boolean; orderChanged: boolean };
+  arrangeCashLine: (input: Parameters<typeof arrangeCashLine>[1]) => {
+    dateChanged: boolean;
+    orderChanged: boolean;
+  };
   createInvoice: (input: {
     customerId: string;
     date: string;
@@ -303,16 +341,24 @@ export interface FinanceState {
   voidBill: (id: string) => void;
   removeBill: (id: string) => void;
   reorderBills: (ids: string[]) => void;
-  removeCashLines: (lines: Parameters<typeof removeCashLines>[1]) => { deleted: number; failed: number };
+  removeCashLines: (lines: Parameters<typeof removeCashLines>[1]) => {
+    deleted: number;
+    failed: number;
+  };
   addDeposit: (input: Parameters<typeof addDeposit>[1]) => void;
   addExpense: (input: Parameters<typeof addExpense>[1]) => void;
+  addManualJournal: (input: Parameters<typeof addManualJournal>[1]) => void;
   transferBanks: (input: Parameters<typeof transferBanks>[1]) => void;
   upsertBudget: (item: Omit<BudgetItem, "id"> & { id?: string }) => void;
   removeBudget: (id: string) => void;
   updateSettings: (patch: Partial<Settings>) => void;
   updateCheck: (id: string, patch: Parameters<typeof updateCheck>[2]) => void;
   updateReceipt: (id: string, patch: Parameters<typeof updateReceipt>[2]) => void;
-  updateBillPayment: (billId: string, paymentId: string, patch: Parameters<typeof updateBillPayment>[3]) => void;
+  updateBillPayment: (
+    billId: string,
+    paymentId: string,
+    patch: Parameters<typeof updateBillPayment>[3],
+  ) => void;
   updateBillRecord: (id: string, patch: Parameters<typeof updateBillRecord>[2]) => void;
   updateJournalEntry: (id: string, patch: Parameters<typeof updateJournalEntry>[2]) => void;
   updateInvoiceRecord: (id: string, patch: Parameters<typeof updateInvoiceRecord>[2]) => void;
@@ -323,16 +369,31 @@ export interface FinanceState {
   updateEmployee: (id: string, patch: Parameters<typeof updateEmployee>[2]) => void;
   removeEmployee: (id: string) => void;
   payEmployee: (input: Parameters<typeof payEmployee>[1]) => void;
-  payEmployees: (input: Parameters<typeof payEmployees>[1]) => { posted: number; skippedHourly: number; skippedAlreadyPaid: number };
-  purgeClosedThrough: (throughDate: string) => { removed: number; beforeBytes: number; afterBytes: number };
+  payEmployees: (input: Parameters<typeof payEmployees>[1]) => {
+    posted: number;
+    skippedHourly: number;
+    skippedAlreadyPaid: number;
+  };
+  purgeClosedThrough: (throughDate: string) => {
+    removed: number;
+    beforeBytes: number;
+    afterBytes: number;
+  };
   restoreYearArchive: (archive: YearArchive) => void;
-  closeBooks: (throughDate: string, packetPrinted?: boolean, opts?: { closeFiscalYear?: boolean }) => void;
+  closeBooks: (
+    throughDate: string,
+    packetPrinted?: boolean,
+    opts?: { closeFiscalYear?: boolean },
+  ) => void;
   reopenBooks: (reason?: string) => void;
   finishRecon: (input: Parameters<typeof finishRecon>[1]) => void;
   finishReconWithAdjustments: (input: Parameters<typeof finishReconWithAdjustments>[1]) => void;
   undoLastRecon: (bankId: string) => void;
   postReconAdjustment: (input: Parameters<typeof postReconAdjustment>[1]) => string;
-  postReconDiscrepancy: (input: Parameters<typeof postReconDiscrepancy>[1]) => { amount: number; journalId: string };
+  postReconDiscrepancy: (input: Parameters<typeof postReconDiscrepancy>[1]) => {
+    amount: number;
+    journalId: string;
+  };
   mergeCustomers: (keepId: string, dropId: string) => void;
   mergeVendors: (keepId: string, dropId: string) => void;
   upsertRecurring: (item: Omit<RecurringItem, "id"> & { id?: string }) => void;
@@ -383,11 +444,15 @@ export const useFinanceStore = create<FinanceState>()(
         undoByCompany: {},
         redoByCompany: {},
         hydrate: () => set({ hydrated: true }),
-        ensureBooks: () => {
+        ensureBooks: async () => {
           if (isPersistenceBlocked()) return;
           const s = get();
           if (Object.keys(s.companies).length === 0) {
-            set({ ...packSeed(), openRecord: null });
+            const seeded = await packSeedAsync();
+            // Re-check in case another action populated books while the seed chunk loaded.
+            if (Object.keys(get().companies).length === 0) {
+              set({ ...seeded, openRecord: null });
+            }
             return;
           }
           if (!s.companies[s.activeCompanyId]) {
@@ -396,7 +461,8 @@ export const useFinanceStore = create<FinanceState>()(
           }
         },
         patch: (fn, label) => apply(fn, label ?? "edit"),
-        resetDemo: () => {
+        resetDemo: async () => {
+          const seeded = await loadSeed();
           const s = get();
           const prevSample = s.companies[SAMPLE_COMPANY_ID];
           if (prevSample) void writeLocalBackup(SAMPLE_COMPANY_ID, prevSample, true);
@@ -416,7 +482,7 @@ export const useFinanceStore = create<FinanceState>()(
             return Boolean(books);
           });
           set({
-            companies: { ...companies, [SAMPLE_COMPANY_ID]: createSeed() },
+            companies: { ...companies, [SAMPLE_COMPANY_ID]: seeded },
             companyOrder: order.includes(SAMPLE_COMPANY_ID) ? order : [...order, SAMPLE_COMPANY_ID],
             activeCompanyId: SAMPLE_COMPANY_ID,
             hydrated: true,
@@ -481,7 +547,9 @@ export const useFinanceStore = create<FinanceState>()(
           const file = parseBackupFile(raw);
           const s = get();
           const usedNames = new Set(
-            Object.values(s.companies).map((c) => (c.settings?.companyName ?? "").trim().toLowerCase()),
+            Object.values(s.companies).map((c) =>
+              (c.settings?.companyName ?? "").trim().toLowerCase(),
+            ),
           );
           const uniqueName = (rawName: string) => {
             const base = rawName.trim() || "Untitled company";
@@ -496,7 +564,9 @@ export const useFinanceStore = create<FinanceState>()(
             return candidate;
           };
           if (file.type === "workspace") {
-            const sourceIds = file.companyOrder.length ? file.companyOrder : Object.keys(file.companies);
+            const sourceIds = file.companyOrder.length
+              ? file.companyOrder
+              : Object.keys(file.companies);
             const newCompanies: Record<string, FinanceData> = {};
             const addedIds: string[] = [];
             const names: string[] = [];
@@ -546,7 +616,10 @@ export const useFinanceStore = create<FinanceState>()(
         },
         mergeCompanyFile: (raw) => {
           const file = parseBackupFile(raw);
-          const incoming = file.type === "company" ? file.data : file.companies[file.activeCompanyId] ?? Object.values(file.companies)[0];
+          const incoming =
+            file.type === "company"
+              ? file.data
+              : (file.companies[file.activeCompanyId] ?? Object.values(file.companies)[0]);
           if (!incoming) throw new Error("That file has no company.");
           const s = get();
           const local = s.companies[s.activeCompanyId];
@@ -572,11 +645,15 @@ export const useFinanceStore = create<FinanceState>()(
             }));
             return { name: mine.data.settings.companyName, savedAt: mine.savedAt, revived: false };
           }
-          const newest = (await listLocalBackups()).sort((a, b) => b.savedAt.localeCompare(a.savedAt))[0];
+          const newest = (await listLocalBackups()).sort((a, b) =>
+            b.savedAt.localeCompare(a.savedAt),
+          )[0];
           if (!newest) throw new Error(`No local copy in ${runtimeDevicePhrase()} yet.`);
           set((s) => {
             const companies = { ...s.companies, [newest.id]: sliceData(newest.data) };
-            const order = s.companyOrder.includes(newest.id) ? s.companyOrder : [...s.companyOrder, newest.id];
+            const order = s.companyOrder.includes(newest.id)
+              ? s.companyOrder
+              : [...s.companyOrder, newest.id];
             return {
               companies,
               companyOrder: order,
@@ -600,11 +677,15 @@ export const useFinanceStore = create<FinanceState>()(
           const resolvedTaxEnabled =
             opts?.taxEnabled !== undefined
               ? opts.taxEnabled
-              : (pack ? pack.taxEnabled : books.settings.taxEnabled);
+              : pack
+                ? pack.taxEnabled
+                : books.settings.taxEnabled;
           const resolvedTaxRate =
             opts?.defaultTaxRate !== undefined && Number.isFinite(opts.defaultTaxRate)
               ? Math.max(0, opts.defaultTaxRate)
-              : (pack ? pack.defaultTaxRate : books.settings.defaultTaxRate);
+              : pack
+                ? pack.defaultTaxRate
+                : books.settings.defaultTaxRate;
           const baseModules = { ...books.settings.modules, ...(packModules.modules ?? {}) };
           books.settings = {
             ...books.settings,
@@ -621,8 +702,16 @@ export const useFinanceStore = create<FinanceState>()(
               : { modules: baseModules }),
           };
           const s = get();
-          const undoByCompany = { ...(s.undoByCompany ?? {}), [s.activeCompanyId]: s.undoStack ?? [], [id]: [] };
-          const redoByCompany = { ...(s.redoByCompany ?? {}), [s.activeCompanyId]: s.redoStack ?? [], [id]: [] };
+          const undoByCompany = {
+            ...(s.undoByCompany ?? {}),
+            [s.activeCompanyId]: s.undoStack ?? [],
+            [id]: [],
+          };
+          const redoByCompany = {
+            ...(s.redoByCompany ?? {}),
+            [s.activeCompanyId]: s.redoStack ?? [],
+            [id]: [],
+          };
           set({
             companies: { ...s.companies, [id]: books },
             companyOrder: [...s.companyOrder, id],
@@ -638,8 +727,14 @@ export const useFinanceStore = create<FinanceState>()(
         switchCompany: (id) => {
           const s = get();
           if (!s.companies[id] || id === s.activeCompanyId) return;
-          const undoByCompany = { ...(s.undoByCompany ?? {}), [s.activeCompanyId]: s.undoStack ?? [] };
-          const redoByCompany = { ...(s.redoByCompany ?? {}), [s.activeCompanyId]: s.redoStack ?? [] };
+          const undoByCompany = {
+            ...(s.undoByCompany ?? {}),
+            [s.activeCompanyId]: s.undoStack ?? [],
+          };
+          const redoByCompany = {
+            ...(s.redoByCompany ?? {}),
+            [s.activeCompanyId]: s.redoStack ?? [],
+          };
           set({
             activeCompanyId: id,
             openRecord: null,
@@ -683,92 +778,138 @@ export const useFinanceStore = create<FinanceState>()(
         addBank: (input) =>
           apply((d) => addBank(d, input), `add bank ${input.nickname || input.name || ""}`.trim()),
         addSafekeepingForBank: (parentBankId) =>
-          apply((d) => addSafekeepingForBank(d, parentBankId), (before) => {
-            const p = before.banks.find((x) => x.id === parentBankId);
-            return `add ${p?.nickname || p?.name || "bank"}-SK safekeeping`;
-          }),
+          apply(
+            (d) => addSafekeepingForBank(d, parentBankId),
+            (before) => {
+              const p = before.banks.find((x) => x.id === parentBankId);
+              return `add ${p?.nickname || p?.name || "bank"}-SK safekeeping`;
+            },
+          ),
         addAccount: (input) =>
           apply((d) => addAccount(d, input), `add account ${input.name || ""}`.trim()),
         updateBank: (id, patch) =>
-          apply((d) => updateBank(d, id, patch), (before) => {
-            const b = before.banks.find((x) => x.id === id);
-            return `edit bank ${b?.nickname || b?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => updateBank(d, id, patch),
+            (before) => {
+              const b = before.banks.find((x) => x.id === id);
+              return `edit bank ${b?.nickname || b?.name || ""}`.trim();
+            },
+          ),
         removeBank: (id) =>
-          apply((d) => removeBank(d, id), (before) => {
-            const b = before.banks.find((x) => x.id === id);
-            return `delete bank ${b?.nickname || b?.name || ""}`.trim();
-          }),
-        addCustomer: (input) => apply((d) => addCustomer(d, input), `add customer ${input.name || ""}`.trim()),
-        addEmployee: (input) => apply((d) => addEmployee(d, input), `add employee ${input.name || ""}`.trim()),
+          apply(
+            (d) => removeBank(d, id),
+            (before) => {
+              const b = before.banks.find((x) => x.id === id);
+              return `delete bank ${b?.nickname || b?.name || ""}`.trim();
+            },
+          ),
+        addCustomer: (input) =>
+          apply((d) => addCustomer(d, input), `add customer ${input.name || ""}`.trim()),
+        addEmployee: (input) =>
+          apply((d) => addEmployee(d, input), `add employee ${input.name || ""}`.trim()),
         updateEmployee: (id, patch) =>
-          apply((d) => updateEmployee(d, id, patch), (before) => {
-            const e = (before.employees ?? []).find((x) => x.id === id);
-            return `edit employee ${e?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => updateEmployee(d, id, patch),
+            (before) => {
+              const e = (before.employees ?? []).find((x) => x.id === id);
+              return `edit employee ${e?.name || ""}`.trim();
+            },
+          ),
         removeEmployee: (id) =>
-          apply((d) => removeEmployee(d, id), (before) => {
-            const e = (before.employees ?? []).find((x) => x.id === id);
-            return `delete employee ${e?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => removeEmployee(d, id),
+            (before) => {
+              const e = (before.employees ?? []).find((x) => x.id === id);
+              return `delete employee ${e?.name || ""}`.trim();
+            },
+          ),
         payEmployee: (input) =>
-          apply((d) => payEmployee(d, input), (before) => {
-            const e = (before.employees ?? []).find((x) => x.id === input.employeeId);
-            return `post paycheck ${e?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => payEmployee(d, input),
+            (before) => {
+              const e = (before.employees ?? []).find((x) => x.id === input.employeeId);
+              return `post paycheck ${e?.name || ""}`.trim();
+            },
+          ),
         payEmployees: (input) => {
           let posted = 0;
           let skippedHourly = 0;
           let skippedAlreadyPaid = 0;
-          apply((d) => {
-            const next = payEmployees(d, input);
-            posted = next.posted;
-            skippedHourly = next.skippedHourly;
-            skippedAlreadyPaid = next.skippedAlreadyPaid;
-            return next.data;
-          }, `pay run ${input.date || ""}`.trim());
+          apply(
+            (d) => {
+              const next = payEmployees(d, input);
+              posted = next.posted;
+              skippedHourly = next.skippedHourly;
+              skippedAlreadyPaid = next.skippedAlreadyPaid;
+              return next.data;
+            },
+            `pay run ${input.date || ""}`.trim(),
+          );
           return { posted, skippedHourly, skippedAlreadyPaid };
         },
         updateCustomer: (id, patch) =>
-          apply((d) => updateCustomer(d, id, patch), (before) => {
-            const c = before.customers.find((x) => x.id === id);
-            return `edit customer ${c?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => updateCustomer(d, id, patch),
+            (before) => {
+              const c = before.customers.find((x) => x.id === id);
+              return `edit customer ${c?.name || ""}`.trim();
+            },
+          ),
         removeCustomer: (id) =>
-          apply((d) => removeCustomer(d, id), (before) => {
-            const c = before.customers.find((x) => x.id === id);
-            return `delete customer ${c?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => removeCustomer(d, id),
+            (before) => {
+              const c = before.customers.find((x) => x.id === id);
+              return `delete customer ${c?.name || ""}`.trim();
+            },
+          ),
         reorderCustomers: (ids) => apply((d) => reorderCustomers(d, ids), "reorder customers"),
-        addVendor: (input) => apply((d) => addVendor(d, input), `add vendor ${input.name || ""}`.trim()),
+        addVendor: (input) =>
+          apply((d) => addVendor(d, input), `add vendor ${input.name || ""}`.trim()),
         updateVendor: (id, patch) =>
-          apply((d) => updateVendor(d, id, patch), (before) => {
-            const v = before.vendors.find((x) => x.id === id);
-            return `edit vendor ${v?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => updateVendor(d, id, patch),
+            (before) => {
+              const v = before.vendors.find((x) => x.id === id);
+              return `edit vendor ${v?.name || ""}`.trim();
+            },
+          ),
         removeVendor: (id) =>
-          apply((d) => removeVendor(d, id), (before) => {
-            const v = before.vendors.find((x) => x.id === id);
-            return `delete vendor ${v?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => removeVendor(d, id),
+            (before) => {
+              const v = before.vendors.find((x) => x.id === id);
+              return `delete vendor ${v?.name || ""}`.trim();
+            },
+          ),
         reorderVendors: (ids) => apply((d) => reorderVendors(d, ids), "reorder vendors"),
         issueCheck: (input) =>
-          apply((d) => issueCheck(d, input), (_b, after) => {
-            const created = after.checks.at(-1);
-            const num = created?.checkNumber || input.checkNumber;
-            return num ? `post check #${num}` : "post check";
-          }),
+          apply(
+            (d) => issueCheck(d, input),
+            (_b, after) => {
+              const created = after.checks.at(-1);
+              const num = created?.checkNumber || input.checkNumber;
+              return num ? `post check #${num}` : "post check";
+            },
+          ),
         setCheckStatus: (id, status) =>
-          apply((d) => setCheckStatus(d, id, status), (before) => {
-            const c = before.checks.find((x) => x.id === id);
-            return c?.checkNumber ? `${status} check #${c.checkNumber}` : `${status} check`;
-          }),
+          apply(
+            (d) => setCheckStatus(d, id, status),
+            (before) => {
+              const c = before.checks.find((x) => x.id === id);
+              return c?.checkNumber ? `${status} check #${c.checkNumber}` : `${status} check`;
+            },
+          ),
         removeCheck: (id) =>
-          apply((d) => removeCheck(d, id), (before) => {
-            const c = before.checks.find((x) => x.id === id);
-            return c?.checkNumber ? `delete check #${c.checkNumber}` : "delete check";
-          }),
-        rescheduleCashLine: (input) => apply((d) => rescheduleCashLine(d, input), "reschedule register line"),
+          apply(
+            (d) => removeCheck(d, id),
+            (before) => {
+              const c = before.checks.find((x) => x.id === id);
+              return c?.checkNumber ? `delete check #${c.checkNumber}` : "delete check";
+            },
+          ),
+        rescheduleCashLine: (input) =>
+          apply((d) => rescheduleCashLine(d, input), "reschedule register line"),
         arrangeCashLine: (input) => {
           let meta = { dateChanged: false, orderChanged: false };
           apply((d) => {
@@ -779,62 +920,96 @@ export const useFinanceStore = create<FinanceState>()(
           return meta;
         },
         createInvoice: (input) =>
-          apply((d) => createInvoice(d, input), (_b, after) => {
-            const created = after.invoices.at(-1);
-            return created ? `post invoice ${created.number}` : "post invoice";
-          }),
+          apply(
+            (d) => createInvoice(d, input),
+            (_b, after) => {
+              const created = after.invoices.at(-1);
+              return created ? `post invoice ${created.number}` : "post invoice";
+            },
+          ),
         recordInvoicePayment: (input) =>
-          apply((d) => recordInvoicePayment(d, input), (before) => {
-            const inv = before.invoices.find((x) => x.id === input.invoiceId);
-            return inv ? `receive payment ${inv.number}` : "receive invoice payment";
-          }),
-        applyCustomerPayments: (input) => apply((d) => applyCustomerPayments(d, input), "apply customer payments"),
+          apply(
+            (d) => recordInvoicePayment(d, input),
+            (before) => {
+              const inv = before.invoices.find((x) => x.id === input.invoiceId);
+              return inv ? `receive payment ${inv.number}` : "receive invoice payment";
+            },
+          ),
+        applyCustomerPayments: (input) =>
+          apply((d) => applyCustomerPayments(d, input), "apply customer payments"),
         voidInvoice: (id) =>
-          apply((d) => voidInvoice(d, id), (before) => {
-            const inv = before.invoices.find((x) => x.id === id);
-            return inv ? `void invoice ${inv.number}` : "void invoice";
-          }),
+          apply(
+            (d) => voidInvoice(d, id),
+            (before) => {
+              const inv = before.invoices.find((x) => x.id === id);
+              return inv ? `void invoice ${inv.number}` : "void invoice";
+            },
+          ),
         removeInvoice: (id) =>
-          apply((d) => removeInvoice(d, id), (before) => {
-            const inv = before.invoices.find((x) => x.id === id);
-            return inv ? `delete invoice ${inv.number}` : "delete invoice";
-          }),
+          apply(
+            (d) => removeInvoice(d, id),
+            (before) => {
+              const inv = before.invoices.find((x) => x.id === id);
+              return inv ? `delete invoice ${inv.number}` : "delete invoice";
+            },
+          ),
         createCashSale: (input) =>
-          apply((d) => createCashSale(d, input), (_b, after) => {
-            const created = after.receipts.at(-1);
-            return created ? `post cash sale ${created.number}` : "post cash sale";
-          }),
+          apply(
+            (d) => createCashSale(d, input),
+            (_b, after) => {
+              const created = after.receipts.at(-1);
+              return created ? `post cash sale ${created.number}` : "post cash sale";
+            },
+          ),
         voidReceipt: (id) =>
-          apply((d) => voidReceipt(d, id), (before) => {
-            const r = before.receipts.find((x) => x.id === id);
-            return r ? `void receipt ${r.number}` : "void receipt";
-          }),
+          apply(
+            (d) => voidReceipt(d, id),
+            (before) => {
+              const r = before.receipts.find((x) => x.id === id);
+              return r ? `void receipt ${r.number}` : "void receipt";
+            },
+          ),
         removeReceipt: (id) =>
-          apply((d) => removeReceipt(d, id), (before) => {
-            const r = before.receipts.find((x) => x.id === id);
-            return r ? `delete receipt ${r.number}` : "delete receipt";
-          }),
+          apply(
+            (d) => removeReceipt(d, id),
+            (before) => {
+              const r = before.receipts.find((x) => x.id === id);
+              return r ? `delete receipt ${r.number}` : "delete receipt";
+            },
+          ),
         reorderReceipts: (ids) => apply((d) => reorderReceipts(d, ids), "reorder receipts"),
         createBill: (input) =>
-          apply((d) => createBill(d, input), (_b, after) => {
-            const created = after.bills.at(-1);
-            return created ? `post bill ${created.number}` : "post bill";
-          }),
+          apply(
+            (d) => createBill(d, input),
+            (_b, after) => {
+              const created = after.bills.at(-1);
+              return created ? `post bill ${created.number}` : "post bill";
+            },
+          ),
         payBill: (input) =>
-          apply((d) => payBill(d, input), (before) => {
-            const bill = before.bills.find((x) => x.id === input.billId);
-            return bill ? `pay bill ${bill.number}` : "pay bill";
-          }),
+          apply(
+            (d) => payBill(d, input),
+            (before) => {
+              const bill = before.bills.find((x) => x.id === input.billId);
+              return bill ? `pay bill ${bill.number}` : "pay bill";
+            },
+          ),
         voidBill: (id) =>
-          apply((d) => voidBill(d, id), (before) => {
-            const bill = before.bills.find((x) => x.id === id);
-            return bill ? `void bill ${bill.number}` : "void bill";
-          }),
+          apply(
+            (d) => voidBill(d, id),
+            (before) => {
+              const bill = before.bills.find((x) => x.id === id);
+              return bill ? `void bill ${bill.number}` : "void bill";
+            },
+          ),
         removeBill: (id) =>
-          apply((d) => removeBill(d, id), (before) => {
-            const bill = before.bills.find((x) => x.id === id);
-            return bill ? `delete bill ${bill.number}` : "delete bill";
-          }),
+          apply(
+            (d) => removeBill(d, id),
+            (before) => {
+              const bill = before.bills.find((x) => x.id === id);
+              return bill ? `delete bill ${bill.number}` : "delete bill";
+            },
+          ),
         reorderBills: (ids) => apply((d) => reorderBills(d, ids), "reorder bills"),
         removeCashLines: (lines) => {
           // Single set updater: preflight + chain see one fresh snapshot.
@@ -855,7 +1030,9 @@ export const useFinanceStore = create<FinanceState>()(
                   s,
                   id,
                   current,
-                  lines.length === 1 ? "delete register line" : `delete ${lines.length} register lines`,
+                  lines.length === 1
+                    ? "delete register line"
+                    : `delete ${lines.length} register lines`,
                 ),
               };
             } catch (e) {
@@ -868,14 +1045,27 @@ export const useFinanceStore = create<FinanceState>()(
         },
         addDeposit: (input) => apply((d) => addDeposit(d, input), "post deposit"),
         addExpense: (input) => apply((d) => addExpense(d, input), "post expense"),
+        addManualJournal: (input) =>
+          apply(
+            (d) => addManualJournal(d, input),
+            `post manual journal: ${input.description.trim() || "entry"}`,
+          ),
         transferBanks: (input) => apply((d) => transferBanks(d, input), "transfer between banks"),
         upsertBudget: (item) =>
-          apply((d) => upsertBudget(d, item), item.id ? `edit budget ${item.name || ""}`.trim() : `add budget ${item.name || ""}`.trim()),
+          apply(
+            (d) => upsertBudget(d, item),
+            item.id
+              ? `edit budget ${item.name || ""}`.trim()
+              : `add budget ${item.name || ""}`.trim(),
+          ),
         removeBudget: (id) =>
-          apply((d) => removeBudget(d, id), (before) => {
-            const b = before.budgetItems.find((x) => x.id === id);
-            return `delete budget ${b?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => removeBudget(d, id),
+            (before) => {
+              const b = before.budgetItems.find((x) => x.id === id);
+              return `delete budget ${b?.name || ""}`.trim();
+            },
+          ),
         updateSettings: (patch) => {
           if (isDisplayOnlySettingsPatch(patch)) {
             set((s) => {
@@ -889,33 +1079,49 @@ export const useFinanceStore = create<FinanceState>()(
           apply((d) => updateSettings(d, patch), "update options");
         },
         updateCheck: (id, patch) =>
-          apply((d) => updateCheck(d, id, patch), (before) => {
-            const c = before.checks.find((x) => x.id === id);
-            return c?.checkNumber ? `edit check #${c.checkNumber}` : "edit check";
-          }),
+          apply(
+            (d) => updateCheck(d, id, patch),
+            (before) => {
+              const c = before.checks.find((x) => x.id === id);
+              return c?.checkNumber ? `edit check #${c.checkNumber}` : "edit check";
+            },
+          ),
         updateReceipt: (id, patch) =>
-          apply((d) => updateReceipt(d, id, patch), (before) => {
-            const r = before.receipts.find((x) => x.id === id);
-            return r ? `edit receipt ${r.number}` : "edit receipt";
-          }),
+          apply(
+            (d) => updateReceipt(d, id, patch),
+            (before) => {
+              const r = before.receipts.find((x) => x.id === id);
+              return r ? `edit receipt ${r.number}` : "edit receipt";
+            },
+          ),
         updateBillPayment: (billId, paymentId, patch) =>
           apply((d) => updateBillPayment(d, billId, paymentId, patch), "edit vendor payment"),
         updateBillRecord: (id, patch) =>
-          apply((d) => updateBillRecord(d, id, patch), (before) => {
-            const bill = before.bills.find((x) => x.id === id);
-            return bill ? `edit bill ${bill.number}` : "edit bill";
-          }),
-        updateJournalEntry: (id, patch) => apply((d) => updateJournalEntry(d, id, patch), "edit journal entry"),
+          apply(
+            (d) => updateBillRecord(d, id, patch),
+            (before) => {
+              const bill = before.bills.find((x) => x.id === id);
+              return bill ? `edit bill ${bill.number}` : "edit bill";
+            },
+          ),
+        updateJournalEntry: (id, patch) =>
+          apply((d) => updateJournalEntry(d, id, patch), "edit journal entry"),
         updateInvoiceRecord: (id, patch) =>
-          apply((d) => updateInvoiceRecord(d, id, patch), (before) => {
-            const inv = before.invoices.find((x) => x.id === id);
-            return inv ? `edit invoice ${inv.number}` : "edit invoice";
-          }),
-        reassignCashBank: (input) => apply((d) => reassignCashBank(d, input), "move register line to bank"),
+          apply(
+            (d) => updateInvoiceRecord(d, id, patch),
+            (before) => {
+              const inv = before.invoices.find((x) => x.id === id);
+              return inv ? `edit invoice ${inv.number}` : "edit invoice";
+            },
+          ),
+        reassignCashBank: (input) =>
+          apply((d) => reassignCashBank(d, input), "move register line to bank"),
         reassignCashBanks: (lines, bankId) =>
           apply(
             (d) => reassignCashBanks(d, lines, bankId),
-            lines.length === 1 ? "move register line to bank" : `move ${lines.length} lines to bank`,
+            lines.length === 1
+              ? "move register line to bank"
+              : `move ${lines.length} lines to bank`,
           ),
         setCashRecon: (input) => apply((d) => setCashRecon(d, input), "toggle cleared"),
         purgeClosedThrough: (throughDate) => {
@@ -924,7 +1130,11 @@ export const useFinanceStore = create<FinanceState>()(
             const id = s.activeCompanyId;
             const current = s.companies[id] ?? emptyBooks();
             const result = purgeClosedThrough(current, throughDate);
-            summary = { removed: result.removed, beforeBytes: result.beforeBytes, afterBytes: result.afterBytes };
+            summary = {
+              removed: result.removed,
+              beforeBytes: result.beforeBytes,
+              afterBytes: result.afterBytes,
+            };
             return {
               companies: { ...s.companies, [id]: sliceData(result.data) },
               ...pushUndo(s, id, current, `pack closed through ${throughDate}`),
@@ -944,17 +1154,23 @@ export const useFinanceStore = create<FinanceState>()(
           });
         },
         closeBooks: (throughDate, packetPrinted, opts) =>
-          apply((d) => closeBooks(d, throughDate, packetPrinted, opts), `close books through ${throughDate}`),
+          apply(
+            (d) => closeBooks(d, throughDate, packetPrinted, opts),
+            `close books through ${throughDate}`,
+          ),
         reopenBooks: (reason) => apply((d) => reopenBooks(d, reason), "reopen books"),
         finishRecon: (input) =>
           apply((d) => finishRecon(d, input), `finish recon ${input.statementDate}`),
         finishReconWithAdjustments: (input) =>
           apply((d) => finishReconWithAdjustments(d, input), `finish recon ${input.statementDate}`),
         undoLastRecon: (bankId) =>
-          apply((d) => undoLastRecon(d, bankId), (before) => {
-            const b = before.banks.find((x) => x.id === bankId);
-            return `undo recon ${b?.nickname || b?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => undoLastRecon(d, bankId),
+            (before) => {
+              const b = before.banks.find((x) => x.id === bankId);
+              return `undo recon ${b?.nickname || b?.name || ""}`.trim();
+            },
+          ),
         postReconAdjustment: (input) => {
           let journalId = "";
           apply((d) => {
@@ -976,32 +1192,46 @@ export const useFinanceStore = create<FinanceState>()(
           return { amount, journalId };
         },
         mergeCustomers: (keepId, dropId) =>
-          apply((d) => mergeCustomers(d, keepId, dropId), (before) => {
-            const keep = before.customers.find((x) => x.id === keepId)?.name;
-            const drop = before.customers.find((x) => x.id === dropId)?.name;
-            return `merge customers ${drop || "?"} → ${keep || "?"}`.trim();
-          }),
+          apply(
+            (d) => mergeCustomers(d, keepId, dropId),
+            (before) => {
+              const keep = before.customers.find((x) => x.id === keepId)?.name;
+              const drop = before.customers.find((x) => x.id === dropId)?.name;
+              return `merge customers ${drop || "?"} → ${keep || "?"}`.trim();
+            },
+          ),
         mergeVendors: (keepId, dropId) =>
-          apply((d) => mergeVendors(d, keepId, dropId), (before) => {
-            const keep = before.vendors.find((x) => x.id === keepId)?.name;
-            const drop = before.vendors.find((x) => x.id === dropId)?.name;
-            return `merge vendors ${drop || "?"} → ${keep || "?"}`.trim();
-          }),
+          apply(
+            (d) => mergeVendors(d, keepId, dropId),
+            (before) => {
+              const keep = before.vendors.find((x) => x.id === keepId)?.name;
+              const drop = before.vendors.find((x) => x.id === dropId)?.name;
+              return `merge vendors ${drop || "?"} → ${keep || "?"}`.trim();
+            },
+          ),
         upsertRecurring: (item) =>
           apply(
             (d) => upsertRecurring(d, item),
-            item.id ? `edit recurring ${item.name || ""}`.trim() : `add recurring ${item.name || ""}`.trim(),
+            item.id
+              ? `edit recurring ${item.name || ""}`.trim()
+              : `add recurring ${item.name || ""}`.trim(),
           ),
         removeRecurring: (id) =>
-          apply((d) => removeRecurring(d, id), (before) => {
-            const r = before.recurrences.find((x) => x.id === id);
-            return `delete recurring ${r?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => removeRecurring(d, id),
+            (before) => {
+              const r = before.recurrences.find((x) => x.id === id);
+              return `delete recurring ${r?.name || ""}`.trim();
+            },
+          ),
         postRecurring: (id) =>
-          apply((d) => postRecurring(d, id), (before) => {
-            const r = before.recurrences.find((x) => x.id === id);
-            return `post recurring ${r?.name || ""}`.trim();
-          }),
+          apply(
+            (d) => postRecurring(d, id),
+            (before) => {
+              const r = before.recurrences.find((x) => x.id === id);
+              return `post recurring ${r?.name || ""}`.trim();
+            },
+          ),
         postDueRecurring: (through) => {
           let posted: Array<{ name: string; date: string }> = [];
           set((s) => {
@@ -1030,12 +1260,16 @@ export const useFinanceStore = create<FinanceState>()(
             const id = s.activeCompanyId;
             const current = s.companies[id] ?? emptyBooks();
             const raw = entry as UndoEntry | FinanceData;
-            const prev = "data" in raw && raw.data && "settings" in raw.data ? raw.data : (raw as FinanceData);
-            const label = "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
+            const prev =
+              "data" in raw && raw.data && "settings" in raw.data ? raw.data : (raw as FinanceData);
+            const label =
+              "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
             out = label;
             const cap = adaptiveUndoLimit(current);
             const nextUndo = stack.slice(0, -1);
-            const nextRedo = [...(s.redoStack ?? []), { data: snapshot(current), label }].slice(-cap);
+            const nextRedo = [...(s.redoStack ?? []), { data: snapshot(current), label }].slice(
+              -cap,
+            );
             return {
               companies: { ...s.companies, [id]: sliceData(prev) },
               undoStack: nextUndo,
@@ -1056,12 +1290,16 @@ export const useFinanceStore = create<FinanceState>()(
             const id = s.activeCompanyId;
             const current = s.companies[id] ?? emptyBooks();
             const raw = entry as UndoEntry | FinanceData;
-            const next = "data" in raw && raw.data && "settings" in raw.data ? raw.data : (raw as FinanceData);
-            const label = "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
+            const next =
+              "data" in raw && raw.data && "settings" in raw.data ? raw.data : (raw as FinanceData);
+            const label =
+              "label" in raw && typeof raw.label === "string" && raw.label ? raw.label : "edit";
             out = label;
             const cap = adaptiveUndoLimit(current);
             const nextRedo = stack.slice(0, -1);
-            const nextUndo = [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(-cap);
+            const nextUndo = [...(s.undoStack ?? []), { data: snapshot(current), label }].slice(
+              -cap,
+            );
             return {
               companies: { ...s.companies, [id]: sliceData(next) },
               redoStack: nextRedo,
@@ -1075,7 +1313,7 @@ export const useFinanceStore = create<FinanceState>()(
         },
       };
     },
-      {
+    {
       name: "prowtege-v1",
       version: 14,
       storage: createDebouncedPersistStorage(booksStorage, 350, {
@@ -1143,10 +1381,12 @@ export function bootBooks(): Promise<void> {
         const msg = err instanceof Error ? err.message : "Could not read local books";
         usePersistStatus.getState().setError(msg);
       })
-      .finally(() => {
+      .then(async () => {
         if (!isPersistenceBlocked() && !rehydrateFailed) {
-          useFinanceStore.getState().ensureBooks();
+          await useFinanceStore.getState().ensureBooks();
         }
+      })
+      .finally(() => {
         useFinanceStore.getState().hydrate();
         const s = useFinanceStore.getState();
         syncMoneyFormatFromData(s.companies[s.activeCompanyId] ?? EMPTY_BOOKS);

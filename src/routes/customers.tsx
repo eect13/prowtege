@@ -30,10 +30,14 @@ function CustomersPage() {
   const totalSales = data.customers.reduce((sum, c) => sum + customerTotalSales(data, c.id), 0);
   const displayedCustomers = useMemo(() => {
     if (!visibleIds) {
-      return [...data.customers].sort((a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }));
+      return [...data.customers].sort((a, b) =>
+        a.name.localeCompare(b.name, "en", { sensitivity: "base" }),
+      );
     }
     const byId = new Map(data.customers.map((c) => [c.id, c]));
-    return visibleIds.map((id) => byId.get(id)).filter((c): c is NonNullable<typeof c> => Boolean(c));
+    return visibleIds
+      .map((id) => byId.get(id))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c));
   }, [data.customers, visibleIds]);
   const csvVisible = useMemo(
     () => ({

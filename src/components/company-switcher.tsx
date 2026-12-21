@@ -22,7 +22,13 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { SAMPLE_COMPANY_ID } from "@/lib/finance/seed";
 import { countryTaxPackForCurrency, CURRENCIES } from "@/lib/finance/types";
@@ -66,7 +72,7 @@ export function CompanySwitcher({ className }: { className?: string } = {}) {
       )}
       aria-label={`Switch company (current: ${name})`}
       onClick={phone ? () => setPickerOpen(true) : undefined}
->
+    >
       <span className="company-switcher-name min-w-0 flex-1 truncate text-sm font-medium leading-tight">
         {name}
       </span>
@@ -95,7 +101,9 @@ export function CompanySwitcher({ className }: { className?: string } = {}) {
             <Check className={cn("size-4 shrink-0", on ? "opacity-100" : "opacity-0")} />
             <span className="min-w-0 flex-1 truncate">
               {label}
-              {id === SAMPLE_COMPANY_ID ? <span className="text-muted-foreground"> · sample</span> : null}
+              {id === SAMPLE_COMPANY_ID ? (
+                <span className="text-muted-foreground"> · sample</span>
+              ) : null}
             </span>
           </button>
         );
@@ -123,9 +131,17 @@ export function CompanySwitcher({ className }: { className?: string } = {}) {
               <div className="mb-3 flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-base font-semibold">Switch company</p>
-                  <p className="text-xs text-muted-foreground">Pick which company&apos;s books to open.</p>
+                  <p className="text-xs text-muted-foreground">
+                    Pick which company&apos;s books to open.
+                  </p>
                 </div>
-                <Button type="button" size="sm" variant="ghost" className="-mr-2 shrink-0" onClick={() => setPickerOpen(false)}>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="-mr-2 shrink-0"
+                  onClick={() => setPickerOpen(false)}
+                >
                   Done
                 </Button>
               </div>
@@ -146,7 +162,9 @@ export function CompanySwitcher({ className }: { className?: string } = {}) {
                   <Check className={cn("size-4", on ? "opacity-100" : "opacity-0")} />
                   <span className="min-w-0 truncate">
                     {label}
-                    {id === SAMPLE_COMPANY_ID ? <span className="text-muted-foreground"> · sample</span> : null}
+                    {id === SAMPLE_COMPANY_ID ? (
+                      <span className="text-muted-foreground"> · sample</span>
+                    ) : null}
                   </span>
                 </DropdownMenuItem>
               );
@@ -168,7 +186,10 @@ export function NewCompanyDialog({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreate: (name: string, opts?: { currency?: string; taxEnabled?: boolean; defaultTaxRate?: number }) => string;
+  onCreate: (
+    name: string,
+    opts?: { currency?: string; taxEnabled?: boolean; defaultTaxRate?: number },
+  ) => string;
 }) {
   const [name, setName] = useState("");
   const [currency, setCurrency] = useState("PHP");
@@ -201,7 +222,8 @@ export function NewCompanyDialog({
         <DialogHeader>
           <DialogTitle>New company</DialogTitle>
           <DialogDescription>
-            Starts a blank set of books with matching currency and VAT/tax defaults. The Pacific Harbor sample stays unless you remove it in Settings.
+            Starts a blank set of books with matching currency and VAT/tax defaults. The Pacific
+            Harbor sample stays unless you remove it in Settings.
           </DialogDescription>
         </DialogHeader>
         <div className="grid gap-3">
@@ -250,9 +272,15 @@ export function NewCompanyDialog({
           <div className="flex min-h-11 items-center justify-between gap-3 rounded-xl border border-border/70 px-3 py-2">
             <div>
               <p className="text-sm font-medium">Enable VAT / sales tax</p>
-              <p className="text-xs text-muted-foreground">Auto-filled from currency pack; adjust anytime in Options.</p>
+              <p className="text-xs text-muted-foreground">
+                Auto-filled from currency pack; adjust anytime in Options.
+              </p>
             </div>
-            <Switch checked={taxEnabled} onCheckedChange={setTaxEnabled} aria-label="Enable VAT or sales tax" />
+            <Switch
+              checked={taxEnabled}
+              onCheckedChange={setTaxEnabled}
+              aria-label="Enable VAT or sales tax"
+            />
           </div>
         </div>
         <DialogFooter>

@@ -53,7 +53,7 @@ function parseCsv(raw: string): string[][] {
 }
 
 describe("v5.5.0 export stress test & status persistence pipeline", () => {
-  it("exports all 21 spreadsheets on the 5-year PH dataset with single BOM, valid RFC-4180 columns, and zero NaN/undefined", () => {
+  it("exports all 21 spreadsheets on the 5-year PH dataset with single BOM, valid RFC-4180 columns, and zero NaN/undefined", async () => {
     const base = createSeed();
     const data = {
       ...base,
@@ -79,7 +79,7 @@ describe("v5.5.0 export stress test & status persistence pipeline", () => {
     assert.ok(specs.length >= 20, `expected >= 20 export specs, got ${specs.length}`);
 
     for (const spec of specs) {
-      const rows = spec.build(data);
+      const rows = await spec.build(data);
       const csv = toCsv(rows);
       // Exactly ONE UTF-8 BOM at byte 0 (never double BOM).
       assert.equal(csv.charCodeAt(0), 0xfeff, `${spec.label} missing UTF-8 BOM`);
@@ -107,7 +107,11 @@ describe("v5.5.0 export stress test & status persistence pipeline", () => {
     const tb = trialBalanceRows(data);
     const totalDebit = Math.round(tb.reduce((s, r) => s + Number(r.Debit) * 100, 0));
     const totalCredit = Math.round(tb.reduce((s, r) => s + Number(r.Credit) * 100, 0));
-    assert.equal(totalDebit, totalCredit, "Exported Trial Balance CSV must be balanced to the centavo");
+    assert.equal(
+      totalDebit,
+      totalCredit,
+      "Exported Trial Balance CSV must be balanced to the centavo",
+    );
 
     // Employees CSV present & complete
     const emps = employeeRows(data);
@@ -133,10 +137,11 @@ describe("v5.5.0 export stress test & status persistence pipeline", () => {
     assert.equal(parsed[2][0], "'@evil");
     assert.equal(parsed[2][1], "'-calc()");
 
-    const filtered = visibleCsv(
-      [{ Name: "A", Email: "a@b.com", Phone: "123" }],
-      { name: true, email: false, phone: true },
-    );
+    const filtered = visibleCsv([{ Name: "A", Email: "a@b.com", Phone: "123" }], {
+      name: true,
+      email: false,
+      phone: true,
+    });
     assert.deepEqual(Object.keys(filtered[0]), ["Name", "Phone"]);
   });
 

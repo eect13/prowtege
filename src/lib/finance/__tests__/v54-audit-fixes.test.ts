@@ -47,7 +47,9 @@ describe("v5.4.0 audit fixes: Reconcile after Close/Pack, closed-override sync, 
       cb2026.lines
         .filter((l) => l.counts && l.kind !== "opening")
         .reduce((s, l) => s + l.deposit - l.payment, 0);
-    const fcEnd = bankDailyBalanceForecast(d, 1, "2026-12-31").banks.find((b) => b.id === bdo.id)!.endingBalance;
+    const fcEnd = bankDailyBalanceForecast(d, 1, "2026-12-31").banks.find(
+      (b) => b.id === bdo.id,
+    )!.endingBalance;
 
     expect(regEnd).toBe(glBal);
     expect(fcEnd).toBe(glBal);
@@ -55,8 +57,18 @@ describe("v5.4.0 audit fixes: Reconcile after Close/Pack, closed-override sync, 
 
   it("Bug #3: archiveClosedYear preserves unreconciled cash items and keeps next-year Reconcile Beginning exact", () => {
     let d = emptyBooks("Pack Reconcile Co");
-    d = addBank(d, { name: "BDO", nickname: "BDO", accountNumber: "1001", openingBalance: 500_000_00 });
-    d = addBank(d, { name: "BPI", nickname: "BPI", accountNumber: "1002", openingBalance: 200_000_00 });
+    d = addBank(d, {
+      name: "BDO",
+      nickname: "BDO",
+      accountNumber: "1001",
+      openingBalance: 500_000_00,
+    });
+    d = addBank(d, {
+      name: "BPI",
+      nickname: "BPI",
+      accountNumber: "1002",
+      openingBalance: 200_000_00,
+    });
     const bdo = d.banks[0]!;
     const bpi = d.banks[1]!;
     const exp = d.accounts.find((a) => !a.bankId && a.type === "expense")!;
@@ -107,7 +119,12 @@ describe("v5.4.0 audit fixes: Reconcile after Close/Pack, closed-override sync, 
 
   it("Bug #4: payEmployees pays semimonthly staff on 2nd cutoff while skipping already-paid monthly staff", () => {
     let d = emptyBooks("Mixed Payroll PH");
-    d = addBank(d, { name: "UB", nickname: "UB", accountNumber: "2001", openingBalance: 1_000_000_00 });
+    d = addBank(d, {
+      name: "UB",
+      nickname: "UB",
+      accountNumber: "2001",
+      openingBalance: 1_000_000_00,
+    });
     const ub = d.banks[0]!;
     d = addEmployee(d, {
       name: "Monthly Manager",
@@ -137,7 +154,9 @@ describe("v5.4.0 audit fixes: Reconcile after Close/Pack, closed-override sync, 
     expect(second.skippedAlreadyPaid).toBe(1);
 
     // Running a third time in the same 2nd cutoff must throw.
-    expect(() => payEmployees(second.data, { date: "2026-12-31", bankId: ub.id })).toThrow(/already has paychecks/);
+    expect(() => payEmployees(second.data, { date: "2026-12-31", bankId: ub.id })).toThrow(
+      /already has paychecks/,
+    );
   });
 
   it("2026 regional tax updates (PH BIR Annex E + ₱90k 13th-month cap, UK 15%/£5k NI, US 2026 IRS, AU 12% Super)", () => {

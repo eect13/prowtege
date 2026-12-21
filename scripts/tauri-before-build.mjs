@@ -36,20 +36,25 @@ if (phase === "bundle") {
   process.exit(0);
 }
 
-banner(
-  "Prowtege — phase 1/3: pack the UI",
-  "  Vite desktop SPA bundle.\n",
-);
+banner("Prowtege — phase 1/3: pack the UI", "  Vite desktop SPA bundle.\n");
 
 const tauriEnv = {
   ...process.env,
   TAURI_ENV_PLATFORM:
-    process.env.TAURI_ENV_PLATFORM || process.env.TAURI_PLATFORM || process.env.TAURI_ENV_FAMILY || "desktop",
+    process.env.TAURI_ENV_PLATFORM ||
+    process.env.TAURI_PLATFORM ||
+    process.env.TAURI_ENV_FAMILY ||
+    "desktop",
 };
 
 const viteBin = join(ROOT, "node_modules", "vite", "bin", "vite.js");
 const vite = existsSync(viteBin)
-  ? spawnSync(process.execPath, [viteBin, "build"], { cwd: ROOT, stdio: "inherit", env: tauriEnv, windowsHide: true })
+  ? spawnSync(process.execPath, [viteBin, "build"], {
+      cwd: ROOT,
+      stdio: "inherit",
+      env: tauriEnv,
+      windowsHide: true,
+    })
   : spawnSync(process.platform === "win32" ? "npx.cmd" : "npx", ["vite", "build"], {
       cwd: ROOT,
       stdio: "inherit",

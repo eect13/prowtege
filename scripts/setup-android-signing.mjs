@@ -10,7 +10,14 @@
  */
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir, platform } from "node:os";
 import { join } from "node:path";
 
@@ -26,7 +33,11 @@ function findKeytool() {
   const candidates = [];
   if (process.env.JAVA_HOME) candidates.push(join(process.env.JAVA_HOME, "bin", exe));
   if (WIN) {
-    for (const root of ["C:\\Program Files\\Microsoft", "C:\\Program Files\\Eclipse Adoptium", "C:\\Program Files\\Java"]) {
+    for (const root of [
+      "C:\\Program Files\\Microsoft",
+      "C:\\Program Files\\Eclipse Adoptium",
+      "C:\\Program Files\\Java",
+    ]) {
       if (!existsSync(root)) continue;
       for (const name of readdirSync(root)) {
         if (/17/.test(name)) candidates.push(join(root, name, "bin", exe));
@@ -83,7 +94,12 @@ mkdirSync(SIGN_DIR, { recursive: true });
 
 if (existsSync(KEYSTORE_PATH) && existsSync(CONFIG_PATH)) {
   const cfg = JSON.parse(readFileSync(CONFIG_PATH, "utf8"));
-  const info = getFingerprint(keytool, cfg.keystorePath || KEYSTORE_PATH, cfg.storePassword, cfg.keyAlias || DEFAULT_ALIAS);
+  const info = getFingerprint(
+    keytool,
+    cfg.keystorePath || KEYSTORE_PATH,
+    cfg.storePassword,
+    cfg.keyAlias || DEFAULT_ALIAS,
+  );
   console.log("Permanent Android release keystore already configured:");
   console.log(`  Keystore:    ${cfg.keystorePath || KEYSTORE_PATH}`);
   console.log(`  Alias:       ${cfg.keyAlias || DEFAULT_ALIAS}`);

@@ -24,7 +24,13 @@ import {
 } from "../actions.ts";
 import { safekeepingCash, spendableCash, totalCash, trialBalance } from "../ledger.ts";
 import { POST_TABS } from "../../../components/post/post-types.ts";
-import { backupPayload, COMPANY_FILE_KIND, parseBackupFile, trialBalanceRows, WORKSPACE_BACKUP_KIND } from "../export.ts";
+import {
+  backupPayload,
+  COMPANY_FILE_KIND,
+  parseBackupFile,
+  trialBalanceRows,
+  WORKSPACE_BACKUP_KIND,
+} from "../export.ts";
 import { normalizeBooks } from "../normalize.ts";
 import { cashBook, datePresetRange } from "../register.ts";
 import { adaptiveUndoLimit, UNDO_MAX } from "../store.ts";
@@ -67,11 +73,37 @@ function fixtureBooks(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash — Operating", type: "asset", bankId: "bank-op", system: true },
-      { id: "acc-sav", code: "1010", name: "Cash — Reserve", type: "asset", bankId: "bank-sav", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash — Operating",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
+      {
+        id: "acc-sav",
+        code: "1010",
+        name: "Cash — Reserve",
+        type: "asset",
+        bankId: "bank-sav",
+        system: true,
+      },
       { id: "acc-equip", code: "1500", name: "Equipment", type: "asset" },
-      { id: "acc-equity", code: "3000", name: "Opening Balance Equity", type: "equity", system: true },
-      { id: "acc-sales", code: "4000", name: "Sales & Service Income", type: "income", system: true },
+      {
+        id: "acc-equity",
+        code: "3000",
+        name: "Opening Balance Equity",
+        type: "equity",
+        system: true,
+      },
+      {
+        id: "acc-sales",
+        code: "4000",
+        name: "Sales & Service Income",
+        type: "income",
+        system: true,
+      },
       { id: "acc-exp", code: "5500", name: "Office Expense", type: "expense", system: true },
     ],
   });
@@ -249,19 +281,39 @@ describe("audit & workflow fixes", () => {
     assert.equal(resolveInMode({ receivedFrom: "Walk-in", method: "cash" }), "cash-sale");
     assert.equal(resolveInMode({ receivedFrom: "", method: "card" }), "cash-sale");
 
-    assert.equal(tabFromCashLine({ kind: "transfer" } as Parameters<typeof tabFromCashLine>[0]), "transfer");
-    assert.equal(tabFromCashLine({ kind: "deposit" } as Parameters<typeof tabFromCashLine>[0]), "in");
-    assert.equal(tabFromCashLine({ kind: "receipt" } as Parameters<typeof tabFromCashLine>[0]), "in");
-    assert.equal(tabFromCashLine({ kind: "payment" } as Parameters<typeof tabFromCashLine>[0]), "in");
-    assert.equal(tabFromCashLine({ kind: "check" } as Parameters<typeof tabFromCashLine>[0]), "out");
-    assert.equal(tabFromCashLine({ kind: "expense" } as Parameters<typeof tabFromCashLine>[0]), "out");
+    assert.equal(
+      tabFromCashLine({ kind: "transfer" } as Parameters<typeof tabFromCashLine>[0]),
+      "transfer",
+    );
+    assert.equal(
+      tabFromCashLine({ kind: "deposit" } as Parameters<typeof tabFromCashLine>[0]),
+      "in",
+    );
+    assert.equal(
+      tabFromCashLine({ kind: "receipt" } as Parameters<typeof tabFromCashLine>[0]),
+      "in",
+    );
+    assert.equal(
+      tabFromCashLine({ kind: "payment" } as Parameters<typeof tabFromCashLine>[0]),
+      "in",
+    );
+    assert.equal(
+      tabFromCashLine({ kind: "check" } as Parameters<typeof tabFromCashLine>[0]),
+      "out",
+    );
+    assert.equal(
+      tabFromCashLine({ kind: "expense" } as Parameters<typeof tabFromCashLine>[0]),
+      "out",
+    );
 
     if (typeof window !== "undefined") {
       for (let i = 0; i < 310; i += 1) {
         rememberPayeeAccount(`Vendor ${i}`, `acc-${i}`);
       }
       assert.equal(readPayeeAccount("vendor 309"), "acc-309");
-      const raw = JSON.parse(window.localStorage.getItem("prowtege-payee-accounts") ?? "{}") as Record<string, unknown>;
+      const raw = JSON.parse(
+        window.localStorage.getItem("prowtege-payee-accounts") ?? "{}",
+      ) as Record<string, unknown>;
       assert.equal(Object.keys(raw).length, 300);
     }
   });
@@ -324,8 +376,14 @@ describe("audit & workflow fixes", () => {
     });
     const editedExp = books.journals.find((j) => j.id === expId)!;
     assert.equal(editedExp.recon, "pending");
-    assert.equal(editedExp.lines.reduce((s, l) => s + l.debit, 0), 15000);
-    assert.equal(editedExp.lines.reduce((s, l) => s + l.credit, 0), 15000);
+    assert.equal(
+      editedExp.lines.reduce((s, l) => s + l.debit, 0),
+      15000,
+    );
+    assert.equal(
+      editedExp.lines.reduce((s, l) => s + l.credit, 0),
+      15000,
+    );
 
     // 2) Transfer From/To bank edit + third bank target
     books = normalizeBooks({
@@ -352,9 +410,20 @@ describe("audit & workflow fixes", () => {
         { id: "acc-ap", code: "2000", name: "Accounts Payable", type: "liability", system: true },
       ],
     });
-    books = transferBanks(books, { fromId: "bank-op", toId: "bank-sav", date: "2026-06-11", amount: 5000, memo: "Xfer" });
+    books = transferBanks(books, {
+      fromId: "bank-op",
+      toId: "bank-sav",
+      date: "2026-06-11",
+      amount: 5000,
+      memo: "Xfer",
+    });
     const xferId = books.journals.at(-1)!.id;
-    books = updateJournalEntry(books, xferId, { fromBankId: "bank-sav", toBankId: "bank-3", amount: 7500, allowReconciled: true });
+    books = updateJournalEntry(books, xferId, {
+      fromBankId: "bank-sav",
+      toBankId: "bank-3",
+      amount: 7500,
+      allowReconciled: true,
+    });
     const xfer = books.journals.find((j) => j.id === xferId)!;
     assert.ok(xfer.lines.some((l) => l.accountId === "acc-sav" && l.credit === 7500));
     assert.ok(xfer.lines.some((l) => l.accountId === "acc-petty" && l.debit === 7500));
@@ -371,7 +440,11 @@ describe("audit & workflow fixes", () => {
     const billId = books.bills.at(-1)!.id;
     books = payBill(books, { billId, date: "2026-06-13", amount: 20000, bankId: "bank-op" });
     const payId = books.bills.at(-1)!.payments[0].id;
-    books = updateBillPayment(books, billId, payId, { amount: 40000, bankId: "bank-sav", allowReconciled: true });
+    books = updateBillPayment(books, billId, payId, {
+      amount: 40000,
+      bankId: "bank-sav",
+      allowReconciled: true,
+    });
     assert.equal(books.bills.find((b) => b.id === billId)!.status, "paid");
 
     // 4) Voided bill edit (keep void keeps net zero; restore removes reversal)

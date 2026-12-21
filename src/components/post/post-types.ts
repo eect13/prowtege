@@ -37,10 +37,23 @@ export function normalizePostTab(detail?: OpenPostDetail | null): PostTab | unde
   if (detail.tab && POST_TABS.some((t) => t.id === detail.tab)) return detail.tab;
   const k = detail.kind;
   if (k === "transfer") return "transfer";
-  if (k === "in" || k === "cash-sale" || k === "safekeep" || k === "deposit" || k === "receive" || k === "payment") {
+  if (
+    k === "in" ||
+    k === "cash-sale" ||
+    k === "safekeep" ||
+    k === "deposit" ||
+    k === "receive" ||
+    k === "payment"
+  ) {
     return "in";
   }
-  if (k === "out" || k === "check" || k === "expense" || k === "vendor-pay" || k === "bill-payment") {
+  if (
+    k === "out" ||
+    k === "check" ||
+    k === "expense" ||
+    k === "vendor-pay" ||
+    k === "bill-payment"
+  ) {
     return "out";
   }
   return undefined;

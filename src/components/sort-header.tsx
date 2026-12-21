@@ -31,8 +31,7 @@ export function ColResize({
   onWidth: (next: number) => void;
   onFit?: () => void;
 }) {
-  const coarse =
-    typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
+  const coarse = typeof window !== "undefined" && window.matchMedia("(pointer: coarse)").matches;
   const tapRef = useRef<{ x: number; y: number; id: number } | null>(null);
   return (
     <Tip label={coarse ? "Tap to auto-fit column" : "Drag to resize · double-click to auto-fit"}>
@@ -40,7 +39,9 @@ export function ColResize({
         role="separator"
         tabIndex={0}
         aria-orientation="vertical"
-        aria-label={coarse ? "Auto-fit column" : "Resize column (ArrowLeft/ArrowRight, Enter to auto-fit)"}
+        aria-label={
+          coarse ? "Auto-fit column" : "Resize column (ArrowLeft/ArrowRight, Enter to auto-fit)"
+        }
         aria-valuenow={Math.round(width)}
         aria-valuemin={40}
         aria-valuemax={600}
@@ -94,31 +95,31 @@ export function ColResize({
             if (frame) return;
             frame = requestAnimationFrame(flush);
           }
-        function up() {
-          node.dataset.dragging = "";
-          if (frame) cancelAnimationFrame(frame);
-          onWidth(latest);
-          window.removeEventListener("pointermove", move);
-          window.removeEventListener("pointerup", up);
-        }
-        window.addEventListener("pointermove", move);
-        window.addEventListener("pointerup", up);
-      }}
-      onPointerUp={(e) => {
-        const tap = tapRef.current;
-        tapRef.current = null;
-        if (!tap || tap.id !== e.pointerId) return;
-        const dx = e.clientX - tap.x;
-        const dy = e.clientY - tap.y;
-        if (dx * dx + dy * dy > 64) return;
-        e.preventDefault();
-        e.stopPropagation();
-        onFit?.();
-      }}
-      onPointerCancel={() => {
-        tapRef.current = null;
-      }}
-    />
+          function up() {
+            node.dataset.dragging = "";
+            if (frame) cancelAnimationFrame(frame);
+            onWidth(latest);
+            window.removeEventListener("pointermove", move);
+            window.removeEventListener("pointerup", up);
+          }
+          window.addEventListener("pointermove", move);
+          window.addEventListener("pointerup", up);
+        }}
+        onPointerUp={(e) => {
+          const tap = tapRef.current;
+          tapRef.current = null;
+          if (!tap || tap.id !== e.pointerId) return;
+          const dx = e.clientX - tap.x;
+          const dy = e.clientY - tap.y;
+          if (dx * dx + dy * dy > 64) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onFit?.();
+        }}
+        onPointerCancel={() => {
+          tapRef.current = null;
+        }}
+      />
     </Tip>
   );
 }
@@ -204,7 +205,9 @@ export function SortHeader({
       style={width != null ? { minWidth: width, width } : undefined}
       data-align={align}
       data-col={column}
-      aria-sort={active ? (dir === "asc" ? "ascending" : "descending") : sortable ? "none" : undefined}
+      aria-sort={
+        active ? (dir === "asc" ? "ascending" : "descending") : sortable ? "none" : undefined
+      }
       onContextMenu={
         hasMenu
           ? (e) => {
@@ -281,12 +284,18 @@ export function SortHeader({
               {titleInner}
             </button>
           ) : (
-            <span className={cn("sort-header-main sort-header-label", titleSize)}>{titleInner}</span>
+            <span className={cn("sort-header-main sort-header-label", titleSize)}>
+              {titleInner}
+            </span>
           )}
           {active ? (
             <span className="sort-header-controls" aria-hidden="false">
               <span className="sort-header-dir">
-                {dir === "asc" ? <ArrowUp className="size-3.5 shrink-0" /> : <ArrowDown className="size-3.5 shrink-0" />}
+                {dir === "asc" ? (
+                  <ArrowUp className="size-3.5 shrink-0" />
+                ) : (
+                  <ArrowDown className="size-3.5 shrink-0" />
+                )}
               </span>
             </span>
           ) : null}
@@ -318,7 +327,9 @@ export function SortHeader({
             {onAlign ? (
               <>
                 <DropdownMenuSeparator />
-                <DropdownMenuLabel className="text-[0.65rem] uppercase tracking-wide">Align</DropdownMenuLabel>
+                <DropdownMenuLabel className="text-[0.65rem] uppercase tracking-wide">
+                  Align
+                </DropdownMenuLabel>
                 {(
                   [
                     ["left", "Left", AlignLeft],
@@ -337,7 +348,9 @@ export function SortHeader({
           </DropdownMenuContent>
         </DropdownMenu>
       ) : null}
-      {onWidth && width != null ? <ColResize width={width} onWidth={onWidth} onFit={onFit} /> : null}
+      {onWidth && width != null ? (
+        <ColResize width={width} onWidth={onWidth} onFit={onFit} />
+      ) : null}
     </th>
   );
 }
@@ -369,7 +382,10 @@ export function ActionsHeader({
 
   return (
     <th
-      className={cn("col-actions relative align-middle px-4 py-3 font-medium text-center", className)}
+      className={cn(
+        "col-actions relative align-middle px-4 py-3 font-medium text-center",
+        className,
+      )}
       style={{ minWidth: width, width }}
       data-col="actions"
       data-sortable="false"

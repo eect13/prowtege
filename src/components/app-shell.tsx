@@ -60,7 +60,12 @@ import { APP_VERSION_LABEL } from "@/lib/version";
 import { isTypingTarget, redoShortcutLabel, undoShortcutLabel } from "@/lib/hotkey";
 import { AppTutorial, openTutorial } from "./app-tutorial";
 import { GlobalPeriodBar } from "./global-period-bar";
-import { DesktopStatusBar, InlineProgressTrack, MobileStatusPill, TopProgressBar } from "./status-bar";
+import {
+  DesktopStatusBar,
+  InlineProgressTrack,
+  MobileStatusPill,
+  TopProgressBar,
+} from "./status-bar";
 import { usePersistStatus } from "@/lib/finance/persist-status";
 
 const NAV = [
@@ -113,7 +118,9 @@ const LEGACY_SIDEBAR_KEY = "finance-manager-sidebar";
 
 function readRail() {
   try {
-    return (localStorage.getItem(SIDEBAR_KEY) ?? localStorage.getItem(LEGACY_SIDEBAR_KEY)) === "rail";
+    return (
+      (localStorage.getItem(SIDEBAR_KEY) ?? localStorage.getItem(LEGACY_SIDEBAR_KEY)) === "rail"
+    );
   } catch {
     return false;
   }
@@ -203,7 +210,9 @@ function NavLinks({
                 className={cn(
                   "flex min-h-11 items-center rounded-xl text-sm md:min-h-8 md:rounded-lg md:py-1 md:text-[13px]",
                   rail ? "size-11 justify-center md:size-9" : "gap-3 px-3 md:gap-2.5 md:px-2.5",
-                  active ? "bg-primary text-primary-foreground font-medium shadow-xs" : "text-muted-foreground hover:bg-accent hover:text-foreground",
+                  active
+                    ? "bg-primary text-primary-foreground font-medium shadow-xs"
+                    : "text-muted-foreground hover:bg-accent hover:text-foreground",
                 )}
                 aria-current={active ? "page" : undefined}
               >
@@ -237,7 +246,12 @@ function SidebarBody({
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className={cn("app-sidebar-brand flex items-center gap-2 px-3 py-3.5 md:py-2.5", rail && "justify-center px-2")}>
+      <div
+        className={cn(
+          "app-sidebar-brand flex items-center gap-2 px-3 py-3.5 md:py-2.5",
+          rail && "justify-center px-2",
+        )}
+      >
         <AppMark className="size-9 md:size-8" title="Prowtege" />
         {rail ? null : (
           <div className="min-w-0">
@@ -247,7 +261,12 @@ function SidebarBody({
         )}
       </div>
       <NavLinks rail={rail} onNavigate={onNavigate} onToggleRail={onToggleRail} />
-      <div className={cn("app-sidebar-footer mt-auto flex shrink-0 flex-col gap-1 border-t border-border py-3 md:gap-0.5 md:py-2", rail ? "px-2" : "px-3 md:px-2.5")}>
+      <div
+        className={cn(
+          "app-sidebar-footer mt-auto flex shrink-0 flex-col gap-1 border-t border-border py-3 md:gap-0.5 md:py-2",
+          rail ? "px-2" : "px-3 md:px-2.5",
+        )}
+      >
         {onToggleRail ? (
           <button
             type="button"
@@ -286,7 +305,9 @@ function SidebarBody({
 function markTauriAndroid() {
   try {
     const ua = navigator.userAgent || "";
-    const tauri = Boolean((window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__ || /Tauri/i.test(ua));
+    const tauri = Boolean(
+      (window as any).__TAURI_INTERNALS__ || (window as any).__TAURI__ || /Tauri/i.test(ua),
+    );
     const android = /Android/i.test(ua);
     document.documentElement.classList.toggle("tauri-android", tauri && android);
   } catch {
@@ -340,7 +361,9 @@ function installTauriCloseGuard() {
         const persistFailed = timedOut || usePersistStatus.getState().phase === "error";
         if (persistFailed && !hasForceClosePrompted) {
           hasForceClosePrompted = true;
-          toast.error("Last save could not finish — export a backup or click Close again to exit anyway.");
+          toast.error(
+            "Last save could not finish — export a backup or click Close again to exit anyway.",
+          );
           destroying = false;
           return;
         }
@@ -493,278 +516,298 @@ export function AppShell({
 
   return (
     <TooltipProvider delayDuration={400} skipDelayDuration={0}>
-    <div className="app-zoom-root flex h-dvh min-h-0 min-w-0 overflow-hidden bg-background text-foreground">
-      <a href="#main-content" className="skip-link">
-        Skip to main content
-      </a>
-      <ThemeSync />
-      <aside
-        className={cn(
-          "app-sidebar no-print hidden h-full shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar md:flex",
-          rail ? "w-16" : "w-60",
-        )}
-      >
-        <SidebarBody rail={rail} onToggleRail={toggleRail} />
-      </aside>
-
-      <div className="app-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-        <TopProgressBar />
-        <header className="app-header-bar no-print min-w-0 shrink-0">
-          <div className="app-header-inner flex items-center gap-1.5 px-2.5 py-1.5 sm:gap-3 sm:px-3 sm:py-2 md:px-8 md:py-3">
-            <Sheet open={open} onOpenChange={setOpen}>
-              <SheetTrigger asChild>
-                <Button variant="outline" size="icon" className="size-11 shrink-0 md:hidden" aria-label="Open menu">
-                  <Menu />
-                </Button>
-              </SheetTrigger>
-              <SheetContent
-                side="left"
-                className="sheet-nav w-[min(18rem,100%)]"
-              >
-                <SidebarBody rail={false} onNavigate={() => setOpen(false)} />
-              </SheetContent>
-            </Sheet>
-            <div className="app-header-company min-w-0 flex-1">
-              <CompanySwitcher className="w-full rounded-xl border border-border bg-muted/50" />
-            </div>
-            <div className="app-header-actions flex shrink-0 items-center gap-1 sm:gap-2">
-              <div className="flex">
-                <Tip label={undoPeek ? `Undo: ${undoPeek} (${undoChord})` : `Undo (${undoChord})`}>
-                  <span className="inline-flex">
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="size-11 rounded-r-none"
-                      disabled={!canUndo}
-                      aria-label={undoPeek ? `Undo: ${undoPeek} (${undoChord})` : `Undo ${undoChord}`}
-                      onClick={() => {
-                        const undone = useFinanceStore.getState().undo();
-                        if (undone) toast.success(`Undid: ${undone}`);
-                      }}
-                    >
-                      <Undo2 />
-                    </Button>
-                  </span>
-                </Tip>
-                <Tip label={redoPeek ? `Redo: ${redoPeek} (${redoChord})` : `Redo (${redoChord})`}>
-                  <span className="inline-flex">
-                    <Button
-                      variant="outline"
-                      size="icon"
-                      className="size-11 -ml-px rounded-l-none"
-                      disabled={!canRedo}
-                      aria-label={redoPeek ? `Redo: ${redoPeek} (${redoChord})` : `Redo ${redoChord}`}
-                      onClick={() => {
-                        const redone = useFinanceStore.getState().redo();
-                        if (redone) toast.success(`Redid: ${redone}`);
-                      }}
-                    >
-                      <Redo2 />
-                    </Button>
-                  </span>
-                </Tip>
-              </div>
-              {/* Desktop keeps full chrome; phone folds Find / zoom / theme / export into More */}
-              <div className="hidden items-center gap-2 md:flex">
-                {showPeriodBar ? <GlobalPeriodBar variant="header" /> : null}
-                <FindButton onClick={() => setFindOpen(true)} />
-                <DisplayZoomHeaderControl />
-                <ThemeToggle compact />
-                <Tip label="Quick tutorial…">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="icon"
-                    className="lg:h-11 lg:w-11"
-                    aria-label="Quick tutorial"
-                    onClick={() => openTutorial("quick")}
-                  >
-                    <HelpCircle />
-                  </Button>
-                </Tip>
-                <ExportMenu />
-              </div>
-              <Tip label="More — Find, zoom, export, theme, Options">
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="size-11 shrink-0 touch-manipulation md:hidden"
-                  aria-label="More"
-                  onClick={() => {
-                    setMoreView("main");
-                    setMoreOpen(true);
-                  }}
-                >
-                  <MoreHorizontal />
-                </Button>
-              </Tip>
-              <Dialog
-                open={moreOpen}
-                onOpenChange={(open) => {
-                  setMoreOpen(open);
-                  if (!open) setMoreView("main");
-                }}
-              >
-                <DialogContent className="max-w-sm">
-                  <DialogHeader>
-                    <DialogTitle>{moreView === "export" ? "Export" : "More"}</DialogTitle>
-                    <DialogDescription>
-                      {moreView === "export"
-                        ? "Download spreadsheets (CSV)."
-                        : "Find, display zoom, export, theme, and Options."}
-                    </DialogDescription>
-                  </DialogHeader>
-                  {moreView === "export" ? (
-                    <div className="grid gap-2">
-                      <button
-                        type="button"
-                        className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-muted-foreground hover:bg-muted"
-                        onClick={() => setMoreView("main")}
-                      >
-                        ← Back
-                      </button>
-                      <ExportMorePanel onDone={() => setMoreOpen(false)} />
-                    </div>
-                  ) : (
-                    <div className="grid gap-1">
-                      <button
-                        type="button"
-                        className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
-                        onClick={() => {
-                          setMoreOpen(false);
-                          setFindOpen(true);
-                        }}
-                      >
-                        Find transaction
-                      </button>
-                      <div className="flex min-h-11 items-center justify-between gap-3 rounded-xl px-3">
-                        <span className="text-sm">Display zoom</span>
-                        <DisplayZoomHeaderControl />
-                      </div>
-                      <button
-                        type="button"
-                        className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
-                        onClick={() => setMoreView("export")}
-                      >
-                        Export spreadsheets…
-                      </button>
-                      <button
-                        type="button"
-                        className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
-                        onClick={() => {
-                          setTheme(resolved === "dark" ? "light" : "dark");
-                          setMoreOpen(false);
-                        }}
-                      >
-                        {resolved === "dark" ? "Switch to light" : "Switch to dark"}
-                      </button>
-                      <button
-                        type="button"
-                        className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
-                        onClick={() => {
-                          setMoreOpen(false);
-                          openTutorial("quick");
-                        }}
-                      >
-                        Quick tutorial…
-                      </button>
-                      <Link
-                        to="/settings"
-                        className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
-                        onClick={() => setMoreOpen(false)}
-                      >
-                        Options (companies, backup, …)
-                      </Link>
-                    </div>
-                  )}
-                </DialogContent>
-              </Dialog>
-            </div>
-          </div>
-        </header>
-        {showPeriodBar ? <GlobalPeriodBar variant="mobile-strip" /> : null}
-
-        <main
-          id="main-content"
-          tabIndex={-1}
-          data-workspace-scroll
+      <div className="app-zoom-root flex h-dvh min-h-0 min-w-0 overflow-hidden bg-background text-foreground">
+        <a href="#main-content" className="skip-link">
+          Skip to main content
+        </a>
+        <ThemeSync />
+        <aside
           className={cn(
-            "mx-auto w-full min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 py-3 sm:px-4 sm:py-6 md:px-8 md:py-8",
-            wide ? "max-w-none" : "max-w-6xl",
+            "app-sidebar no-print hidden h-full shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar md:flex",
+            rail ? "w-16" : "w-60",
           )}
         >
-          {allowEditClosedPeriods && closedThrough ? (
-            <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3.5 py-2 text-xs text-warning">
-              <span>
-                Closed-period override active (closed through {closedThrough}) — edits are logged in Audit.
-              </span>
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                className="h-7 px-2.5 text-xs"
-                onClick={() => useFinanceStore.getState().updateSettings({ allowEditClosedPeriods: false })}
-              >
-                Re-lock
-              </Button>
+          <SidebarBody rail={rail} onToggleRail={toggleRail} />
+        </aside>
+
+        <div className="app-workspace flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <TopProgressBar />
+          <header className="app-header-bar no-print min-w-0 shrink-0">
+            <div className="app-header-inner flex items-center gap-1.5 px-2.5 py-1.5 sm:gap-3 sm:px-3 sm:py-2 md:px-8 md:py-3">
+              <Sheet open={open} onOpenChange={setOpen}>
+                <SheetTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="size-11 shrink-0 md:hidden"
+                    aria-label="Open menu"
+                  >
+                    <Menu />
+                  </Button>
+                </SheetTrigger>
+                <SheetContent side="left" className="sheet-nav w-[min(18rem,100%)]">
+                  <SidebarBody rail={false} onNavigate={() => setOpen(false)} />
+                </SheetContent>
+              </Sheet>
+              <div className="app-header-company min-w-0 flex-1">
+                <CompanySwitcher className="w-full rounded-xl border border-border bg-muted/50" />
+              </div>
+              <div className="app-header-actions flex shrink-0 items-center gap-1 sm:gap-2">
+                <div className="flex">
+                  <Tip
+                    label={undoPeek ? `Undo: ${undoPeek} (${undoChord})` : `Undo (${undoChord})`}
+                  >
+                    <span className="inline-flex">
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-11 rounded-r-none"
+                        disabled={!canUndo}
+                        aria-label={
+                          undoPeek ? `Undo: ${undoPeek} (${undoChord})` : `Undo ${undoChord}`
+                        }
+                        onClick={() => {
+                          const undone = useFinanceStore.getState().undo();
+                          if (undone) toast.success(`Undid: ${undone}`);
+                        }}
+                      >
+                        <Undo2 />
+                      </Button>
+                    </span>
+                  </Tip>
+                  <Tip
+                    label={redoPeek ? `Redo: ${redoPeek} (${redoChord})` : `Redo (${redoChord})`}
+                  >
+                    <span className="inline-flex">
+                      <Button
+                        variant="outline"
+                        size="icon"
+                        className="size-11 -ml-px rounded-l-none"
+                        disabled={!canRedo}
+                        aria-label={
+                          redoPeek ? `Redo: ${redoPeek} (${redoChord})` : `Redo ${redoChord}`
+                        }
+                        onClick={() => {
+                          const redone = useFinanceStore.getState().redo();
+                          if (redone) toast.success(`Redid: ${redone}`);
+                        }}
+                      >
+                        <Redo2 />
+                      </Button>
+                    </span>
+                  </Tip>
+                </div>
+                {/* Desktop keeps full chrome; phone folds Find / zoom / theme / export into More */}
+                <div className="hidden items-center gap-2 md:flex">
+                  {showPeriodBar ? <GlobalPeriodBar variant="header" /> : null}
+                  <FindButton onClick={() => setFindOpen(true)} />
+                  <DisplayZoomHeaderControl />
+                  <ThemeToggle compact />
+                  <Tip label="Quick tutorial…">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="icon"
+                      className="lg:h-11 lg:w-11"
+                      aria-label="Quick tutorial"
+                      onClick={() => openTutorial("quick")}
+                    >
+                      <HelpCircle />
+                    </Button>
+                  </Tip>
+                  <ExportMenu />
+                </div>
+                <Tip label="More — Find, zoom, export, theme, Options">
+                  <Button
+                    variant="outline"
+                    size="icon"
+                    className="size-11 shrink-0 touch-manipulation md:hidden"
+                    aria-label="More"
+                    onClick={() => {
+                      setMoreView("main");
+                      setMoreOpen(true);
+                    }}
+                  >
+                    <MoreHorizontal />
+                  </Button>
+                </Tip>
+                <Dialog
+                  open={moreOpen}
+                  onOpenChange={(open) => {
+                    setMoreOpen(open);
+                    if (!open) setMoreView("main");
+                  }}
+                >
+                  <DialogContent className="max-w-sm">
+                    <DialogHeader>
+                      <DialogTitle>{moreView === "export" ? "Export" : "More"}</DialogTitle>
+                      <DialogDescription>
+                        {moreView === "export"
+                          ? "Download spreadsheets (CSV)."
+                          : "Find, display zoom, export, theme, and Options."}
+                      </DialogDescription>
+                    </DialogHeader>
+                    {moreView === "export" ? (
+                      <div className="grid gap-2">
+                        <button
+                          type="button"
+                          className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm text-muted-foreground hover:bg-muted"
+                          onClick={() => setMoreView("main")}
+                        >
+                          ← Back
+                        </button>
+                        <ExportMorePanel onDone={() => setMoreOpen(false)} />
+                      </div>
+                    ) : (
+                      <div className="grid gap-1">
+                        <button
+                          type="button"
+                          className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            setFindOpen(true);
+                          }}
+                        >
+                          Find transaction
+                        </button>
+                        <div className="flex min-h-11 items-center justify-between gap-3 rounded-xl px-3">
+                          <span className="text-sm">Display zoom</span>
+                          <DisplayZoomHeaderControl />
+                        </div>
+                        <button
+                          type="button"
+                          className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
+                          onClick={() => setMoreView("export")}
+                        >
+                          Export spreadsheets…
+                        </button>
+                        <button
+                          type="button"
+                          className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
+                          onClick={() => {
+                            setTheme(resolved === "dark" ? "light" : "dark");
+                            setMoreOpen(false);
+                          }}
+                        >
+                          {resolved === "dark" ? "Switch to light" : "Switch to dark"}
+                        </button>
+                        <button
+                          type="button"
+                          className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
+                          onClick={() => {
+                            setMoreOpen(false);
+                            openTutorial("quick");
+                          }}
+                        >
+                          Quick tutorial…
+                        </button>
+                        <Link
+                          to="/settings"
+                          className="flex min-h-11 w-full items-center rounded-xl px-3 text-left text-sm hover:bg-muted"
+                          onClick={() => setMoreOpen(false)}
+                        >
+                          Options (companies, backup, …)
+                        </Link>
+                      </div>
+                    )}
+                  </DialogContent>
+                </Dialog>
+              </div>
             </div>
-          ) : null}
-          <div
+          </header>
+          {showPeriodBar ? <GlobalPeriodBar variant="mobile-strip" /> : null}
+
+          <main
+            id="main-content"
+            tabIndex={-1}
+            data-workspace-scroll
             className={cn(
-              "app-page-head no-print flex flex-col gap-3",
-              compact ? "mb-3" : "mb-4 sm:mb-6",
-              align === "center"
-                ? "items-center text-center"
-                : "items-center text-center sm:flex-row sm:items-end sm:justify-between sm:text-left",
+              "mx-auto w-full min-h-0 min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-2.5 py-3 sm:px-4 sm:py-6 md:px-8 md:py-8",
+              wide ? "max-w-none" : "max-w-6xl",
             )}
           >
-            <div className="min-w-0 flex-1">
-              <h1
-                className={cn(
-                  "app-page-title font-display font-medium tracking-tight",
-                  compact ? "app-page-title-compact text-xl sm:text-2xl md:text-3xl" : "text-2xl sm:text-3xl md:text-4xl",
-                )}
-              >
-                {title}
-              </h1>
-              {description ? (
-                <p
-                  className={cn(
-                    "app-page-hint mt-1 text-sm text-muted-foreground",
-                    align === "center" ? "mx-auto max-w-2xl" : "mx-auto max-w-2xl sm:mx-0",
-                  )}
+            {allowEditClosedPeriods && closedThrough ? (
+              <div className="no-print mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-warning/45 bg-warning/10 px-3.5 py-2 text-xs text-warning">
+                <span>
+                  Closed-period override active (closed through {closedThrough}) — edits are logged
+                  in Audit.
+                </span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 px-2.5 text-xs"
+                  onClick={() =>
+                    useFinanceStore.getState().updateSettings({ allowEditClosedPeriods: false })
+                  }
                 >
-                  {description}
-                </p>
-              ) : null}
-            </div>
-            {actions ? (
-              <div className={cn("page-actions justify-center sm:shrink-0", align === "center" ? "sm:justify-center" : "sm:justify-end")}>
-                {actions}
+                  Re-lock
+                </Button>
               </div>
             ) : null}
-          </div>
-          <div className="page-scroll-x min-w-0 max-w-full">{children}</div>
-        </main>
-        <DesktopStatusBar />
-        <MobileStatusPill />
+            <div
+              className={cn(
+                "app-page-head no-print flex flex-col gap-3",
+                compact ? "mb-3" : "mb-4 sm:mb-6",
+                align === "center"
+                  ? "items-center text-center"
+                  : "items-center text-center sm:flex-row sm:items-end sm:justify-between sm:text-left",
+              )}
+            >
+              <div className="min-w-0 flex-1">
+                <h1
+                  className={cn(
+                    "app-page-title font-display font-medium tracking-tight",
+                    compact
+                      ? "app-page-title-compact text-xl sm:text-2xl md:text-3xl"
+                      : "text-2xl sm:text-3xl md:text-4xl",
+                  )}
+                >
+                  {title}
+                </h1>
+                {description ? (
+                  <p
+                    className={cn(
+                      "app-page-hint mt-1 text-sm text-muted-foreground",
+                      align === "center" ? "mx-auto max-w-2xl" : "mx-auto max-w-2xl sm:mx-0",
+                    )}
+                  >
+                    {description}
+                  </p>
+                ) : null}
+              </div>
+              {actions ? (
+                <div
+                  className={cn(
+                    "page-actions justify-center sm:shrink-0",
+                    align === "center" ? "sm:justify-center" : "sm:justify-end",
+                  )}
+                >
+                  {actions}
+                </div>
+              ) : null}
+            </div>
+            <div className="page-scroll-x min-w-0 max-w-full">{children}</div>
+          </main>
+          <DesktopStatusBar />
+          <MobileStatusPill />
+        </div>
+        <Toaster
+          className="no-print app-toaster"
+          position="bottom-center"
+          theme={resolved}
+          richColors={false}
+          closeButton
+          offset={{ bottom: "2.25rem" }}
+          mobileOffset={{ bottom: "1.1rem" }}
+          visibleToasts={3}
+          toastOptions={{ duration: 3200 }}
+        />
+        <RecordSheet />
+        <AppTutorial />
+        <PrintStage />
+        <FindTransaction open={findOpen} onClose={() => setFindOpen(false)} />
       </div>
-      <Toaster
-        className="no-print app-toaster"
-        position="bottom-center"
-        theme={resolved}
-        richColors={false}
-        closeButton
-        offset={{ bottom: "2.25rem" }}
-        mobileOffset={{ bottom: "1.1rem" }}
-        visibleToasts={3}
-        toastOptions={{ duration: 3200 }}
-      />
-      <RecordSheet />
-      <AppTutorial />
-      <PrintStage />
-      <FindTransaction open={findOpen} onClose={() => setFindOpen(false)} />
-    </div>
     </TooltipProvider>
   );
 }

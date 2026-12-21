@@ -17,9 +17,22 @@
     />
     <meta property="og:type" content="website" />
     <meta property="og:url" content="https://eect13.github.io/prowtege/" />
-    <meta property="og:image" content="https://eect13.github.io/prowtege/screenshots/desk-dark.png" />
-    <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" media="(prefers-color-scheme: light)" />
-    <link rel="icon" type="image/svg+xml" href="./assets/favicon-dark.svg" media="(prefers-color-scheme: dark)" />
+    <meta
+      property="og:image"
+      content="https://eect13.github.io/prowtege/screenshots/desk-dark.png"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="./assets/favicon.svg"
+      media="(prefers-color-scheme: light)"
+    />
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="./assets/favicon-dark.svg"
+      media="(prefers-color-scheme: dark)"
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -34,7 +47,9 @@
         } catch (e) {}
         var dark =
           saved === "dark" ||
-          (!saved && window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
+          (!saved &&
+            window.matchMedia &&
+            window.matchMedia("(prefers-color-scheme: dark)").matches);
         document.documentElement.dataset.theme = dark ? "dark" : "light";
       })();
     </script>
@@ -44,10 +59,22 @@
     <header class="site-header">
       <div class="container header-inner">
         <a class="brand" href="#top" aria-label="Prowtege Home">
-          <img class="brand-logo logo-light" src="./assets/favicon.svg" alt="" width="32" height="32" />
-          <img class="brand-logo logo-dark" src="./assets/favicon-dark.svg" alt="" width="32" height="32" />
+          <img
+            class="brand-logo logo-light"
+            src="./assets/favicon.svg"
+            alt=""
+            width="32"
+            height="32"
+          />
+          <img
+            class="brand-logo logo-dark"
+            src="./assets/favicon-dark.svg"
+            alt=""
+            width="32"
+            height="32"
+          />
           <span class="brand-name">Prowtege</span>
-          <span class="version-pill">v5.9.0</span>
+          <span class="version-pill">v5.10.0</span>
         </a>
 
         <nav class="site-nav" aria-label="Primary">
@@ -66,11 +93,35 @@
             aria-label="Toggle light and dark theme"
             title="Switch light / dark theme"
           >
-            <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg
+              class="icon-sun"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
               <circle cx="12" cy="12" r="4"></circle>
-              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"></path>
+              <path
+                d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"
+              ></path>
             </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <svg
+              class="icon-moon"
+              viewBox="0 0 24 24"
+              width="18"
+              height="18"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
               <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path>
             </svg>
           </button>
@@ -87,9 +138,10 @@
             <p class="eyebrow">Offline-First Accounting · Windows · Android · Web</p>
             <h1>Double-entry treasury &amp; accounting that stays on your device.</h1>
             <p class="hero-lead">
-              Prowtege is a Peachtree-style ledger built for businesses that want fast, verifiable books without cloud
-              lock-in, accounts, or monthly subscriptions. Bank registers, safekeeping vaults, AR/AP, reconciliation,
-              daily cash forecasts, payroll, and period close — stored locally in embedded SQLite WAL.
+              Prowtege is a Peachtree-style ledger built for businesses that want fast, verifiable
+              books without cloud lock-in, accounts, or monthly subscriptions. Bank registers,
+              safekeeping vaults, AR/AP, reconciliation, daily cash forecasts, payroll, and period
+              close — stored locally in embedded SQLite WAL.
             </p>
             <div class="hero-cta">
               <a class="btn btn-primary" href="./app/">
@@ -98,19 +150,24 @@
               </a>
               <a
                 class="btn btn-outline"
-                href="https://github.com/eect13/prowtege/releases/download/v5.9.0/Prowtege_5.9.0_x64-setup.exe"
+                href="https://github.com/eect13/prowtege/releases/download/v5.10.0/Prowtege_5.10.0_x64-setup.exe"
               >
                 Download for Windows
-                <span class="btn-sub">v5.9.0</span>
+                <span class="btn-sub">v5.10.0</span>
               </a>
               <a
                 class="btn btn-outline"
-                href="https://github.com/eect13/prowtege/releases/download/v5.9.0/prowtege-v5.9.0-arm64-release.apk"
+                href="https://github.com/eect13/prowtege/releases/download/v5.10.0/prowtege-v5.10.0-arm64-release.apk"
               >
                 Android APK
                 <span class="btn-sub">Signed</span>
               </a>
-              <a class="btn btn-ghost" href="https://github.com/eect13/prowtege" target="_blank" rel="noopener noreferrer">
+              <a
+                class="btn btn-ghost"
+                href="https://github.com/eect13/prowtege"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
                 GitHub →
               </a>
             </div>
@@ -140,7 +197,9 @@
               <div class="stage-dots" aria-hidden="true">
                 <span></span><span></span><span></span>
               </div>
-              <span class="stage-title">Prowtege v5.9.0 — Pacific Harbor Trading (5-Year Sample)</span>
+              <span class="stage-title"
+                >Prowtege v5.10.0 — Pacific Harbor Trading (5-Year Sample)</span
+              >
               <div class="stage-switch" role="group" aria-label="Preview appearance">
                 <button type="button" class="stage-chip" data-set-theme="light">Light</button>
                 <button type="button" class="stage-chip" data-set-theme="dark">Dark</button>
@@ -172,8 +231,8 @@
             <p class="eyebrow">Built for Real Bookkeeping</p>
             <h2>Every treasury and ledger workflow in one calm workspace.</h2>
             <p>
-              Designed around Gestalt clarity and strict integer-cent accounting invariants — every entry posts a
-              balanced double-entry journal before touching disk.
+              Designed around Gestalt clarity and strict integer-cent accounting invariants — every
+              entry posts a balanced double-entry journal before touching disk.
             </p>
           </div>
 
@@ -181,50 +240,54 @@
             <article class="card">
               <h3>Bank Register &amp; Safekeeping (-SK)</h3>
               <p>
-                Track inflows, outflows, and post-dated checks per bank. Separate spendable cash from held checks inside
-                paired <code>-SK</code> safekeeping vaults and transfer to the operating bank in one click when
-                deposited.
+                Track inflows, outflows, and post-dated checks per bank. Separate spendable cash
+                from held checks inside paired <code>-SK</code> safekeeping vaults and transfer to
+                the operating bank in one click when deposited.
               </p>
             </article>
 
             <article class="card">
               <h3>Reconcile &amp; Month-End Close</h3>
               <p>
-                Match bank statements with accurate historical <code>asOf</code> snapshots, discrepancy adjustments,
-                printable period packs, posted opening balances, and fiscal year-end closing into
-                <code>3100 Retained Earnings</code>.
+                Match bank statements with accurate historical <code>asOf</code> snapshots,
+                discrepancy adjustments, printable period packs, posted opening balances, and fiscal
+                year-end closing into <code>3100 Retained Earnings</code>.
               </p>
             </article>
 
             <article class="card">
               <h3>Daily Bank Balance Forecast</h3>
               <p>
-                Project each operating bank and safekeeping vault day-by-day over any past or future horizon, with
-                visible-column totals, pending check impact, AR/AP cash path, and recurring monthly budgets.
+                Project each operating bank and safekeeping vault day-by-day over any past or future
+                horizon, with visible-column totals, pending check impact, AR/AP cash path, and
+                recurring monthly budgets.
               </p>
             </article>
 
             <article class="card">
               <h3>Receivables, Payables &amp; Grouped Receipts</h3>
               <p>
-                Manage customers, vendors, VATable invoices and bills, payment terms, aging buckets, and multi-invoice
-                grouped check receipts that tie cleanly to a single bank deposit line and GL journal.
+                Manage customers, vendors, VATable invoices and bills, payment terms, aging buckets,
+                and multi-invoice grouped check receipts that tie cleanly to a single bank deposit
+                line and GL journal.
               </p>
             </article>
 
             <article class="card">
               <h3>CPA Health Check &amp; Audit Trail</h3>
               <p>
-                Built-in 11-point diagnostic suite checks Trial Balance equality, Balance Sheet balance, AR/AP subledger
-                ties, individual journal integrity, register-to-GL parity, stale uncleared items, and tax-year freshness.
+                Built-in 11-point diagnostic suite checks Trial Balance equality, Balance Sheet
+                balance, AR/AP subledger ties, individual journal integrity, register-to-GL parity,
+                stale uncleared items, and tax-year freshness.
               </p>
             </article>
 
             <article class="card">
               <h3>Print Preview, CSV &amp; Portable Backups</h3>
               <p>
-                Single-page, scroll, and 2-up print preview modes with repeating table headers, single-BOM RFC-4180 CSV
-                exports, formula-injection guards, year-archive packing, and portable JSON company backups.
+                Single-page, scroll, and 2-up print preview modes with repeating table headers,
+                single-BOM RFC-4180 CSV exports, formula-injection guards, year-archive packing, and
+                portable JSON company backups.
               </p>
             </article>
           </div>
@@ -237,34 +300,76 @@
             <p class="eyebrow">Desktop &amp; Mobile Parity</p>
             <h2>Inspect the live workspace.</h2>
             <p>
-              Every list supports unified Search, Filters, Sort, resizable &amp; hideable columns, auto-fit widths, and
-              responsive Grid cards on phones.
+              Every list supports unified Search, Filters, Sort, resizable &amp; hideable columns,
+              auto-fit widths, and responsive Grid cards on phones.
             </p>
           </div>
 
           <div class="gallery-tabs" role="tablist" aria-label="Application screens">
-            <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="register">
+            <button
+              type="button"
+              class="tab-btn is-active"
+              role="tab"
+              aria-selected="true"
+              data-tab="register"
+            >
               Bank Register
             </button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="forecast">
+            <button
+              type="button"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              data-tab="forecast"
+            >
               Daily Forecast
             </button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="reconcile">
+            <button
+              type="button"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              data-tab="reconcile"
+            >
               Reconcile
             </button>
             <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="close">
               Books Close
             </button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="reports">
+            <button
+              type="button"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              data-tab="reports"
+            >
               Reports &amp; CPA
             </button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="taxcheck">
+            <button
+              type="button"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              data-tab="taxcheck"
+            >
               Tax Autochecker
             </button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="employees">
+            <button
+              type="button"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              data-tab="employees"
+            >
               Employees
             </button>
-            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="mobile">
+            <button
+              type="button"
+              class="tab-btn"
+              role="tab"
+              aria-selected="false"
+              data-tab="mobile"
+            >
               Android &amp; Mobile
             </button>
           </div>
@@ -276,8 +381,9 @@
                 alt="Prowtege Bank Register showing operating banks, safekeeping vaults, running balance, and toolbar filters."
               />
               <figcaption>
-                <strong>Bank Register</strong> — Switch between operating banks and <code>-SK</code> safekeeping vaults
-                with running balances, inline status badges, and instant FTS5 search.
+                <strong>Bank Register</strong> — Switch between operating banks and
+                <code>-SK</code> safekeeping vaults with running balances, inline status badges, and
+                instant FTS5 search.
               </figcaption>
             </figure>
 
@@ -287,8 +393,8 @@
                 alt="Prowtege Cash Forecast showing per-bank daily ending balances and cash path."
               />
               <figcaption>
-                <strong>Cash Forecast</strong> — Track daily ending balances across every bank over configurable
-                horizons alongside recurring budgets and open AR/AP schedules.
+                <strong>Cash Forecast</strong> — Track daily ending balances across every bank over
+                configurable horizons alongside recurring budgets and open AR/AP schedules.
               </figcaption>
             </figure>
 
@@ -298,8 +404,9 @@
                 alt="Prowtege Reconcile proof board comparing statement ending balance against cleared book items."
               />
               <figcaption>
-                <strong>Bank Reconcile</strong> — Side-by-side statement vs. book proof board with atomic fee/interest
-                adjustments, statement history, and printable reconciliation reports.
+                <strong>Bank Reconcile</strong> — Side-by-side statement vs. book proof board with
+                atomic fee/interest adjustments, statement history, and printable reconciliation
+                reports.
               </figcaption>
             </figure>
 
@@ -309,8 +416,9 @@
                 alt="Prowtege Books Close workspace showing CPA health check, close checklist, period pack, and audit trail."
               />
               <figcaption>
-                <strong>Books → Close</strong> — Unified tabbed month-end close workspace with bank reconciliation
-                deep-links, due recurring posting, printable Period Pack, and fiscal year-end lock.
+                <strong>Books → Close</strong> — Unified tabbed month-end close workspace with bank
+                reconciliation deep-links, due recurring posting, printable Period Pack, and fiscal
+                year-end lock.
               </figcaption>
             </figure>
 
@@ -320,8 +428,9 @@
                 alt="Prowtege Reports showing CPA accuracy check, Balance Sheet KPIs, and financial statements."
               />
               <figcaption>
-                <strong>Reports &amp; CPA Check</strong> — Aging, Trial Balance, P&amp;L, Balance Sheet, Cash Flow, VAT,
-                Payroll, and FX worksheets backed by live 11-point CPA accuracy checks.
+                <strong>Reports &amp; CPA Check</strong> — Aging, Trial Balance, P&amp;L, Balance
+                Sheet, Cash Flow, VAT, Payroll, and FX worksheets backed by live 11-point CPA
+                accuracy checks.
               </figcaption>
             </figure>
 
@@ -331,8 +440,9 @@
                 alt="Prowtege Options Tax Formula Autochecker verifying 2026-27 statutory engines offline with bookkeeping disclaimer."
               />
               <figcaption>
-                <strong>Tax Formula Autochecker</strong> — Offline mathematical golden-case self-checks, effective-year
-                staleness monitoring across PH/US/UK/AU/SG, official agency links, and opt-in manifest update checks.
+                <strong>Tax Formula Autochecker</strong> — Offline mathematical golden-case
+                self-checks, effective-year staleness monitoring across PH/US/UK/AU/SG, official
+                agency links, and opt-in manifest update checks.
               </figcaption>
             </figure>
 
@@ -342,8 +452,9 @@
                 alt="Prowtege Employees roster with pay schedules and per-employee statutory deduction toggles."
               />
               <figcaption>
-                <strong>Employees &amp; Payroll</strong> — Monthly, semi-monthly, biweekly, weekly, and hourly rosters
-                with granular per-employee statutory toggles and one-click pay runs.
+                <strong>Employees &amp; Payroll</strong> — Monthly, semi-monthly, biweekly, weekly,
+                and hourly rosters with granular per-employee statutory toggles and one-click pay
+                runs.
               </figcaption>
             </figure>
 
@@ -361,8 +472,9 @@
                 />
               </div>
               <figcaption>
-                <strong>Native Android APK &amp; Mobile Web</strong> — Same Tauri 2 + SQLite WAL engine on phones with
-                44px touch targets, Android SAF Save-As exports, native print bridge, and zero horizontal overflow.
+                <strong>Native Android APK &amp; Mobile Web</strong> — Same Tauri 2 + SQLite WAL
+                engine on phones with 44px touch targets, Android SAF Save-As exports, native print
+                bridge, and zero horizontal overflow.
               </figcaption>
             </figure>
           </div>
@@ -375,9 +487,10 @@
             <p class="eyebrow">2026–27 Regional Modules &amp; Autochecker</p>
             <h2>Modular tax &amp; payroll formulas with built-in self-verification.</h2>
             <p>
-              Enable only the modules your business uses in <strong>Options → Tax &amp; modules</strong>. Prowtege runs
-              offline golden-case math checks on every active engine, warns automatically when a tax year rolls over,
-              and offers an explicit opt-in update check.
+              Enable only the modules your business uses in
+              <strong>Options → Tax &amp; modules</strong>. Prowtege runs offline golden-case math
+              checks on every active engine, warns automatically when a tax year rolls over, and
+              offers an explicit opt-in update check.
             </p>
           </div>
 
@@ -396,40 +509,56 @@
                   <td><strong>Philippines (PH)</strong></td>
                   <td><code>2026</code></td>
                   <td>BIR · SSS · PhilHealth · Pag-IBIG</td>
-                  <td>TRAIN Annex E (₱250k floor, ₱90k 13th-month cap), SSS 15% (₱35k MSC), PhilHealth 5%, Pag-IBIG ₱10k cap</td>
+                  <td>
+                    TRAIN Annex E (₱250k floor, ₱90k 13th-month cap), SSS 15% (₱35k MSC), PhilHealth
+                    5%, Pag-IBIG ₱10k cap
+                  </td>
                 </tr>
                 <tr>
                   <td><strong>United States (US)</strong></td>
                   <td><code>2026</code></td>
                   <td>IRS · SSA</td>
-                  <td>Rev. Proc. 2025-32 Single FIT ($16,100 std. deduction), SS 6.2% ($184,500 cap), Medicare 1.45% + 0.9%</td>
+                  <td>
+                    Rev. Proc. 2025-32 Single FIT ($16,100 std. deduction), SS 6.2% ($184,500 cap),
+                    Medicare 1.45% + 0.9%
+                  </td>
                 </tr>
                 <tr>
                   <td><strong>United Kingdom (UK)</strong></td>
                   <td><code>2026–27</code></td>
                   <td>HMRC</td>
-                  <td>£12,570 Personal Allowance (taper &gt;£100k), PAYE 20/40/45%, Class 1 NI 8%/2% EE &amp; 15% ER (&gt;£5k)</td>
+                  <td>
+                    £12,570 Personal Allowance (taper &gt;£100k), PAYE 20/40/45%, Class 1 NI 8%/2%
+                    EE &amp; 15% ER (&gt;£5k)
+                  </td>
                 </tr>
                 <tr>
                   <td><strong>Australia (AU)</strong></td>
                   <td><code>2026–27</code></td>
                   <td>ATO</td>
-                  <td>ATO resident brackets (15% second bracket), 2% Medicare levy shade-in, 12% Super Guarantee (A$270,830 cap)</td>
+                  <td>
+                    ATO resident brackets (15% second bracket), 2% Medicare levy shade-in, 12% Super
+                    Guarantee (A$270,830 cap)
+                  </td>
                 </tr>
                 <tr>
                   <td><strong>Singapore (SG)</strong></td>
                   <td><code>2026</code></td>
                   <td>CPF Board</td>
-                  <td>Age ≤55 ordinary-wage ceiling S$8,000/mo, graduated S$500–S$750 EE bands, 20% EE / 17% ER</td>
+                  <td>
+                    Age ≤55 ordinary-wage ceiling S$8,000/mo, graduated S$500–S$750 EE bands, 20% EE
+                    / 17% ER
+                  </td>
                 </tr>
               </tbody>
             </table>
           </div>
 
           <div class="disclaimer-box" role="note" aria-label="Tax and payroll disclaimer">
-            <strong>Bookkeeping &amp; Tax Disclaimer:</strong> Built-in VAT, GST, payroll withholding, and statutory
-            contribution formulas are bookkeeping estimates for internal accounting and accountant review only. They are
-            not certified tax-filing software and do not replace official tax authority portals or licensed CPA sign-off.
+            <strong>Bookkeeping &amp; Tax Disclaimer:</strong> Built-in VAT, GST, payroll
+            withholding, and statutory contribution formulas are bookkeeping estimates for internal
+            accounting and accountant review only. They are not certified tax-filing software and do
+            not replace official tax authority portals or licensed CPA sign-off.
           </div>
         </div>
       </section>
@@ -437,11 +566,12 @@
       <section class="section section-tinted" id="download">
         <div class="container">
           <div class="section-head">
-            <p class="eyebrow">Release v5.9.0</p>
+            <p class="eyebrow">Release v5.10.0</p>
             <h2>Download Prowtege — free, offline, and open source.</h2>
             <p>
-              Prebuilt installers and release-signed Android packages are published directly on GitHub Releases. Includes
-              the 5-year <strong>Pacific Harbor Trading</strong> sample company ready to explore immediately.
+              Prebuilt installers and release-signed Android packages are published directly on
+              GitHub Releases. Includes the 5-year <strong>Pacific Harbor Trading</strong> sample
+              company ready to explore immediately.
             </p>
           </div>
 
@@ -452,26 +582,26 @@
                 <span class="tag">x64 · Tauri 2</span>
               </div>
               <p>
-                Native desktop app with embedded SQLite WAL, Start Menu &amp; Desktop shortcuts, single-instance focus,
-                and WebView2 bootstrapper.
+                Native desktop app with embedded SQLite WAL, Start Menu &amp; Desktop shortcuts,
+                single-instance focus, and WebView2 bootstrapper.
               </p>
               <div class="download-actions">
                 <a
                   class="btn btn-primary"
-                  href="https://github.com/eect13/prowtege/releases/download/v5.9.0/Prowtege_5.9.0_x64-setup.exe"
+                  href="https://github.com/eect13/prowtege/releases/download/v5.10.0/Prowtege_5.10.0_x64-setup.exe"
                 >
                   Download NSIS Setup (.exe)
                 </a>
                 <a
                   class="btn btn-outline"
-                  href="https://github.com/eect13/prowtege/releases/download/v5.9.0/Prowtege_5.9.0_x64_en-US.msi"
+                  href="https://github.com/eect13/prowtege/releases/download/v5.10.0/Prowtege_5.10.0_x64_en-US.msi"
                 >
                   Download MSI Installer (.msi)
                 </a>
               </div>
               <p class="fine-print">
-                Unsigned open-source installer — click <em>More info → Run anyway</em> if Windows SmartScreen prompts on
-                first install.
+                Unsigned open-source installer — click <em>More info → Run anyway</em> if Windows
+                SmartScreen prompts on first install.
               </p>
             </article>
 
@@ -481,26 +611,26 @@
                 <span class="tag">ARM64 · API 24+</span>
               </div>
               <p>
-                Real native Tauri 2 Android app with SQLite WAL, SAF “Save As” export picker, system PrintManager bridge,
-                and permanent release signing.
+                Real native Tauri 2 Android app with SQLite WAL, SAF “Save As” export picker, system
+                PrintManager bridge, and permanent release signing.
               </p>
               <div class="download-actions">
                 <a
                   class="btn btn-primary"
-                  href="https://github.com/eect13/prowtege/releases/download/v5.9.0/prowtege-v5.9.0-arm64-release.apk"
+                  href="https://github.com/eect13/prowtege/releases/download/v5.10.0/prowtege-v5.10.0-arm64-release.apk"
                 >
                   Download Signed APK (.apk)
                 </a>
                 <a
                   class="btn btn-outline"
-                  href="https://github.com/eect13/prowtege/releases/download/v5.9.0/prowtege-v5.9.0-release.aab"
+                  href="https://github.com/eect13/prowtege/releases/download/v5.10.0/prowtege-v5.10.0-release.aab"
                 >
                   Play Store Bundle (.aab)
                 </a>
               </div>
               <p class="fine-print">
-                Upgrading from an older debug-signed APK (≤v5.8.9)? Export a JSON backup first, uninstall the old build
-                once, then install v5.9.0.
+                Upgrading from an older debug-signed APK (≤v5.8.9)? Export a JSON backup first,
+                uninstall the old build once, then install v5.9.0.
               </p>
             </article>
 
@@ -510,9 +640,10 @@
                 <span class="tag">Browser · IndexedDB</span>
               </div>
               <p>
-                Try the live app right in your browser with the 5-year sample company, or clone and double-click
-                <code>preview-web.bat</code> for an instant local web preview (pass <code>--lan</code> for phone Wi-Fi
-                testing).
+                Try the live app right in your browser with the 5-year sample company, or clone and
+                double-click
+                <code>preview-web.bat</code> for an instant local web preview (pass
+                <code>--lan</code> for phone Wi-Fi testing).
               </p>
               <pre class="code-box"><code>git clone https://github.com/eect13/prowtege.git
 cd prowtege
@@ -539,7 +670,8 @@ npm run preview:web</code></pre>
             <p class="eyebrow">Questions &amp; Data Ownership</p>
             <h2>Clear, honest answers before you install.</h2>
             <p>
-              Prowtege is built to be transparent about how your books are stored, backed up, signed, and verified.
+              Prowtege is built to be transparent about how your books are stored, backed up,
+              signed, and verified.
             </p>
           </div>
 
@@ -547,10 +679,11 @@ npm run preview:web</code></pre>
             <details class="faq-item" open>
               <summary>Where is my financial data stored? Does Prowtege phone home?</summary>
               <p>
-                Your books stay 100% on your device. On Windows and Android, Prowtege writes directly to a local
-                embedded <strong>SQLite WAL</strong> database with zero cloud sync, accounts, or telemetry. In the
-                browser web demo, books live locally in your browser’s <strong>IndexedDB</strong>. The only optional
-                network call in the entire app is the manual <em>Check for updates</em> button inside
+                Your books stay 100% on your device. On Windows and Android, Prowtege writes
+                directly to a local embedded <strong>SQLite WAL</strong> database with zero cloud
+                sync, accounts, or telemetry. In the browser web demo, books live locally in your
+                browser’s <strong>IndexedDB</strong>. The only optional network call in the entire
+                app is the manual <em>Check for updates</em> button inside
                 <strong>Options → Tax &amp; modules</strong>, which never runs automatically.
               </p>
             </details>
@@ -558,38 +691,44 @@ npm run preview:web</code></pre>
             <details class="faq-item">
               <summary>How do I back up or move books between Windows, Android, and Web?</summary>
               <p>
-                Open <strong>Options → Backup, close &amp; DB</strong> to export a portable JSON backup of any company
-                (or a packed closed-year archive). On another device, choose <strong>Open</strong> to restore a company
-                or <strong>Merge</strong> to import missing records by ID without overwriting reconciled/closed entries.
-                Every import validates double-entry journal balance before touching your ledger.
+                Open <strong>Options → Backup, close &amp; DB</strong> to export a portable JSON
+                backup of any company (or a packed closed-year archive). On another device, choose
+                <strong>Open</strong> to restore a company or <strong>Merge</strong> to import
+                missing records by ID without overwriting reconciled/closed entries. Every import
+                validates double-entry journal balance before touching your ledger.
               </p>
             </details>
 
             <details class="faq-item">
               <summary>Why does Windows SmartScreen warn on first install?</summary>
               <p>
-                Prowtege is a free MIT open-source desktop app without a paid Authenticode EV certificate yet, so Windows
-                SmartScreen prompts the first time you run the installer. Click <em>More info → Run anyway</em>, or
-                compile your own installer directly from source in one click via <code>build-windows.bat</code>.
+                Prowtege is a free MIT open-source desktop app without a paid Authenticode EV
+                certificate yet, so Windows SmartScreen prompts the first time you run the
+                installer. Click <em>More info → Run anyway</em>, or compile your own installer
+                directly from source in one click via <code>build-windows.bat</code>.
               </p>
             </details>
 
             <details class="faq-item">
               <summary>How does Android release signing work for future updates?</summary>
               <p>
-                Starting with <code>v5.9.0</code>, Android APKs and Google Play AABs are signed with a permanent
-                2048-bit release keystore. If you are upgrading from an older debug-signed APK (<code>≤v5.8.9</code>),
-                export a JSON backup first, uninstall the old build once, install <code>v5.9.0</code>, and restore your
-                backup. Every release after <code>v5.9.0</code> upgrades smoothly in-place.
+                Starting with <code>v5.9.0</code>, Android APKs and Google Play AABs are signed with
+                a permanent 2048-bit release keystore. If you are upgrading from an older
+                debug-signed APK (<code>≤v5.8.9</code>), export a JSON backup first, uninstall the
+                old build once, install <code>v5.9.0</code>, and restore your backup. Every release
+                after <code>v5.9.0</code> upgrades smoothly in-place.
               </p>
             </details>
 
             <details class="faq-item">
-              <summary>Are the built-in PH, US, UK, AU, and SG tax formulas certified for eFiling?</summary>
+              <summary>
+                Are the built-in PH, US, UK, AU, and SG tax formulas certified for eFiling?
+              </summary>
               <p>
-                No — they are practical 2026–27 bookkeeping estimates verified by automated golden-case self-checks in
-                the built-in <strong>Tax Formula Autochecker</strong>. Always review rates and final statutory returns
-                with a licensed CPA or official agency portal (BIR, IRS, HMRC, ATO, CPF Board) before filing.
+                No — they are practical 2026–27 bookkeeping estimates verified by automated
+                golden-case self-checks in the built-in <strong>Tax Formula Autochecker</strong>.
+                Always review rates and final statutory returns with a licensed CPA or official
+                agency portal (BIR, IRS, HMRC, ATO, CPF Board) before filing.
               </p>
             </details>
           </div>
@@ -600,16 +739,50 @@ npm run preview:web</code></pre>
     <footer class="site-footer">
       <div class="container footer-inner">
         <div class="footer-brand">
-          <img class="brand-logo logo-light" src="./assets/favicon.svg" alt="" width="24" height="24" />
-          <img class="brand-logo logo-dark" src="./assets/favicon-dark.svg" alt="" width="24" height="24" />
+          <img
+            class="brand-logo logo-light"
+            src="./assets/favicon.svg"
+            alt=""
+            width="24"
+            height="24"
+          />
+          <img
+            class="brand-logo logo-dark"
+            src="./assets/favicon-dark.svg"
+            alt=""
+            width="24"
+            height="24"
+          />
           <span><strong>Prowtege</strong> · Offline-first double-entry ledger · MIT License</span>
         </div>
         <div class="footer-links">
-          <a href="https://github.com/eect13/prowtege" target="_blank" rel="noopener noreferrer">GitHub</a>
-          <a href="https://github.com/eect13/prowtege/releases/latest" target="_blank" rel="noopener noreferrer">Releases</a>
-          <a href="https://github.com/eect13/prowtege/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer">Changelog</a>
-          <a href="https://github.com/eect13/prowtege/blob/main/docs/ANDROID-SIGNING.md" target="_blank" rel="noopener noreferrer">Signing Guide</a>
-          <a href="https://github.com/eect13/prowtege/blob/main/docs/ARCHITECTURE.md" target="_blank" rel="noopener noreferrer">Architecture</a>
+          <a href="https://github.com/eect13/prowtege" target="_blank" rel="noopener noreferrer"
+            >GitHub</a
+          >
+          <a
+            href="https://github.com/eect13/prowtege/releases/latest"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Releases</a
+          >
+          <a
+            href="https://github.com/eect13/prowtege/blob/main/CHANGELOG.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Changelog</a
+          >
+          <a
+            href="https://github.com/eect13/prowtege/blob/main/docs/ANDROID-SIGNING.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Signing Guide</a
+          >
+          <a
+            href="https://github.com/eect13/prowtege/blob/main/docs/ARCHITECTURE.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Architecture</a
+          >
         </div>
       </div>
     </footer>

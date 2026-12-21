@@ -45,7 +45,12 @@ function drawAndroidHtml(size, transparent, safeScale) {
 async function launchBrowser() {
   for (const opts of [
     { args: ["--disable-gpu"] },
-    ...(WIN ? [{ channel: "msedge", args: ["--disable-gpu"] }, { channel: "chrome", args: ["--disable-gpu"] }] : []),
+    ...(WIN
+      ? [
+          { channel: "msedge", args: ["--disable-gpu"] },
+          { channel: "chrome", args: ["--disable-gpu"] },
+        ]
+      : []),
   ]) {
     try {
       return await chromium.launch(opts);
@@ -53,7 +58,9 @@ async function launchBrowser() {
       /* try next browser channel */
     }
   }
-  throw new Error("Could not launch Chromium/Edge via Playwright to rasterize Android launcher icons.");
+  throw new Error(
+    "Could not launch Chromium/Edge via Playwright to rasterize Android launcher icons.",
+  );
 }
 
 const browser = await launchBrowser();
@@ -85,4 +92,6 @@ try {
   await browser.close();
 }
 
-console.log("Prowtege Android launcher icons generated: ₱ money bag (adaptive FG 62%, legacy 84%).");
+console.log(
+  "Prowtege Android launcher icons generated: ₱ money bag (adaptive FG 62%, legacy 84%).",
+);

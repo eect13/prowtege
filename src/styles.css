@@ -41,8 +41,7 @@
   --radius-3xl: 1.5rem;
 
   --shadow-elevation:
-    0px 0px 0px 1px rgb(26 25 22 / 0.06),
-    0px 1px 2px -1px rgb(26 25 22 / 0.06),
+    0px 0px 0px 1px rgb(26 25 22 / 0.06), 0px 1px 2px -1px rgb(26 25 22 / 0.06),
     0px 2px 4px 0px rgb(26 25 22 / 0.04);
 }
 
@@ -122,8 +121,7 @@
   --color-debit: #f0a79c;
   --color-warning: #e8b86a;
   --shadow-elevation:
-    0px 0px 0px 1px rgb(236 232 223 / 0.12),
-    0px 1px 2px -1px rgb(0 0 0 / 0.45),
+    0px 0px 0px 1px rgb(236 232 223 / 0.12), 0px 1px 2px -1px rgb(0 0 0 / 0.45),
     0px 2px 4px 0px rgb(0 0 0 / 0.28);
 }
 
@@ -184,7 +182,8 @@
   }
 
   @keyframes appAgentPulse {
-    0%, 100% {
+    0%,
+    100% {
       transform: translateY(0) scale(1);
     }
     50% {
@@ -387,7 +386,13 @@
     mask-image: linear-gradient(to bottom, #000 0%, #000 calc(100% - 14px), transparent 100%);
   }
   .sidebar-scroll[data-scroll-top="true"][data-scroll-bottom="true"] {
-    mask-image: linear-gradient(to bottom, transparent 0%, #000 14px, #000 calc(100% - 14px), transparent 100%);
+    mask-image: linear-gradient(
+      to bottom,
+      transparent 0%,
+      #000 14px,
+      #000 calc(100% - 14px),
+      transparent 100%
+    );
   }
 
   .app-header-bar {
@@ -455,7 +460,6 @@
       background-color: transparent !important;
     }
   }
-
 
   .app-sidebar {
     padding-top: env(safe-area-inset-top, 0px);
@@ -641,7 +645,6 @@
     overflow: visible;
     white-space: nowrap;
   }
-
 
   .list-grid td.col-actions > div {
     flex-wrap: nowrap !important;
@@ -1071,7 +1074,6 @@
     overflow-x: auto;
   }
 
-
   .register-select-bar {
     position: sticky;
     bottom: 0.75rem;
@@ -1085,7 +1087,6 @@
     padding: 0.5rem 0.75rem;
     backdrop-filter: blur(8px);
   }
-
 
   .register-summary {
     position: static;
@@ -1828,7 +1829,10 @@
 
   .print-page-window.print-page-window-clip {
     width: calc(100% - var(--print-margin-l, 0.5in) - var(--print-margin-r, 0.5in));
-    height: var(--print-clip-h, calc(100% - var(--print-margin-t, 0.5in) - var(--print-margin-b, 0.65in)));
+    height: var(
+      --print-clip-h,
+      calc(100% - var(--print-margin-t, 0.5in) - var(--print-margin-b, 0.65in))
+    );
     max-height: calc(100% - var(--print-margin-t, 0.5in) - var(--print-margin-b, 0.65in));
     margin: var(--print-margin-t, 0.5in) var(--print-margin-r, 0.5in) 0 var(--print-margin-l, 0.5in);
   }
@@ -1861,7 +1865,9 @@
     position: absolute;
     left: -12000px;
     top: 0;
-    width: calc(var(--print-page-w, 8.5in) - var(--print-margin-l, 0.5in) - var(--print-margin-r, 0.5in));
+    width: calc(
+      var(--print-page-w, 8.5in) - var(--print-margin-l, 0.5in) - var(--print-margin-r, 0.5in)
+    );
     visibility: hidden;
     pointer-events: none;
   }
@@ -2047,7 +2053,6 @@
   }
 }
 
-
 /* Unlayered: desk lists use fixed layout so flex col absorbs leftover (not equal stretch). */
 .list-grid table {
   table-layout: fixed;
@@ -2227,18 +2232,26 @@ body.printing .print-root .no-print {
     max-width: 32rem;
     transform: translateX(-50%);
     max-height: calc(
-      var(--vvh, 100dvh) - max(0.5rem, env(safe-area-inset-top, 0px)) - max(0.75rem, env(safe-area-inset-bottom, 0px))
+      var(--vvh, 100dvh) - max(0.5rem, env(safe-area-inset-top, 0px)) -
+        max(0.75rem, env(safe-area-inset-bottom, 0px))
     );
   }
 }
 
 @media (orientation: landscape) and (max-height: 540px) {
   .dialog-sheet {
-    width: min(44rem, calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
-    max-width: min(44rem, calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
+    width: min(
+      44rem,
+      calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    ) !important;
+    max-width: min(
+      44rem,
+      calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    ) !important;
     top: calc(var(--vvt, 0px) + max(0.375rem, env(safe-area-inset-top, 0px)));
     max-height: calc(
-      var(--vvh, 100dvh) - max(0.375rem, env(safe-area-inset-top, 0px)) - max(0.375rem, env(safe-area-inset-bottom, 0px))
+      var(--vvh, 100dvh) - max(0.375rem, env(safe-area-inset-top, 0px)) -
+        max(0.375rem, env(safe-area-inset-bottom, 0px))
     );
   }
   .dialog-scroll-body {
@@ -2609,7 +2622,6 @@ body[data-print-paper="a5"] .print-letterhead {
     display: table-header-group;
   }
 
-
   body.printing .list-grid th,
   body.printing .list-grid td,
   body.printing .register-matrix th,
@@ -2748,7 +2760,6 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
   }
 }
 
-
 /* soft hover scrollbars */
 * {
   scrollbar-width: thin;
@@ -2784,7 +2795,6 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
 [data-radix-popper-content-wrapper] {
   z-index: 200 !important;
 }
-
 
 /* DateInput calendar popover (portaled to body). Stay above sticky page chrome
    (close-sticky z-4, app header z-20) and dialogs (z-50/60). */
@@ -3077,8 +3087,6 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
   }
 }
 
-
-
 /* Native MainActivity pads the WebView for system bars — do NOT add another
    large CSS safe-area fallback (that caused a double gap under the status bar). */
 .sheet-panel {
@@ -3114,7 +3122,6 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
   }
 }
 
-
 /* v3.62.11 mobile layout — one-row header, denser page chrome */
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
   .app-header-inner {
@@ -3141,7 +3148,6 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
     gap: 0.75rem;
   }
 }
-
 
 /* v3.62.15 mobile balance — less top gap, tables scroll without column drag */
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
@@ -3202,7 +3208,6 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
   }
 }
 
-
 /* v3.62.16 company tap + register density on phone */
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
   .app-header-company {
@@ -3235,7 +3240,6 @@ body.printing [data-radix-popper-content-wrapper]:has(.print-paper-menu) {
     padding-inline: 0.3125rem;
   }
 }
-
 
 /* v3.62.17: no double status-bar gap; phone tables actually scroll; Fold/tablet */
 /* Native pads once; keep CSS at a tiny breath so chrome never hugs the clock */
@@ -3312,7 +3316,6 @@ html.tauri-android .app-header-inner {
   }
 }
 
-
 /* Tablet / Fold open (768–1280): denser but keep multi-col table usable */
 @media (min-width: 768px) and (max-width: 1280px) {
   .app-header-inner {
@@ -3329,7 +3332,6 @@ html.tauri-android .app-header-inner {
     overflow-x: auto !important;
   }
 }
-
 
 /* v3.62.18 desk + company trigger clarity */
 @media (max-width: 767px) {
@@ -3376,7 +3378,6 @@ html.tauri-android .app-header-inner {
   }
 }
 
-
 /* v3.62.19 toasts bottom — reinforce for all phones */
 @media (max-width: 767px) {
   [data-sonner-toaster] {
@@ -3384,7 +3385,6 @@ html.tauri-android .app-header-inner {
     bottom: max(0.85rem, env(safe-area-inset-bottom, 0px)) !important;
   }
 }
-
 
 /* v3.62.20 table phone — Register + Reconcile readable without hunting */
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
@@ -3455,14 +3455,15 @@ html.tauri-android .app-header-inner {
     -webkit-overflow-scrolling: touch;
     overscroll-behavior-x: contain;
     background:
-      linear-gradient(to right, var(--color-card) 70%, transparent) left center / 1.25rem 100% no-repeat local,
-      linear-gradient(to left, var(--color-card) 70%, transparent) right center / 1.25rem 100% no-repeat local;
+      linear-gradient(to right, var(--color-card) 70%, transparent) left center / 1.25rem 100%
+        no-repeat local,
+      linear-gradient(to left, var(--color-card) 70%, transparent) right center / 1.25rem 100%
+        no-repeat local;
   }
   .recon-aging {
     margin-top: 0.15rem;
   }
 }
-
 
 /* v3.62.21 phone UX — cards + compact chrome (desktop table unchanged) */
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
@@ -3749,7 +3750,6 @@ html.tauri-android .app-header-inner {
   }
 }
 
-
 /* Phone List = dense ledger rows (not mini-cards). Grid = full cards. */
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
   .register-phone-list.is-list ul,
@@ -3785,7 +3785,6 @@ html.tauri-android .app-header-inner {
     line-height: 1.4;
   }
 }
-
 
 /* v3.62.35: quieter Grid card outlines; compact register select bar */
 /* v3.62.34: table column titles stay one line on phone */
@@ -3878,7 +3877,6 @@ html.tauri-android .app-header-inner {
     box-shadow: none; /* outline only — 1px card border */
   }
 }
-
 
 /* Register passbook arrange — desk + phone (pointer grip drag) */
 .register-phone-grip,
@@ -4140,12 +4138,17 @@ body.is-phone-move-dragging {
   text-align: center;
 }
 .list-grid td[data-align="left"],
-.register-matrix td[data-align="left"] { text-align: left !important; }
+.register-matrix td[data-align="left"] {
+  text-align: left !important;
+}
 .list-grid td[data-align="center"],
-.register-matrix td[data-align="center"] { text-align: center !important; }
+.register-matrix td[data-align="center"] {
+  text-align: center !important;
+}
 .list-grid td[data-align="right"],
-.register-matrix td[data-align="right"] { text-align: right !important; }
-
+.register-matrix td[data-align="right"] {
+  text-align: right !important;
+}
 
 /* Options keyboard shortcuts + phone tips */
 .options-shortcut-heading {
@@ -4256,21 +4259,39 @@ body.is-phone-move-dragging {
 }
 
 /* v3.62.62: Register body cells follow header ⋮ align prefs (!important beats default-center + col-money) */
-.register-matrix td.col-date { text-align: var(--reg-align-date, center) !important; }
-.register-matrix td.col-type { text-align: var(--reg-align-type, center) !important; }
-.register-matrix td.col-num { text-align: var(--reg-align-number, center) !important; }
-.register-matrix td.col-payee { text-align: var(--reg-align-payee, center) !important; }
-.register-matrix td.col-memo { text-align: var(--reg-align-memo, center) !important; }
-.register-matrix td.col-bank { text-align: var(--reg-align-bank, center) !important; }
+.register-matrix td.col-date {
+  text-align: var(--reg-align-date, center) !important;
+}
+.register-matrix td.col-type {
+  text-align: var(--reg-align-type, center) !important;
+}
+.register-matrix td.col-num {
+  text-align: var(--reg-align-number, center) !important;
+}
+.register-matrix td.col-payee {
+  text-align: var(--reg-align-payee, center) !important;
+}
+.register-matrix td.col-memo {
+  text-align: var(--reg-align-memo, center) !important;
+}
+.register-matrix td.col-bank {
+  text-align: var(--reg-align-bank, center) !important;
+}
 .register-matrix td.col-payment,
-.register-matrix tfoot td.col-payment { text-align: var(--reg-align-payment, center) !important; }
+.register-matrix tfoot td.col-payment {
+  text-align: var(--reg-align-payment, center) !important;
+}
 .register-matrix td.col-deposit,
-.register-matrix tfoot td.col-deposit { text-align: var(--reg-align-deposit, center) !important; }
+.register-matrix tfoot td.col-deposit {
+  text-align: var(--reg-align-deposit, center) !important;
+}
 .register-matrix td.col-balance,
-.register-matrix tfoot td.col-balance { text-align: var(--reg-align-balance, center) !important; }
-.register-matrix td.col-status { text-align: var(--reg-align-status, center) !important; }
-
-
+.register-matrix tfoot td.col-balance {
+  text-align: var(--reg-align-balance, center) !important;
+}
+.register-matrix td.col-status {
+  text-align: var(--reg-align-status, center) !important;
+}
 
 /* v3.62.57: shared list spacing tokens — one rule for every list tab */
 .list-grid th,
@@ -4455,7 +4476,6 @@ body.is-phone-move-dragging {
   max-width: none;
 }
 
-
 .register-phone-card.border-primary,
 .recon-phone-card.border-primary,
 .register-phone-card.ring-1,
@@ -4475,7 +4495,6 @@ body.is-phone-move-dragging {
 .list-grid td[data-col="detail"] {
   text-align: left;
 }
-
 
 /* =============================================================================
    v3.62.66 — edge-to-edge lists, no crush, Actions breath, sticky party Name
@@ -4705,7 +4724,8 @@ body.is-phone-move-dragging {
     width: calc(100% - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
     max-width: 32rem;
     max-height: calc(
-      100dvh - max(0.5rem, env(safe-area-inset-top, 0px)) - max(0.5rem, env(safe-area-inset-bottom, 0px))
+      100dvh - max(0.5rem, env(safe-area-inset-top, 0px)) -
+        max(0.5rem, env(safe-area-inset-bottom, 0px))
     ) !important;
   }
   .dialog-drag-handle {
@@ -5553,8 +5573,12 @@ body.is-phone-move-dragging {
   background-image:
     linear-gradient(to right, var(--color-table) 70%, transparent),
     linear-gradient(to left, var(--color-table) 70%, transparent);
-  background-position: left center, right center;
-  background-size: 1.25rem 100%, 1.25rem 100%;
+  background-position:
+    left center,
+    right center;
+  background-size:
+    1.25rem 100%,
+    1.25rem 100%;
   background-repeat: no-repeat, no-repeat;
   background-attachment: local, local;
 }
@@ -5605,8 +5629,14 @@ body.is-phone-move-dragging {
 }
 
 /* Hover on unselected rows only — not a second select mix */
-.list-grid tbody tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]):not([data-opening]) td,
-.register-matrix tbody tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]):not([data-opening]) td,
+.list-grid
+  tbody
+  tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]):not([data-opening])
+  td,
+.register-matrix
+  tbody
+  tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]):not([data-opening])
+  td,
 .recon-table-card tbody tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]) td,
 .party-dir-table tbody tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]) td {
   background: color-mix(in oklab, var(--color-foreground) 4%, var(--color-table)) !important;
@@ -5863,8 +5893,14 @@ thead button.sort-header-label:hover {
   display: none !important;
 }
 
-.list-grid tbody tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]):not([data-opening]) td,
-.register-matrix tbody tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]):not([data-opening]) td,
+.list-grid
+  tbody
+  tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]):not([data-opening])
+  td,
+.register-matrix
+  tbody
+  tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]):not([data-opening])
+  td,
 .recon-table-card tbody tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]) td,
 .party-dir-table tbody tr:hover:not([aria-hidden]):not([data-selected]):not([data-focused]) td {
   background: var(--color-table-hover) !important;
@@ -5893,10 +5929,18 @@ thead button.sort-header-label:hover {
 
 .party-center[data-has-selection="false"] .party-dir-table,
 .party-center[data-has-selection="false"] .party-dir-table thead th,
-.party-center[data-has-selection="false"] .party-dir-table tbody tr:not([data-selected]):not([data-focused]) td,
+.party-center[data-has-selection="false"]
+  .party-dir-table
+  tbody
+  tr:not([data-selected]):not([data-focused])
+  td,
 .party-center[data-has-selection="true"] .party-dir-table,
 .party-center[data-has-selection="true"] .party-dir-table thead th,
-.party-center[data-has-selection="true"] .party-dir-table tbody tr:not([data-selected]):not([data-focused]) td {
+.party-center[data-has-selection="true"]
+  .party-dir-table
+  tbody
+  tr:not([data-selected]):not([data-focused])
+  td {
   background: var(--color-table) !important;
   background-color: var(--color-table) !important;
 }
@@ -5987,7 +6031,8 @@ thead button.sort-header-label:hover {
   box-shadow: 0 1px 0 var(--color-table-divider, var(--color-border));
 }
 .party-dir-table tbody td:not(:last-child) {
-  box-shadow: inset -1px 0 0 var(--color-table-divider, color-mix(in oklab, var(--color-border) 80%, transparent));
+  box-shadow: inset -1px 0 0
+    var(--color-table-divider, color-mix(in oklab, var(--color-border) 80%, transparent));
 }
 
 /* Status + Actions: size in em so View → type size reflows the content. */
@@ -6715,7 +6760,10 @@ button.party-card-row {
 @media (max-width: 767px), ((hover: none) and (pointer: coarse)) {
   .dialog-sheet {
     min-width: 0 !important;
-    max-width: min(32rem, calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))) !important;
+    max-width: min(
+      32rem,
+      calc(100vw - 2rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px))
+    ) !important;
   }
   .pay-methods {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -6723,8 +6771,12 @@ button.party-card-row {
 }
 @media (max-width: 639px) {
   .dialog-sheet {
-    width: calc(100vw - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
-    max-width: calc(100vw - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)) !important;
+    width: calc(
+      100vw - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    ) !important;
+    max-width: calc(
+      100vw - 1rem - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)
+    ) !important;
     border-radius: 1.25rem !important;
   }
   .dialog-scroll-body {
@@ -7057,7 +7109,10 @@ html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease,
+    border-color 140ms ease;
   -webkit-tap-highlight-color: transparent;
 }
 .options-jump-chip:hover {
@@ -7107,7 +7162,9 @@ html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
   font-weight: 500;
   color: var(--color-foreground);
   text-align: left;
-  transition: background-color 140ms ease, color 140ms ease;
+  transition:
+    background-color 140ms ease,
+    color 140ms ease;
 }
 .options-nav-btn:hover {
   background: color-mix(in oklab, var(--color-muted) 75%, transparent);
@@ -7142,7 +7199,8 @@ html[data-sticky-header="off"] .party-dir-table thead th[data-col="name"] {
 }
 
 @keyframes coachSpotlightPulse {
-  0%, 100% {
+  0%,
+  100% {
     box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-primary) 55%, transparent);
   }
   50% {

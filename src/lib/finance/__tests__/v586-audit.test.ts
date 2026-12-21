@@ -28,7 +28,13 @@ import { auBasSummary } from "../tax/au-bas";
 import { cpaHealthCheck } from "../cpa-check";
 import { saveViaAndroidBridge } from "../export";
 import { daysInMonth, dueDateFromTerms, isLeapYear, stepMonthAnchored } from "../format";
-import { accountBalance, incomeStatement, invoiceBalance, totalCash, trialBalance } from "../ledger";
+import {
+  accountBalance,
+  incomeStatement,
+  invoiceBalance,
+  totalCash,
+  trialBalance,
+} from "../ledger";
 import { withholding1601cRows } from "../tax/ph-bir";
 import { reconcileSnapshot } from "../reconcile";
 import { cashBook } from "../register";
@@ -72,7 +78,14 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
     expect(stepMonthAnchored("2400-01-30", 30)).toBe("2400-02-29");
 
     let data = emptyBooks();
-    data = addBank(data, { id: "b1", name: "Main", nickname: "MAIN", accountNumber: "1001", openingBalance: 500_000, date: "2024-01-01" });
+    data = addBank(data, {
+      id: "b1",
+      name: "Main",
+      nickname: "MAIN",
+      accountNumber: "1001",
+      openingBalance: 500_000,
+      date: "2024-01-01",
+    });
     const exp = data.accounts.find((a) => !a.bankId && a.type === "expense")!;
     data = upsertRecurring(data, {
       kind: "check",
@@ -99,7 +112,14 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
 
   it("groups multi-invoice check payments into one receipt, journal, and bank register line and cleanly reverses on void/delete", () => {
     let data = emptyBooks();
-    data = addBank(data, { id: "b1", name: "Main", nickname: "MAIN", accountNumber: "1001", openingBalance: 0, date: "2026-01-01" });
+    data = addBank(data, {
+      id: "b1",
+      name: "Main",
+      nickname: "MAIN",
+      accountNumber: "1001",
+      openingBalance: 0,
+      date: "2026-01-01",
+    });
     data = addCustomer(data, { ...EMPTY_CUSTOMER, id: "c1", name: "Multi Inv Cust" });
 
     for (const [idx, amt] of [10_000, 20_000, 15_000].entries()) {
@@ -154,7 +174,14 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
 
   it("archives and restores multi-year closed books without cash double-counting or P&L multi-year dump", () => {
     let data = emptyBooks();
-    data = addBank(data, { id: "b1", name: "Main", nickname: "MAIN", accountNumber: "1001", openingBalance: 100_000, date: "2024-01-01" });
+    data = addBank(data, {
+      id: "b1",
+      name: "Main",
+      nickname: "MAIN",
+      accountNumber: "1001",
+      openingBalance: 100_000,
+      date: "2024-01-01",
+    });
     const exp = data.accounts.find((a) => !a.bankId && a.type === "expense")!;
     data = addCustomer(data, { ...EMPTY_CUSTOMER, id: "c1", name: "Archive Cust" });
 
@@ -172,12 +199,22 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
       method: "cash",
       applications: [{ invoiceId: data.invoices.at(-1)!.id, amount: 80_000 }],
     });
-    data = issueCheck(data, { bankId: "b1", payee: "Vendor", accountId: exp.id, issueDate: "2024-06-01", amount: 25_000 });
+    data = issueCheck(data, {
+      bankId: "b1",
+      payee: "Vendor",
+      accountId: exp.id,
+      issueDate: "2024-06-01",
+      amount: 25_000,
+    });
     data = finishRecon(data, {
       bankId: "b1",
       statementDate: "2024-12-31",
       statementEnding: reconcileSnapshot(data, "b1", "2024-12-31").book,
-      lines: reconcileSnapshot(data, "b1", "2024-12-31").uncleared.map((l) => ({ id: l.id, kind: l.kind, sourceId: l.sourceId })),
+      lines: reconcileSnapshot(data, "b1", "2024-12-31").uncleared.map((l) => ({
+        id: l.id,
+        kind: l.kind,
+        sourceId: l.sourceId,
+      })),
     });
     data = closeBooks(data, "2024-12-31", true, { closeFiscalYear: true });
 
@@ -234,13 +271,24 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
     expect(accountBalance(seed, findAcct(seed, "3100").id, "2025-12-31")).not.toBe(0);
 
     // Biweekly/semi-monthly seed produces pay runs on 10 and 25 in sample months.
-    const payDates = new Set(seed.checks.filter((c) => c.employeeId && c.issueDate.startsWith("2026-10-")).map((c) => c.issueDate));
+    const payDates = new Set(
+      seed.checks
+        .filter((c) => c.employeeId && c.issueDate.startsWith("2026-10-"))
+        .map((c) => c.issueDate),
+    );
     expect(payDates.has("2026-10-10")).toBe(true);
     expect(payDates.has("2026-10-25")).toBe(true);
 
     // finishReconWithAdjustments tracks adjustment journal in autoJournalIds so undoLastRecon removes it cleanly.
     let recData = emptyBooks();
-    recData = addBank(recData, { id: "b1", name: "Main", nickname: "MAIN", accountNumber: "1001", openingBalance: 100_000, date: "2026-01-01" });
+    recData = addBank(recData, {
+      id: "b1",
+      name: "Main",
+      nickname: "MAIN",
+      accountNumber: "1001",
+      openingBalance: 100_000,
+      date: "2026-01-01",
+    });
     recData = finishReconWithAdjustments(recData, {
       bankId: "b1",
       statementDate: "2026-01-31",
@@ -249,16 +297,36 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
     });
     expect(recData.reconHistory![0].autoJournalIds?.length).toBeGreaterThan(0);
     recData = undoLastRecon(recData, "b1");
-    expect(recData.journals.some((j) => j.description.startsWith("Reconciliation Discrepancy"))).toBe(false);
+    expect(
+      recData.journals.some((j) => j.description.startsWith("Reconciliation Discrepancy")),
+    ).toBe(false);
 
     // updateJournalEntry cleanly updates an expense journal while preserving trial balance.
     let expData = emptyBooks();
-    expData = addBank(expData, { id: "b1", name: "Main", nickname: "MAIN", accountNumber: "1001", openingBalance: 100_000, date: "2026-01-01" });
+    expData = addBank(expData, {
+      id: "b1",
+      name: "Main",
+      nickname: "MAIN",
+      accountNumber: "1001",
+      openingBalance: 100_000,
+      date: "2026-01-01",
+    });
     const expAcct = expData.accounts.find((a) => !a.bankId && a.type === "expense")!;
-    expData = addExpense(expData, { date: "2026-01-15", bankId: "b1", amount: 5_000, accountId: expAcct.id, description: "Office supplies" });
+    expData = addExpense(expData, {
+      date: "2026-01-15",
+      bankId: "b1",
+      amount: 5_000,
+      accountId: expAcct.id,
+      description: "Office supplies",
+    });
     const expJrn = expData.journals.find((j) => j.sourceType === "expense")!;
-    expData = updateJournalEntry(expData, expJrn.id, { description: "Office supplies edited", amount: 7_500 });
-    expect(expData.journals.find((j) => j.id === expJrn.id)?.description).toBe("Office supplies edited");
+    expData = updateJournalEntry(expData, expJrn.id, {
+      description: "Office supplies edited",
+      amount: 7_500,
+    });
+    expect(expData.journals.find((j) => j.id === expJrn.id)?.description).toBe(
+      "Office supplies edited",
+    );
     assertTbBalanced(expData, "2026-01-31");
 
     // AU BAS includes both 2214 and 2210; PH 1601-C uses postDate; SG CPF caps combined same-month paychecks at S$8,000.
@@ -267,16 +335,54 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
       ...settingsPatchForCountryPack(auBase.settings, "AU"),
       currency: "AUD",
     });
-    au = addBank(au, { id: "b1", name: "AU Bank", nickname: "AU", accountNumber: "1001", openingBalance: 5_000_000, date: "2026-01-01" });
-    au = addEmployee(au, { name: "Bruce", payType: "salary", rate: 600_000, bankId: "b1", payPeriod: "monthly", statutory: true });
-    au = payEmployee(au, { employeeId: au.employees[0].id, date: "2026-03-28", bankId: "b1", amount: 600_000 });
+    au = addBank(au, {
+      id: "b1",
+      name: "AU Bank",
+      nickname: "AU",
+      accountNumber: "1001",
+      openingBalance: 5_000_000,
+      date: "2026-01-01",
+    });
+    au = addEmployee(au, {
+      name: "Bruce",
+      payType: "salary",
+      rate: 600_000,
+      bankId: "b1",
+      payPeriod: "monthly",
+      statutory: true,
+    });
+    au = payEmployee(au, {
+      employeeId: au.employees[0].id,
+      date: "2026-03-28",
+      bankId: "b1",
+      amount: 600_000,
+    });
     const auBas = auBasSummary(au, 2026, "2026-12-31");
     expect(auBas.postedWithholdings).toBeGreaterThan(0);
 
     const ph = emptyBooks("PHP");
-    let phD = addBank(ph, { id: "b1", name: "PH", nickname: "PH", accountNumber: "1001", openingBalance: 5_000_000, date: "2026-01-01" });
-    phD = addEmployee(phD, { name: "Ana", payType: "salary", rate: 800_000, bankId: "b1", payPeriod: "monthly", statutory: true });
-    phD = payEmployee(phD, { employeeId: phD.employees[0].id, date: "2026-03-30", bankId: "b1", amount: 800_000 });
+    let phD = addBank(ph, {
+      id: "b1",
+      name: "PH",
+      nickname: "PH",
+      accountNumber: "1001",
+      openingBalance: 5_000_000,
+      date: "2026-01-01",
+    });
+    phD = addEmployee(phD, {
+      name: "Ana",
+      payType: "salary",
+      rate: 800_000,
+      bankId: "b1",
+      payPeriod: "monthly",
+      statutory: true,
+    });
+    phD = payEmployee(phD, {
+      employeeId: phD.employees[0].id,
+      date: "2026-03-30",
+      bankId: "b1",
+      amount: 800_000,
+    });
     const phChk = phD.checks.at(-1)!;
     phD = updateCheck(phD, phChk.id, { postDate: "2026-04-02" });
     expect(withholding1601cRows(phD, "2026-04-01", "2026-04-30")).toHaveLength(1);
@@ -287,10 +393,34 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
       ...settingsPatchForCountryPack(sgBase.settings, "SG"),
       currency: "SGD",
     });
-    sg = addBank(sg, { id: "b1", name: "SG", nickname: "SG", accountNumber: "1001", openingBalance: 10_000_000, date: "2026-01-01" });
-    sg = addEmployee(sg, { name: "Wei", payType: "salary", rate: 600_000, bankId: "b1", payPeriod: "semimonthly", statutory: true });
-    sg = payEmployee(sg, { employeeId: sg.employees[0].id, date: "2026-05-10", bankId: "b1", amount: 600_000 });
-    sg = payEmployee(sg, { employeeId: sg.employees[0].id, date: "2026-05-25", bankId: "b1", amount: 600_000 });
+    sg = addBank(sg, {
+      id: "b1",
+      name: "SG",
+      nickname: "SG",
+      accountNumber: "1001",
+      openingBalance: 10_000_000,
+      date: "2026-01-01",
+    });
+    sg = addEmployee(sg, {
+      name: "Wei",
+      payType: "salary",
+      rate: 600_000,
+      bankId: "b1",
+      payPeriod: "semimonthly",
+      statutory: true,
+    });
+    sg = payEmployee(sg, {
+      employeeId: sg.employees[0].id,
+      date: "2026-05-10",
+      bankId: "b1",
+      amount: 600_000,
+    });
+    sg = payEmployee(sg, {
+      employeeId: sg.employees[0].id,
+      date: "2026-05-25",
+      bankId: "b1",
+      amount: 600_000,
+    });
     const sgRows = sgCpfRows(sg, 2026, "2026-12-31");
     expect(sgRows[0].ordinaryWage).toBe(800_000);
     expect(sgRows[0].ee).toBe(Math.round(800_000 * 0.2));
@@ -325,7 +455,11 @@ describe("v5.8.6 audit suite: leap-year calendar, grouped receipts, multi-year a
         cancelSave: (tx: string) => events.push(`cancel:${tx}`),
       };
       const payload = "A".repeat(450_000);
-      const outcome = await saveViaAndroidBridge("big-export.csv", payload, "text/csv;charset=utf-8;");
+      const outcome = await saveViaAndroidBridge(
+        "big-export.csv",
+        payload,
+        "text/csv;charset=utf-8;",
+      );
       expect(outcome).toBe("saved");
       expect(chunks).toBe(3);
       expect(events[1]).toBe("finish:big-export.csv:3");

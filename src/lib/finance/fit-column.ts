@@ -74,9 +74,12 @@ export function fitColumnWidth(opts: {
     widest = Math.max(widest, cellContentWidth(nodes[i] as HTMLElement));
   }
 
-  const dataCol = selector.match(/data-col="([^"]+)"/)?.[1] ?? selector.match(/col-([a-z0-9_-]+)/i)?.[1];
+  const dataCol =
+    selector.match(/data-col="([^"]+)"/)?.[1] ?? selector.match(/col-([a-z0-9_-]+)/i)?.[1];
   const th = (
-    dataCol ? table.querySelector(`thead th[data-col="${dataCol}"]`) : table.querySelector("thead th")
+    dataCol
+      ? table.querySelector(`thead th[data-col="${dataCol}"]`)
+      : table.querySelector("thead th")
   ) as HTMLElement | null;
   if (th) {
     const label = th.querySelector(".sort-header-title") as HTMLElement | null;
@@ -89,7 +92,9 @@ export function fitColumnWidth(opts: {
   if (widest === 0) {
     const sample = (table.querySelector(selector) ?? th) as HTMLElement | null;
     const style = sample ? getComputedStyle(sample) : null;
-    const font = style ? `${style.fontWeight} ${style.fontSize} ${style.fontFamily}` : "500 13px sans-serif";
+    const font = style
+      ? `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`
+      : "500 13px sans-serif";
     widest = measure(header, font) + 32;
   }
 

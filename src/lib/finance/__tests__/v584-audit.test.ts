@@ -24,28 +24,16 @@ import {
   voidBill,
 } from "../actions";
 import { reconcileSnapshot } from "../reconcile";
-import {
-  downloadTextWithOutcome,
-  exportCsvWithOutcome,
-  hasAndroidBridge,
-} from "../export";
+import { downloadTextWithOutcome, exportCsvWithOutcome, hasAndroidBridge } from "../export";
 import { closeBooks } from "../actions";
 import { trialBalance } from "../ledger";
 import { createSeed, emptyBooks } from "../seed";
 import { useFinanceStore } from "../store";
-import {
-  EMPTY_CUSTOMER,
-  EMPTY_VENDOR,
-  isEmployeeShadowVendor,
-  type FinanceData,
-} from "../types";
+import { EMPTY_CUSTOMER, EMPTY_VENDOR, isEmployeeShadowVendor, type FinanceData } from "../types";
 
 function tbBalanced(d: FinanceData): boolean {
   const rows = trialBalance(d);
-  return (
-    rows.reduce((s, r) => s + r.debit, 0) ===
-    rows.reduce((s, r) => s + r.credit, 0)
-  );
+  return rows.reduce((s, r) => s + r.debit, 0) === rows.reduce((s, r) => s + r.credit, 0);
 }
 
 function balancedFixture(): FinanceData {
@@ -210,7 +198,9 @@ describe("v5.8.4 audit fixes & feature suite", () => {
     d = updateCheck(d, chk.id, { taxRate: 0, amount: 11_200 });
     expect(d.checks[0]!.taxRate).toBeUndefined();
     expect(
-      d.journals.find((j) => j.id === chk.journalId)!.lines.some((l) => l.accountId === inputVat.id),
+      d.journals
+        .find((j) => j.id === chk.journalId)!
+        .lines.some((l) => l.accountId === inputVat.id),
     ).toBe(false);
 
     d = addExpense(d, {
@@ -236,8 +226,18 @@ describe("v5.8.4 audit fixes & feature suite", () => {
   it("removes auto discrepancy adjustment journals on undoLastRecon, resets bill payment recon on voidBill, preserves shadow vendors & closed/reconciled names on merge, and safely moves banks", () => {
     let d = balancedFixture();
     const expAcct = d.accounts.find((a) => !a.bankId && a.type === "expense")!;
-    d = addVendor(d, { ...EMPTY_VENDOR, id: "v-shadow", name: "EMP SHADOW", notes: "Employee payee (emp-1)" });
-    d = addVendor(d, { ...EMPTY_VENDOR, id: "v-real", name: "REAL VENDOR", notes: "Main supplier" });
+    d = addVendor(d, {
+      ...EMPTY_VENDOR,
+      id: "v-shadow",
+      name: "EMP SHADOW",
+      notes: "Employee payee (emp-1)",
+    });
+    d = addVendor(d, {
+      ...EMPTY_VENDOR,
+      id: "v-real",
+      name: "REAL VENDOR",
+      notes: "Main supplier",
+    });
     d = addCustomer(d, { ...EMPTY_CUSTOMER, id: "c-drop", name: "Old Client" });
     d = addCustomer(d, { ...EMPTY_CUSTOMER, id: "c-keep", name: "New Client" });
 
@@ -351,15 +351,15 @@ describe("v5.8.4 audit fixes & feature suite", () => {
   });
 
   it("routes CSV and JSON saves through Android SAF bridge when __PROWTEGE_ANDROID__ is present", async () => {
-    const calls: Array<{ filename: string; mime: string; content: string; callbackId: string }> = [];
+    const calls: Array<{ filename: string; mime: string; content: string; callbackId: string }> =
+      [];
     const fakeWin: Record<string, unknown> = {
       __PROWTEGE_ANDROID__: {
         saveDocument(filename: string, mime: string, content: string, callbackId: string) {
           calls.push({ filename, mime, content, callbackId });
           queueMicrotask(() => {
             const cb = fakeWin.__prowtegeAndroidSaveResult as
-              | ((id: string, status: string, err: string) => void)
-              | undefined;
+              ((id: string, status: string, err: string) => void) | undefined;
             cb?.(callbackId, filename.includes("cancel") ? "aborted" : "saved", "");
           });
         },
@@ -368,11 +368,17 @@ describe("v5.8.4 audit fixes & feature suite", () => {
     (globalThis as Record<string, unknown>).window = fakeWin;
     expect(hasAndroidBridge()).toBe(true);
 
-    const saved = await exportCsvWithOutcome("ledger.csv", [{ Date: "2026-01-01", Amount: "100.00" }]);
+    const saved = await exportCsvWithOutcome("ledger.csv", [
+      { Date: "2026-01-01", Amount: "100.00" },
+    ]);
     expect(saved).toBe("saved");
     expect(calls[0]?.mime).toBe("text/csv");
 
-    const aborted = await downloadTextWithOutcome("cancel-backup.json", "{}", "application/json;charset=utf-8");
+    const aborted = await downloadTextWithOutcome(
+      "cancel-backup.json",
+      "{}",
+      "application/json;charset=utf-8",
+    );
     expect(aborted).toBe(false);
     expect(calls[1]?.mime).toBe("application/json");
   });

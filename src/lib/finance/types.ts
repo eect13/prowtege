@@ -43,7 +43,8 @@ export type JournalSource =
   | "close"
   | "condensed";
 
-export type OpenKind = "invoice" | "bill" | "receipt" | "check" | "customer" | "vendor" | "bank" | "journal";
+export type OpenKind =
+  "invoice" | "bill" | "receipt" | "check" | "customer" | "vendor" | "bank" | "journal";
 
 export interface OpenTarget {
   kind: OpenKind;
@@ -123,6 +124,12 @@ export interface Settings {
   companyAddress: string;
   companyPhone: string;
   companyEmail: string;
+  /** Optional business tax registration number (TIN / EIN / ABN / VAT / UEN) printed on invoices. */
+  companyTaxId?: string;
+  /** Optional bank account or remittance instructions printed at the bottom of invoices. */
+  paymentInstructions?: string;
+  /** ISO timestamp of the last manual JSON backup export (for gentle stale-backup reminders). */
+  lastBackupExportedAt?: string;
   currency: string;
   fiscalYearStart: number;
   taxEnabled: boolean;
@@ -194,8 +201,12 @@ export function normalizeFxRates(raw: unknown): FxRate[] {
   for (const row of raw) {
     if (!row || typeof row !== "object") continue;
     const r = row as Record<string, unknown>;
-    const from = String(r.from || "").toUpperCase().trim();
-    const to = String(r.to || "").toUpperCase().trim();
+    const from = String(r.from || "")
+      .toUpperCase()
+      .trim();
+    const to = String(r.to || "")
+      .toUpperCase()
+      .trim();
     const rate = Number(r.rate);
     if (!from || !to || !Number.isFinite(rate) || rate <= 0) continue;
     out.push({
@@ -465,14 +476,19 @@ export interface JournalEntry {
 }
 
 /** Per-bank recon for a journal (transfers); falls back to journal.recon. */
-export function journalLegRecon(journal: Pick<JournalEntry, "recon" | "reconByBank">, bankId: string): ReconStatus {
+export function journalLegRecon(
+  journal: Pick<JournalEntry, "recon" | "reconByBank">,
+  bankId: string,
+): ReconStatus {
   const map = journal.reconByBank;
   if (map && Object.hasOwn(map, bankId)) return parseRecon(map[bankId]);
   return parseRecon(journal.recon);
 }
 
 /** True if any transfer leg (or shared recon) is reconciled — blocks edit/delete/reschedule. */
-export function journalAnyLegReconciled(journal: Pick<JournalEntry, "recon" | "reconByBank">): boolean {
+export function journalAnyLegReconciled(
+  journal: Pick<JournalEntry, "recon" | "reconByBank">,
+): boolean {
   if (parseRecon(journal.recon) === "reconciled") return true;
   const map = journal.reconByBank;
   if (!map) return false;
@@ -580,7 +596,10 @@ export function resolveStatutoryToggles(
   };
 }
 
-export const REGIME_TOGGLE_KEYS: Record<Exclude<PayrollRegime, "none">, Array<keyof StatutoryToggles>> = {
+export const REGIME_TOGGLE_KEYS: Record<
+  Exclude<PayrollRegime, "none">,
+  Array<keyof StatutoryToggles>
+> = {
   ph: ["phSss", "phPhilhealth", "phPagibig", "phBir"],
   us: ["usFit", "usSs", "usMedicare"],
   uk: ["ukPaye", "ukNiEe", "ukNiEr"],
@@ -835,6 +854,9 @@ export const DEFAULT_SETTINGS: Settings = {
   companyAddress: "",
   companyPhone: "",
   companyEmail: "",
+  companyTaxId: "",
+  paymentInstructions: "",
+  lastBackupExportedAt: "",
   currency: "PHP",
   fiscalYearStart: 1,
   taxEnabled: false,
@@ -858,10 +880,7 @@ export const DEFAULT_SETTINGS: Settings = {
 };
 
 /** Infer PH regional modules for legacy books that lack the flags. */
-export function defaultPhModulesOn(settings: {
-  currency?: string;
-  companyName?: string;
-}): boolean {
+export function defaultPhModulesOn(settings: { currency?: string; companyName?: string }): boolean {
   const cur = (settings.currency || "").toUpperCase();
   if (cur === "PHP") return true;
   const name = (settings.companyName || "").toLowerCase();
@@ -888,7 +907,9 @@ export function inferExtraModules(settings: {
 
 function rawModulesBag(raw?: Record<string, unknown>): Record<string, unknown> {
   const bag = raw?.modules;
-  return bag && typeof bag === "object" && !Array.isArray(bag) ? (bag as Record<string, unknown>) : {};
+  return bag && typeof bag === "object" && !Array.isArray(bag)
+    ? (bag as Record<string, unknown>)
+    : {};
 }
 
 function extraFlag(
@@ -907,7 +928,15 @@ export function normalizeRegionalModules(
   merged: Partial<Settings> & Record<string, unknown>,
   /** Pre-default raw settings — used so DEFAULT_SETTINGS module flags do not override currency inference. */
   raw?: Record<string, unknown>,
-): Pick<Settings, "modulePhPayroll" | "modulePh13thMonth" | "modulePhBirExports" | "modules" | "secondaryCurrency" | "fxRates"> {
+): Pick<
+  Settings,
+  | "modulePhPayroll"
+  | "modulePh13thMonth"
+  | "modulePhBirExports"
+  | "modules"
+  | "secondaryCurrency"
+  | "fxRates"
+> {
   const inferPh = defaultPhModulesOn(merged);
   const inferExtra = inferExtraModules(merged);
   const src = raw ?? merged;
@@ -915,7 +944,9 @@ export function normalizeRegionalModules(
   const flag = (key: "modulePhPayroll" | "modulePh13thMonth" | "modulePhBirExports") =>
     typeof src[key] === "boolean" ? Boolean(src[key]) : inferPh;
   const secondary =
-    typeof src.secondaryCurrency === "string" ? src.secondaryCurrency.toUpperCase() : merged.secondaryCurrency || "";
+    typeof src.secondaryCurrency === "string"
+      ? src.secondaryCurrency.toUpperCase()
+      : merged.secondaryCurrency || "";
   return {
     modulePhPayroll: flag("modulePhPayroll"),
     modulePh13thMonth: flag("modulePh13thMonth"),
@@ -923,10 +954,22 @@ export function normalizeRegionalModules(
     modules: {
       usPayroll: extraFlag(rawModules, src, "usPayroll", "moduleUsPayroll", inferExtra.usPayroll),
       sgCpf: extraFlag(rawModules, src, "sgCpf", "moduleSgCpf", inferExtra.sgCpf),
-      genericVat: extraFlag(rawModules, src, "genericVat", "moduleGenericVat", inferExtra.genericVat),
+      genericVat: extraFlag(
+        rawModules,
+        src,
+        "genericVat",
+        "moduleGenericVat",
+        inferExtra.genericVat,
+      ),
       auBas: extraFlag(rawModules, src, "auBas", "moduleAuBas", inferExtra.auBas),
       ukPaye: extraFlag(rawModules, src, "ukPaye", "moduleUkPaye", inferExtra.ukPaye),
-      multiCurrency: extraFlag(rawModules, src, "multiCurrency", "moduleMultiCurrency", inferExtra.multiCurrency),
+      multiCurrency: extraFlag(
+        rawModules,
+        src,
+        "multiCurrency",
+        "moduleMultiCurrency",
+        inferExtra.multiCurrency,
+      ),
     },
     secondaryCurrency: secondary,
     fxRates: normalizeFxRates(src.fxRates ?? merged.fxRates),
@@ -948,7 +991,11 @@ export function modulesOf(settings: Settings): AllRegionalModules {
   };
 }
 
-export function withModule(settings: Settings, key: keyof RegionalModules, value: boolean): Pick<Settings, "modules"> {
+export function withModule(
+  settings: Settings,
+  key: keyof RegionalModules,
+  value: boolean,
+): Pick<Settings, "modules"> {
   return { modules: { ...settings.modules, [key]: value } };
 }
 

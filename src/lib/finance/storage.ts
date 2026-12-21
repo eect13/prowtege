@@ -51,7 +51,11 @@ function getDb(name = DB_NAME): Promise<IDBDatabase> {
   return pending;
 }
 
-function idbOp(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest, dbName = DB_NAME): Promise<unknown> {
+function idbOp(
+  mode: IDBTransactionMode,
+  fn: (store: IDBObjectStore) => IDBRequest,
+  dbName = DB_NAME,
+): Promise<unknown> {
   return getDb(dbName).then(
     (db) =>
       new Promise((resolve, reject) => {
@@ -113,7 +117,11 @@ function parseTimestamp(raw: unknown): number {
   return 0;
 }
 
-async function idbOpMulti<T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => Promise<T> | T, dbName = DB_NAME): Promise<T> {
+async function idbOpMulti<T>(
+  mode: IDBTransactionMode,
+  fn: (store: IDBObjectStore) => Promise<T> | T,
+  dbName = DB_NAME,
+): Promise<T> {
   const db = await getDb(dbName);
   return new Promise<T>((resolve, reject) => {
     let tx: IDBTransaction;
@@ -195,7 +203,10 @@ export async function readIdbKey(name: string): Promise<string | null> {
   return (await readIdbKeyWithSource(name)).value;
 }
 
-export async function writeIdbKey(name: string, value: string): Promise<"indexeddb" | "localstorage"> {
+export async function writeIdbKey(
+  name: string,
+  value: string,
+): Promise<"indexeddb" | "localstorage"> {
   const ts = nextWriteTimestamp();
   try {
     await idbOpMulti<void>("readwrite", (store) => {
@@ -245,7 +256,11 @@ export const booksStorage: StateStorage = {
     if (name === "prowtege-v1") {
       try {
         if (await hasIdbDatabase(LEGACY_DB_NAME)) {
-          const legacyVal = await idbOp("readonly", (store) => store.get(LEGACY_STORAGE_KEY), LEGACY_DB_NAME);
+          const legacyVal = await idbOp(
+            "readonly",
+            (store) => store.get(LEGACY_STORAGE_KEY),
+            LEGACY_DB_NAME,
+          );
           if (typeof legacyVal === "string") return legacyVal;
         }
       } catch {
@@ -311,9 +326,11 @@ function triggerLocalBackupWrite(value: unknown, immediate = false) {
     writeLocalBackupsFromPersist(value);
     return;
   }
-  const ric = (window as Window & {
-    requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
-  }).requestIdleCallback;
+  const ric = (
+    window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout?: number }) => number;
+    }
+  ).requestIdleCallback;
   if (typeof ric === "function") {
     ric(() => writeLocalBackupsFromPersist(value), { timeout: 2000 });
     return;
@@ -432,7 +449,11 @@ export function createDebouncedPersistStorage<T>(
     ps.setSaved(elapsedMs, extra);
   }
 
-  async function persistIncrementalWeb(name: string, value: StorageValue<T>, state: WorkspacePersistedShape) {
+  async function persistIncrementalWeb(
+    name: string,
+    value: StorageValue<T>,
+    state: WorkspacePersistedShape,
+  ) {
     const t0 = typeof performance !== "undefined" ? performance.now() : Date.now();
     const companies = state.companies ?? {};
     const order = state.companyOrder ?? Object.keys(companies);
@@ -824,7 +845,9 @@ export function createDebouncedPersistStorage<T>(
         nativeLoadBlocked = true;
         usePersistStatus
           .getState()
-          .setError("Could not parse saved browser books JSON — saving paused to protect your data.");
+          .setError(
+            "Could not parse saved browser books JSON — saving paused to protect your data.",
+          );
         hydrated = true;
         return null;
       }

@@ -1,9 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Copy, ExternalLink, Filter, Printer } from "lucide-react";
+import { Copy, ExternalLink, Filter, Plus, Printer } from "lucide-react";
 import { useDeferredValue, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { AppShell } from "@/components/app-shell";
-import { copyMoneyEntries, copyText, useContextMenu, type ContextMenuEntry } from "@/components/context-menu-provider";
+import {
+  copyMoneyEntries,
+  copyText,
+  useContextMenu,
+  type ContextMenuEntry,
+} from "@/components/context-menu-provider";
 import { CsvButton } from "@/components/export-menu";
 import { ListToolbar } from "@/components/filter-pills";
 import { DocCards } from "@/components/doc-cards";
@@ -13,8 +18,9 @@ import { useListView } from "@/components/view-toggle";
 import { ListFilters, applySortValue, useListPeriod } from "@/components/list-filters";
 import { useReportViewCount } from "@/components/status-bar";
 import { getFinanceIndex } from "@/lib/finance/index-cache";
-import { ListCard, listColClass, listColWidthStyle, listTableStyle} from "@/components/list-table";
+import { ListCard, listColClass, listColWidthStyle, listTableStyle } from "@/components/list-table";
 import { ListPrint } from "@/components/list-print";
+import { ManualJournalDialog } from "@/components/manual-journal-dialog";
 import { Money } from "@/components/money";
 import { requestPrint, usePrintPreviewOpen } from "@/components/print-preview";
 import { RowActions } from "@/components/row-actions";
@@ -25,7 +31,13 @@ import { useColAligns, alignClass } from "@/components/use-col-aligns";
 import { useListVirtualizer, VirtPad } from "@/components/use-list-virtualizer";
 import { useColVisible, visibleTableWidth, viewColumnExtra } from "@/components/column-chips";
 import { Button } from "@/components/ui/button";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { ledgerRows } from "@/lib/finance/export";
 import { fitColumnWidth } from "@/lib/finance/fit-column";
@@ -68,7 +80,9 @@ function formatAccountType(type: Account["type"]): string {
 }
 
 function formatSourceType(source: string): string {
-  return SOURCE_TYPE_LABELS[source] ?? source.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase());
+  return (
+    SOURCE_TYPE_LABELS[source] ?? source.replace(/-/g, " ").replace(/^\w/, (c) => c.toUpperCase())
+  );
 }
 
 const EMPTY_ACCT_REG = {
@@ -92,6 +106,7 @@ function LedgerPage() {
   const [view, setView] = useListView("ledger");
   const [acctView, setAcctView] = useListView("ledger-accounts");
   const [tab, setTab] = useState("journal");
+  const [manualOpen, setManualOpen] = useState(false);
   const printOpen = usePrintPreviewOpen();
   const [selectedAcctId, setSelectedAcctId] = useState<string>(() => accounts[0]?.id ?? "");
   const [coaQuery, setCoaQuery] = useState("");
@@ -104,12 +119,17 @@ function LedgerPage() {
   const journalResetRef = useRef<(() => void) | null>(null);
   const coaFitRef = useRef<(() => void) | null>(null);
   const coaResetRef = useRef<(() => void) | null>(null);
-  const resolvedAcctId = accounts.some((a) => a.id === selectedAcctId) ? selectedAcctId : (accounts[0]?.id ?? "");
+  const resolvedAcctId = accounts.some((a) => a.id === selectedAcctId)
+    ? selectedAcctId
+    : (accounts[0]?.id ?? "");
   const sortedAccountsForSelect = useMemo(
     () => [...accounts].sort((a, b) => a.code.localeCompare(b.code)),
     [accounts],
   );
-  const tb = useMemo(() => (tab === "accounts" ? trialBalance(data, acctAsOf) : []), [tab, data, acctAsOf]);
+  const tb = useMemo(
+    () => (tab === "accounts" ? trialBalance(data, acctAsOf) : []),
+    [tab, data, acctAsOf],
+  );
   const accountBalancesById = useMemo(() => {
     const map = new Map<string, number>();
     for (const row of tb) map.set(row.account.id, row.balance);
@@ -154,7 +174,8 @@ function LedgerPage() {
     return accounts.filter((a) => {
       if (coaType !== "all" && a.type !== coaType) return false;
       if (coaNonZero === "nonzero" && (accountBalancesById.get(a.id) ?? 0) === 0) return false;
-      if (cq && !`${a.code} ${a.name} ${formatAccountType(a.type)}`.toLowerCase().includes(cq)) return false;
+      if (cq && !`${a.code} ${a.name} ${formatAccountType(a.type)}`.toLowerCase().includes(cq))
+        return false;
       return true;
     });
   }, [tab, accounts, coaType, coaNonZero, deferredCoaQuery, accountBalancesById]);
@@ -170,7 +191,13 @@ function LedgerPage() {
         const a = idx.accountsById.get(l.accountId);
         return a ? `${a.code} ${a.name}`.toLowerCase().includes(q) : false;
       });
-      return acctMatch || [e.description, e.sourceType, formatSourceType(e.sourceType), e.date].join(" ").toLowerCase().includes(q);
+      return (
+        acctMatch ||
+        [e.description, e.sourceType, formatSourceType(e.sourceType), e.date]
+          .join(" ")
+          .toLowerCase()
+          .includes(q)
+      );
     });
   }, [tab, journals, idx, deferredQuery, source, period]);
 
@@ -210,7 +237,11 @@ function LedgerPage() {
   }, [filteredTb]);
   useReportViewCount(
     tab === "accounts" ? "accounts" : tab === "register" ? "account lines" : "entries",
-    tab === "accounts" ? filteredAccounts.length : tab === "register" ? regExportLines.length : sort.sorted.length,
+    tab === "accounts"
+      ? filteredAccounts.length
+      : tab === "register"
+        ? regExportLines.length
+        : sort.sorted.length,
   );
   const jVis = useColVisible("prowtege-journal-vis", JRN_VIS_IDS);
   const aVis = useColVisible("prowtege-accounts-vis", ACCT_VIS_IDS);
@@ -287,7 +318,20 @@ function LedgerPage() {
         };
       }),
     };
-  }, [printOpen, tab, aVis.on, jVis.on, coaSort.sorted, acctAsOf, acctReg.account, regExportLines, regExportVis, sort.sorted, settings.currency, accountBalancesById]);
+  }, [
+    printOpen,
+    tab,
+    aVis.on,
+    jVis.on,
+    coaSort.sorted,
+    acctAsOf,
+    acctReg.account,
+    regExportLines,
+    regExportVis,
+    sort.sorted,
+    settings.currency,
+    accountBalancesById,
+  ]);
 
   function openAccountRegister(accountId: string) {
     setSelectedAcctId(accountId);
@@ -335,9 +379,14 @@ function LedgerPage() {
             <Printer />
             Print
           </Button>
+          <Button onClick={() => setManualOpen(true)}>
+            <Plus />
+            New journal
+          </Button>
         </>
       }
     >
+      <ManualJournalDialog open={manualOpen} onClose={() => setManualOpen(false)} />
       <Tabs value={tab} onValueChange={setTab} className="min-w-0 max-w-full">
         <TabsList className="mb-3">
           <TabsTrigger value="journal">Journal</TabsTrigger>
@@ -419,10 +468,18 @@ function LedgerPage() {
                   onOpen: () => openTxn("journal", e.id),
                   onContextMenu: (ev) => {
                     openMenu(ev, [
-                      { label: "Open / Edit journal", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("journal", e.id) },
+                      {
+                        label: "Open / Edit journal",
+                        icon: <ExternalLink className="size-3.5" />,
+                        onSelect: () => openTxn("journal", e.id),
+                      },
                       "separator",
                       ...copyMoneyEntries(amt, settings.currency, "amount"),
-                      { label: "Copy description", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(e.description, "description") },
+                      {
+                        label: "Copy description",
+                        icon: <Copy className="size-3.5" />,
+                        onSelect: () => void copyText(e.description, "description"),
+                      },
                     ]);
                   },
                 };
@@ -434,13 +491,22 @@ function LedgerPage() {
               currency={settings.currency}
               sort={sort}
               vis={jVis}
-              registerFit={(fn) => { journalFitRef.current = fn; }}
-              registerReset={(fn) => { journalResetRef.current = fn; }}
+              registerFit={(fn) => {
+                journalFitRef.current = fn;
+              }}
+              registerReset={(fn) => {
+                journalResetRef.current = fn;
+              }}
             />
           )}
         </TabsContent>
         <TabsContent value="accounts">
-          <ListToolbar query={coaQuery} onQuery={setCoaQuery} placeholder="Search code or account name" label="Search chart of accounts">
+          <ListToolbar
+            query={coaQuery}
+            onQuery={setCoaQuery}
+            placeholder="Search code or account name"
+            label="Search chart of accounts"
+          >
             <ListFilters
               selects={[
                 {
@@ -493,7 +559,9 @@ function LedgerPage() {
           </ListToolbar>
           {acctAsOf ? (
             <p className="mb-2.5 text-xs text-muted-foreground">
-              Showing cumulative account balances as of <span className="font-medium text-foreground">{formatDate(acctAsOf)}</span> (based on the active period end date).
+              Showing cumulative account balances as of{" "}
+              <span className="font-medium text-foreground">{formatDate(acctAsOf)}</span> (based on
+              the active period end date).
             </p>
           ) : null}
           {acctView === "grid" ? (
@@ -551,8 +619,12 @@ function LedgerPage() {
               balancesById={accountBalancesById}
               asOfLabel={acctAsOf ? `Balance (as of ${formatDate(acctAsOf)})` : "Balance"}
               vis={aVis}
-              registerFit={(fn) => { coaFitRef.current = fn; }}
-              registerReset={(fn) => { coaResetRef.current = fn; }}
+              registerFit={(fn) => {
+                coaFitRef.current = fn;
+              }}
+              registerReset={(fn) => {
+                coaResetRef.current = fn;
+              }}
               onFilterJournal={(acctName) => {
                 setQuery(acctName);
                 setTab("journal");
@@ -565,20 +637,42 @@ function LedgerPage() {
             {filteredTb.length < tb.length ? (
               <>
                 Filtered subtotal debit{" "}
-                <Money amount={filteredTbTotals.debit} currency={settings.currency} className="inline font-medium text-foreground" />
+                <Money
+                  amount={filteredTbTotals.debit}
+                  currency={settings.currency}
+                  className="inline font-medium text-foreground"
+                />
                 {" / credit "}
-                <Money amount={filteredTbTotals.credit} currency={settings.currency} className="inline font-medium text-foreground" />
+                <Money
+                  amount={filteredTbTotals.credit}
+                  currency={settings.currency}
+                  className="inline font-medium text-foreground"
+                />
                 {" · All accounts "}
-                <span className={tbTotals.debit === tbTotals.credit ? "font-medium text-credit" : "font-medium text-destructive"}>
+                <span
+                  className={
+                    tbTotals.debit === tbTotals.credit
+                      ? "font-medium text-credit"
+                      : "font-medium text-destructive"
+                  }
+                >
                   {tbTotals.debit === tbTotals.credit ? "in balance" : "out of balance"}
                 </span>
               </>
             ) : (
               <>
                 Trial balance debit{" "}
-                <Money amount={tbTotals.debit} currency={settings.currency} className="inline font-medium text-foreground" />
+                <Money
+                  amount={tbTotals.debit}
+                  currency={settings.currency}
+                  className="inline font-medium text-foreground"
+                />
                 {" / credit "}
-                <Money amount={tbTotals.credit} currency={settings.currency} className="inline font-medium text-foreground" />
+                <Money
+                  amount={tbTotals.credit}
+                  currency={settings.currency}
+                  className="inline font-medium text-foreground"
+                />
               </>
             )}
           </p>
@@ -586,7 +680,10 @@ function LedgerPage() {
         <TabsContent value="register">
           <div className="no-print mb-3 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-border/70 bg-card p-3">
             <Select value={resolvedAcctId} onValueChange={setSelectedAcctId}>
-              <SelectTrigger className="h-11 min-w-60 max-w-full sm:w-80" aria-label="Select GL account">
+              <SelectTrigger
+                className="h-11 min-w-60 max-w-full sm:w-80"
+                aria-label="Select GL account"
+              >
                 <SelectValue placeholder="Choose GL account" />
               </SelectTrigger>
               <SelectContent>
@@ -604,16 +701,36 @@ function LedgerPage() {
                   : "All dates"}
               </span>
               <span className="text-muted-foreground">
-                Opening <Money amount={acctReg.opening} currency={settings.currency} className="inline font-medium text-foreground" />
+                Opening{" "}
+                <Money
+                  amount={acctReg.opening}
+                  currency={settings.currency}
+                  className="inline font-medium text-foreground"
+                />
               </span>
               <span className="text-muted-foreground">
-                Debits <Money amount={acctReg.totalDebit} currency={settings.currency} className="inline font-medium text-foreground" />
+                Debits{" "}
+                <Money
+                  amount={acctReg.totalDebit}
+                  currency={settings.currency}
+                  className="inline font-medium text-foreground"
+                />
               </span>
               <span className="text-muted-foreground">
-                Credits <Money amount={acctReg.totalCredit} currency={settings.currency} className="inline font-medium text-foreground" />
+                Credits{" "}
+                <Money
+                  amount={acctReg.totalCredit}
+                  currency={settings.currency}
+                  className="inline font-medium text-foreground"
+                />
               </span>
               <span className="text-muted-foreground">
-                Ending <Money amount={acctReg.ending} currency={settings.currency} className="inline font-semibold text-foreground" />
+                Ending{" "}
+                <Money
+                  amount={acctReg.ending}
+                  currency={settings.currency}
+                  className="inline font-semibold text-foreground"
+                />
               </span>
             </div>
           </div>
@@ -624,7 +741,9 @@ function LedgerPage() {
             defaultSortKey="date"
             defaultSortDir="asc"
             searchPlaceholder="Search description, source, or memo…"
-            searchText={(l) => `${l.date} ${l.description} ${l.sourceType} ${formatSourceType(l.sourceType)} ${l.memo}`}
+            searchText={(l) =>
+              `${l.date} ${l.description} ${l.sourceType} ${formatSourceType(l.sourceType)} ${l.memo}`
+            }
             selects={[
               {
                 label: "Direction",
@@ -645,12 +764,20 @@ function LedgerPage() {
             onViewChange={setRegViewState}
             onCardContextMenu={(ev, l) => {
               openMenu(ev, [
-                { label: "Open / Edit journal", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("journal", l.journalId) },
+                {
+                  label: "Open / Edit journal",
+                  icon: <ExternalLink className="size-3.5" />,
+                  onSelect: () => openTxn("journal", l.journalId),
+                },
                 "separator",
                 ...copyMoneyEntries(l.balance, settings.currency, "balance"),
                 ...(l.debit > 0 ? copyMoneyEntries(l.debit, settings.currency, "debit") : []),
                 ...(l.credit > 0 ? copyMoneyEntries(l.credit, settings.currency, "credit") : []),
-                { label: "Copy description", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(l.description, "description") },
+                {
+                  label: "Copy description",
+                  icon: <Copy className="size-3.5" />,
+                  onSelect: () => void copyText(l.description, "description"),
+                },
               ]);
             }}
             columns={[
@@ -671,7 +798,9 @@ function LedgerPage() {
                 render: (l) => (
                   <>
                     <span className="font-medium">{l.description}</span>
-                    {l.memo ? <span className="ml-2 text-xs text-muted-foreground">{l.memo}</span> : null}
+                    {l.memo ? (
+                      <span className="ml-2 text-xs text-muted-foreground">{l.memo}</span>
+                    ) : null}
                   </>
                 ),
               },
@@ -683,16 +812,47 @@ function LedgerPage() {
                 cellClassName: "text-muted-foreground",
                 render: (l) => formatSourceType(l.sourceType),
               },
-              { id: "debit", label: "Debit", defaultWidth: 128, sortValue: (l) => l.debit, cellClassName: "tabular-nums whitespace-nowrap", render: (l) => (l.debit > 0 ? <Money amount={l.debit} currency={settings.currency} /> : "—") },
-              { id: "credit", label: "Credit", defaultWidth: 128, sortValue: (l) => l.credit, cellClassName: "tabular-nums whitespace-nowrap", render: (l) => (l.credit > 0 ? <Money amount={l.credit} currency={settings.currency} /> : "—") },
-              { id: "balance", label: "Balance", defaultWidth: 136, sortValue: (l) => l.balance, cellClassName: "tabular-nums whitespace-nowrap font-medium", render: (l) => <Money amount={l.balance} currency={settings.currency} /> },
+              {
+                id: "debit",
+                label: "Debit",
+                defaultWidth: 128,
+                sortValue: (l) => l.debit,
+                cellClassName: "tabular-nums whitespace-nowrap",
+                render: (l) =>
+                  l.debit > 0 ? <Money amount={l.debit} currency={settings.currency} /> : "—",
+              },
+              {
+                id: "credit",
+                label: "Credit",
+                defaultWidth: 128,
+                sortValue: (l) => l.credit,
+                cellClassName: "tabular-nums whitespace-nowrap",
+                render: (l) =>
+                  l.credit > 0 ? <Money amount={l.credit} currency={settings.currency} /> : "—",
+              },
+              {
+                id: "balance",
+                label: "Balance",
+                defaultWidth: 136,
+                sortValue: (l) => l.balance,
+                cellClassName: "tabular-nums whitespace-nowrap font-medium",
+                render: (l) => <Money amount={l.balance} currency={settings.currency} />,
+              },
             ]}
             renderCard={(l) => ({
               title: l.description,
               subtitle: `${formatDate(l.date)} · ${formatSourceType(l.sourceType)}${l.memo ? ` · ${l.memo}` : ""}`,
               details: [
-                { label: "Debit", value: l.debit > 0 ? <Money amount={l.debit} currency={settings.currency} /> : "—" },
-                { label: "Credit", value: l.credit > 0 ? <Money amount={l.credit} currency={settings.currency} /> : "—" },
+                {
+                  label: "Debit",
+                  value:
+                    l.debit > 0 ? <Money amount={l.debit} currency={settings.currency} /> : "—",
+                },
+                {
+                  label: "Credit",
+                  value:
+                    l.credit > 0 ? <Money amount={l.credit} currency={settings.currency} /> : "—",
+                },
               ],
               amountLabel: "Balance",
               amount: <Money amount={l.balance} currency={settings.currency} />,
@@ -743,7 +903,10 @@ function JournalTable({
 }) {
   const { openMenu } = useContextMenu();
   const cols = useColWidths("prowtege-journal-cols", JRN_COLS);
-  const colAligns = useColAligns("prowtege-journal-col-aligns", Object.keys(JRN_COLS) as Array<keyof typeof JRN_COLS>);
+  const colAligns = useColAligns(
+    "prowtege-journal-col-aligns",
+    Object.keys(JRN_COLS) as Array<keyof typeof JRN_COLS>,
+  );
   const pointer = useTableKeyboardFocus({
     ids: sort.sorted.map((r) => r.id),
     onOpen: (id) => openTxn("journal", id),
@@ -764,25 +927,102 @@ function JournalTable({
   registerReset?.(() => cols.resetWidths());
   const visibleCount = JRN_CHIPS.filter((c) => vis.on[c.id] !== false).length || 1;
   if (entries.length === 0) {
-    return <p className="px-4 py-8 text-center text-sm text-muted-foreground">No journal entries yet.</p>;
+    return (
+      <p className="px-4 py-8 text-center text-sm text-muted-foreground">No journal entries yet.</p>
+    );
   }
   return (
     <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none">
-      <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
+      <table
+        ref={cols.tableRef}
+        className="text-sm"
+        style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}
+      >
         <colgroup>
           {(Object.keys(JRN_COLS) as Array<keyof typeof JRN_COLS>)
             .filter((id) => vis.on[id] !== false)
             .map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
+              <col
+                key={id}
+                className={listColClass(id)}
+                style={listColWidthStyle(id, cols.widths[id], true)}
+                data-col={id}
+              />
             ))}
         </colgroup>
         <thead>
           <tr className="border-b border-border text-muted-foreground">
-            {vis.on.date !== false ? <SortHeader label="Date" column="date" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.date} onWidth={(n) => cols.setWidth("date", n)} onFit={() => fit("date", "Date")} align={colAligns.aligns.date ?? "center"} onAlign={(a) => colAligns.setAlign("date", a)} /> : null}
-            {vis.on.description !== false ? <SortHeader label="Description" column="description" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.description} onWidth={(n) => cols.setWidth("description", n)} onFit={() => fit("description", "Description")} align={colAligns.aligns.description ?? "center"} onAlign={(a) => colAligns.setAlign("description", a)} fill /> : null}
-            {vis.on.source !== false ? <SortHeader label="Source" column="source" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.source} onWidth={(n) => cols.setWidth("source", n)} onFit={() => fit("source", "Source")} align={colAligns.aligns.source ?? "center"} onAlign={(a) => colAligns.setAlign("source", a)} /> : null}
-            {vis.on.debit !== false ? <SortHeader label="Debit" column="debit" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.debit} onWidth={(n) => cols.setWidth("debit", n)} onFit={() => fit("debit", "Debit")} align={colAligns.aligns.debit ?? "center"} onAlign={(a) => colAligns.setAlign("debit", a)} /> : null}
-            {vis.on.credit !== false ? <SortHeader label="Credit" column="credit" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.credit} onWidth={(n) => cols.setWidth("credit", n)} onFit={() => fit("credit", "Credit")} align={colAligns.aligns.credit ?? "center"} onAlign={(a) => colAligns.setAlign("credit", a)} /> : null}
+            {vis.on.date !== false ? (
+              <SortHeader
+                label="Date"
+                column="date"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                width={cols.widths.date}
+                onWidth={(n) => cols.setWidth("date", n)}
+                onFit={() => fit("date", "Date")}
+                align={colAligns.aligns.date ?? "center"}
+                onAlign={(a) => colAligns.setAlign("date", a)}
+              />
+            ) : null}
+            {vis.on.description !== false ? (
+              <SortHeader
+                label="Description"
+                column="description"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                width={cols.widths.description}
+                onWidth={(n) => cols.setWidth("description", n)}
+                onFit={() => fit("description", "Description")}
+                align={colAligns.aligns.description ?? "center"}
+                onAlign={(a) => colAligns.setAlign("description", a)}
+                fill
+              />
+            ) : null}
+            {vis.on.source !== false ? (
+              <SortHeader
+                label="Source"
+                column="source"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                width={cols.widths.source}
+                onWidth={(n) => cols.setWidth("source", n)}
+                onFit={() => fit("source", "Source")}
+                align={colAligns.aligns.source ?? "center"}
+                onAlign={(a) => colAligns.setAlign("source", a)}
+              />
+            ) : null}
+            {vis.on.debit !== false ? (
+              <SortHeader
+                label="Debit"
+                column="debit"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                width={cols.widths.debit}
+                onWidth={(n) => cols.setWidth("debit", n)}
+                onFit={() => fit("debit", "Debit")}
+                align={colAligns.aligns.debit ?? "center"}
+                onAlign={(a) => colAligns.setAlign("debit", a)}
+              />
+            ) : null}
+            {vis.on.credit !== false ? (
+              <SortHeader
+                label="Credit"
+                column="credit"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                width={cols.widths.credit}
+                onWidth={(n) => cols.setWidth("credit", n)}
+                onFit={() => fit("credit", "Credit")}
+                align={colAligns.aligns.credit ?? "center"}
+                onAlign={(a) => colAligns.setAlign("credit", a)}
+              />
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -804,19 +1044,76 @@ function JournalTable({
                 onContextMenu={(e) => {
                   pointer.setActiveId(entry.id);
                   const items: ContextMenuEntry[] = [
-                    { label: "Open / Edit journal", icon: <ExternalLink className="size-3.5" />, onSelect: () => openTxn("journal", entry.id) },
+                    {
+                      label: "Open / Edit journal",
+                      icon: <ExternalLink className="size-3.5" />,
+                      onSelect: () => openTxn("journal", entry.id),
+                    },
                     "separator",
                     ...copyMoneyEntries(debit, currency, "amount"),
-                    { label: "Copy description", icon: <Copy className="size-3.5" />, onSelect: () => void copyText(entry.description, "description") },
+                    {
+                      label: "Copy description",
+                      icon: <Copy className="size-3.5" />,
+                      onSelect: () => void copyText(entry.description, "description"),
+                    },
                   ];
                   openMenu(e, items);
                 }}
               >
-                {vis.on.date !== false ? <td className={cn("px-4 py-3 whitespace-nowrap", alignClass(colAligns.aligns.date ?? "center"))} data-col="date" data-align={colAligns.aligns.date ?? "center"}>{formatDate(entry.date)}</td> : null}
-                {vis.on.description !== false ? <td className={cn("px-4 py-3 font-medium", alignClass(colAligns.aligns.description ?? "center"))} data-col="description" data-align={colAligns.aligns.description ?? "center"}>{entry.description}</td> : null}
-                {vis.on.source !== false ? <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.source ?? "center"))} data-col="source" data-align={colAligns.aligns.source ?? "center"}>{formatSourceType(entry.sourceType)}</td> : null}
-                {vis.on.debit !== false ? <td className={cn("px-4 py-3", alignClass(colAligns.aligns.debit ?? "center"))} data-col="debit" data-align={colAligns.aligns.debit ?? "center"}><Money amount={debit} currency={currency} /></td> : null}
-                {vis.on.credit !== false ? <td className={cn("px-4 py-3", alignClass(colAligns.aligns.credit ?? "center"))} data-col="credit" data-align={colAligns.aligns.credit ?? "center"}><Money amount={credit} currency={currency} /></td> : null}
+                {vis.on.date !== false ? (
+                  <td
+                    className={cn(
+                      "px-4 py-3 whitespace-nowrap",
+                      alignClass(colAligns.aligns.date ?? "center"),
+                    )}
+                    data-col="date"
+                    data-align={colAligns.aligns.date ?? "center"}
+                  >
+                    {formatDate(entry.date)}
+                  </td>
+                ) : null}
+                {vis.on.description !== false ? (
+                  <td
+                    className={cn(
+                      "px-4 py-3 font-medium",
+                      alignClass(colAligns.aligns.description ?? "center"),
+                    )}
+                    data-col="description"
+                    data-align={colAligns.aligns.description ?? "center"}
+                  >
+                    {entry.description}
+                  </td>
+                ) : null}
+                {vis.on.source !== false ? (
+                  <td
+                    className={cn(
+                      "px-4 py-3 text-muted-foreground",
+                      alignClass(colAligns.aligns.source ?? "center"),
+                    )}
+                    data-col="source"
+                    data-align={colAligns.aligns.source ?? "center"}
+                  >
+                    {formatSourceType(entry.sourceType)}
+                  </td>
+                ) : null}
+                {vis.on.debit !== false ? (
+                  <td
+                    className={cn("px-4 py-3", alignClass(colAligns.aligns.debit ?? "center"))}
+                    data-col="debit"
+                    data-align={colAligns.aligns.debit ?? "center"}
+                  >
+                    <Money amount={debit} currency={currency} />
+                  </td>
+                ) : null}
+                {vis.on.credit !== false ? (
+                  <td
+                    className={cn("px-4 py-3", alignClass(colAligns.aligns.credit ?? "center"))}
+                    data-col="credit"
+                    data-align={colAligns.aligns.credit ?? "center"}
+                  >
+                    <Money amount={credit} currency={currency} />
+                  </td>
+                ) : null}
               </tr>
             );
           })}
@@ -875,7 +1172,11 @@ function AccountsTable({
     ids: acctRowIds,
     onOpen: onOpenRegister,
   });
-  const listVirt = useListVirtualizer(sort.sorted.length, gridRef, (index) => sort.sorted[index]?.id ?? index);
+  const listVirt = useListVirtualizer(
+    sort.sorted.length,
+    gridRef,
+    (index) => sort.sorted[index]?.id ?? index,
+  );
   function fit(id: keyof typeof ACCT_COLS, label: string) {
     const table = gridRef.current?.querySelector("table");
     if (!table) return;
@@ -890,21 +1191,89 @@ function AccountsTable({
   const visibleCount = ACCT_CHIPS.filter((c) => vis.on[c.id] !== false).length || 1;
   return (
     <ListCard ref={pointer.bindContainer(gridRef)} tabIndex={0} className="outline-none">
-      <table ref={cols.tableRef} className="text-sm" style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}>
+      <table
+        ref={cols.tableRef}
+        className="text-sm"
+        style={listTableStyle(visibleTableWidth(cols.widths, vis.on))}
+      >
         <colgroup>
           {(Object.keys(ACCT_COLS) as Array<keyof typeof ACCT_COLS>)
             .filter((id) => vis.on[id] !== false)
             .map((id) => (
-              <col key={id} className={listColClass(id)} style={listColWidthStyle(id, cols.widths[id], true)} data-col={id} />
+              <col
+                key={id}
+                className={listColClass(id)}
+                style={listColWidthStyle(id, cols.widths[id], true)}
+                data-col={id}
+              />
             ))}
         </colgroup>
         <thead>
           <tr className="border-b border-border text-muted-foreground">
-            {vis.on.code !== false ? <SortHeader label="Code" column="code" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.code} onWidth={(n) => cols.setWidth("code", n)} onFit={() => fit("code", "Code")} align={colAligns.aligns.code ?? "center"} onAlign={(a) => colAligns.setAlign("code", a)} /> : null}
-            {vis.on.name !== false ? <SortHeader label="Account" column="name" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.name} onWidth={(n) => cols.setWidth("name", n)} onFit={() => fit("name", "Account")} align={colAligns.aligns.name ?? "center"} onAlign={(a) => colAligns.setAlign("name", a)} fill /> : null}
-            {vis.on.type !== false ? <SortHeader label="Type" column="type" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.type} onWidth={(n) => cols.setWidth("type", n)} onFit={() => fit("type", "Type")} align={colAligns.aligns.type ?? "center"} onAlign={(a) => colAligns.setAlign("type", a)} /> : null}
-            {vis.on.balance !== false ? <SortHeader label={asOfLabel} column="balance" sortKey={sort.key} dir={sort.dir} onToggle={sort.toggle} width={cols.widths.balance} onWidth={(n) => cols.setWidth("balance", n)} onFit={() => fit("balance", asOfLabel)} align={colAligns.aligns.balance ?? "center"} onAlign={(a) => colAligns.setAlign("balance", a)} /> : null}
-            {vis.on.actions !== false ? <ActionsHeader width={cols.widths.actions} onWidth={(n) => cols.setWidth("actions", n)} onFit={() => fit("actions", "Actions")} /> : null}
+            {vis.on.code !== false ? (
+              <SortHeader
+                label="Code"
+                column="code"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                width={cols.widths.code}
+                onWidth={(n) => cols.setWidth("code", n)}
+                onFit={() => fit("code", "Code")}
+                align={colAligns.aligns.code ?? "center"}
+                onAlign={(a) => colAligns.setAlign("code", a)}
+              />
+            ) : null}
+            {vis.on.name !== false ? (
+              <SortHeader
+                label="Account"
+                column="name"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                width={cols.widths.name}
+                onWidth={(n) => cols.setWidth("name", n)}
+                onFit={() => fit("name", "Account")}
+                align={colAligns.aligns.name ?? "center"}
+                onAlign={(a) => colAligns.setAlign("name", a)}
+                fill
+              />
+            ) : null}
+            {vis.on.type !== false ? (
+              <SortHeader
+                label="Type"
+                column="type"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                width={cols.widths.type}
+                onWidth={(n) => cols.setWidth("type", n)}
+                onFit={() => fit("type", "Type")}
+                align={colAligns.aligns.type ?? "center"}
+                onAlign={(a) => colAligns.setAlign("type", a)}
+              />
+            ) : null}
+            {vis.on.balance !== false ? (
+              <SortHeader
+                label={asOfLabel}
+                column="balance"
+                sortKey={sort.key}
+                dir={sort.dir}
+                onToggle={sort.toggle}
+                width={cols.widths.balance}
+                onWidth={(n) => cols.setWidth("balance", n)}
+                onFit={() => fit("balance", asOfLabel)}
+                align={colAligns.aligns.balance ?? "center"}
+                onAlign={(a) => colAligns.setAlign("balance", a)}
+              />
+            ) : null}
+            {vis.on.actions !== false ? (
+              <ActionsHeader
+                width={cols.widths.actions}
+                onWidth={(n) => cols.setWidth("actions", n)}
+                onFit={() => fit("actions", "Actions")}
+              />
+            ) : null}
           </tr>
         </thead>
         <tbody>
@@ -948,21 +1317,66 @@ function AccountsTable({
                         {
                           label: "Copy code & name",
                           icon: <Copy className="size-3.5" />,
-                          onSelect: () => void copyText(`${account.code} ${account.name}`, "account"),
+                          onSelect: () =>
+                            void copyText(`${account.code} ${account.name}`, "account"),
                         },
                       ]);
                     }}
                   >
-                    {vis.on.code !== false ? <td className={cn("px-4 py-3 tabular-nums", alignClass(colAligns.aligns.code ?? "center"))} data-col="code" data-align={colAligns.aligns.code ?? "center"}>{account.code}</td> : null}
-                    {vis.on.name !== false ? <td className={cn("px-4 py-3", alignClass(colAligns.aligns.name ?? "center"))} data-col="name" data-align={colAligns.aligns.name ?? "center"}>{account.name}</td> : null}
-                    {vis.on.type !== false ? <td className={cn("px-4 py-3 text-muted-foreground", alignClass(colAligns.aligns.type ?? "center"))} data-col="type" data-align={colAligns.aligns.type ?? "center"}>{formatAccountType(account.type)}</td> : null}
+                    {vis.on.code !== false ? (
+                      <td
+                        className={cn(
+                          "px-4 py-3 tabular-nums",
+                          alignClass(colAligns.aligns.code ?? "center"),
+                        )}
+                        data-col="code"
+                        data-align={colAligns.aligns.code ?? "center"}
+                      >
+                        {account.code}
+                      </td>
+                    ) : null}
+                    {vis.on.name !== false ? (
+                      <td
+                        className={cn("px-4 py-3", alignClass(colAligns.aligns.name ?? "center"))}
+                        data-col="name"
+                        data-align={colAligns.aligns.name ?? "center"}
+                      >
+                        {account.name}
+                      </td>
+                    ) : null}
+                    {vis.on.type !== false ? (
+                      <td
+                        className={cn(
+                          "px-4 py-3 text-muted-foreground",
+                          alignClass(colAligns.aligns.type ?? "center"),
+                        )}
+                        data-col="type"
+                        data-align={colAligns.aligns.type ?? "center"}
+                      >
+                        {formatAccountType(account.type)}
+                      </td>
+                    ) : null}
                     {vis.on.balance !== false ? (
-                      <td className={cn("px-4 py-3 tabular-nums whitespace-nowrap", alignClass(colAligns.aligns.balance ?? "center"))} data-col="balance" data-align={colAligns.aligns.balance ?? "center"}>
+                      <td
+                        className={cn(
+                          "px-4 py-3 tabular-nums whitespace-nowrap",
+                          alignClass(colAligns.aligns.balance ?? "center"),
+                        )}
+                        data-col="balance"
+                        data-align={colAligns.aligns.balance ?? "center"}
+                      >
                         <Money amount={balancesById.get(account.id) ?? 0} currency={currency} />
                       </td>
                     ) : null}
                     {vis.on.actions !== false ? (
-                      <td className={cn("col-actions px-4 py-3 no-print", alignClass(colAligns.aligns.actions ?? "center"))} data-col="actions" data-align={colAligns.aligns.actions ?? "center"}>
+                      <td
+                        className={cn(
+                          "col-actions px-4 py-3 no-print",
+                          alignClass(colAligns.aligns.actions ?? "center"),
+                        )}
+                        data-col="actions"
+                        data-align={colAligns.aligns.actions ?? "center"}
+                      >
                         <RowActions
                           primary={
                             <Button

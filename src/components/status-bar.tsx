@@ -3,8 +3,10 @@ import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { ProwtegeMascot } from "@/components/app-mark";
 import { Tip } from "@/components/ui/tooltip";
+import { backupFreshness } from "@/lib/finance/backup-freshness";
 import { useBackupFolderName } from "@/lib/finance/backup-folder";
 import { usePersistStatus } from "@/lib/finance/persist-status";
+import { useFinanceStore } from "@/lib/finance/store";
 import { formatGlobalPeriodLabel, PERIOD_BAR_ROUTES, useGlobalPeriod } from "@/lib/period-store";
 import { runtimePlatformTag } from "@/lib/runtime";
 import { cn } from "@/lib/utils";
@@ -87,7 +89,10 @@ export function InlineProgressTrack({
   const clamped = determinate ? Math.max(4, Math.min(100, Math.round(progress))) : null;
   return (
     <div
-      className={cn("relative h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-primary/15", className)}
+      className={cn(
+        "relative h-1.5 w-20 shrink-0 overflow-hidden rounded-full bg-primary/15",
+        className,
+      )}
       aria-hidden="true"
     >
       {clamped !== null ? (
@@ -115,7 +120,11 @@ export function TopProgressBar() {
     })),
   );
   const active =
-    navLoading || phase === "booting" || phase === "pending" || phase === "saving" || phase === "busy";
+    navLoading ||
+    phase === "booting" ||
+    phase === "pending" ||
+    phase === "saving" ||
+    phase === "busy";
   if (!active) return null;
   const determinate = !navLoading && typeof progress === "number" && Number.isFinite(progress);
   const clamped = determinate ? Math.max(6, Math.min(100, Math.round(progress))) : null;
@@ -166,7 +175,11 @@ export function MobileStatusPill() {
     })),
   );
   const isBusy =
-    navLoading || phase === "booting" || phase === "pending" || phase === "saving" || phase === "busy";
+    navLoading ||
+    phase === "booting" ||
+    phase === "pending" ||
+    phase === "saving" ||
+    phase === "busy";
   const isError = phase === "error";
   const [elapsedMs, setElapsedMs] = useState(0);
 
@@ -257,18 +270,21 @@ export function DesktopStatusBar() {
     })),
   );
 
+  const lastBackupExportedAt = useFinanceStore(
+    (s) => s.companies[s.activeCompanyId]?.settings.lastBackupExportedAt,
+  );
+  const bf = backupFreshness(lastBackupExportedAt, undefined, folderName);
+
   const engineLabel =
-    engine === "sqlite-wal"
-      ? "SQLite WAL"
-      : engine === "indexeddb"
-        ? "IndexedDB"
-        : "localStorage";
+    engine === "sqlite-wal" ? "SQLite WAL" : engine === "indexeddb" ? "IndexedDB" : "localStorage";
 
   const isPending = phase === "pending";
   const isBusy = navLoading || phase === "saving" || phase === "busy" || phase === "booting";
   const showTrack = isBusy || isPending;
   const pctLabel =
-    typeof progress === "number" && Number.isFinite(progress) && !navLoading ? ` ${Math.round(progress)}%` : "";
+    typeof progress === "number" && Number.isFinite(progress) && !navLoading
+      ? ` ${Math.round(progress)}%`
+      : "";
 
   const statusText =
     phase === "error"
@@ -319,27 +335,38 @@ export function DesktopStatusBar() {
               />
             )}
             <span className="truncate">{statusText}</span>
-            {showTrack ? <InlineProgressTrack progress={navLoading ? null : progress} className="ml-1" /> : null}
+            {showTrack ? (
+              <InlineProgressTrack progress={navLoading ? null : progress} className="ml-1" />
+            ) : null}
           </span>
         </Tip>
-        <span aria-hidden="true" className="text-muted-foreground/75">·</span>
+        <span aria-hidden="true" className="text-muted-foreground/75">
+          ·
+        </span>
         <Tip label="Open local storage & SQLite WAL diagnostics" side="top">
           <Link
             to="/settings"
             hash="opt-storage"
             className="inline-flex max-w-full items-center hover:text-foreground hover:underline"
           >
-            <span className="truncate">{engineLabel} · {runtimePlatformTag()}</span>
+            <span className="truncate">
+              {engineLabel} · {runtimePlatformTag()}
+            </span>
           </Link>
         </Tip>
-        <span aria-hidden="true" className="text-muted-foreground/75">·</span>
-        <Tip label="Configure local JSON backup folder" side="top">
+        <span aria-hidden="true" className="text-muted-foreground/75">
+          ·
+        </span>
+        <Tip label={bf.tip} side="top">
           <Link
             to="/settings"
             hash="opt-backup"
-            className="inline-flex max-w-full items-center hover:text-foreground hover:underline"
+            className={cn(
+              "inline-flex max-w-full items-center hover:text-foreground hover:underline",
+              bf.state === "stale" && "font-medium text-warning",
+            )}
           >
-            <span className="truncate">{folderName ? `Backup: manual (${folderName})` : "Backup: manual JSON"}</span>
+            <span className="truncate">{bf.label}</span>
           </Link>
         </Tip>
       </div>
@@ -349,13 +376,17 @@ export function DesktopStatusBar() {
             <span>
               {activeRowCount} {activeViewLabel}
             </span>
-            <span aria-hidden="true" className="text-muted-foreground/75">·</span>
+            <span aria-hidden="true" className="text-muted-foreground/75">
+              ·
+            </span>
           </>
         ) : null}
         {showPeriod ? (
           <>
             <span>{periodLabel}</span>
-            <span aria-hidden="true" className="text-muted-foreground/75">·</span>
+            <span aria-hidden="true" className="text-muted-foreground/75">
+              ·
+            </span>
           </>
         ) : null}
         <span>{APP_VERSION_LABEL}</span>

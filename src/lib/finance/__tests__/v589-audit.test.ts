@@ -88,7 +88,13 @@ describe("v5.8.9 audit suite: historical reconcile, CPA integrity, VAT edit guar
       ],
       accounts: [
         ...base.accounts,
-        { id: "acc-dup", code: "1000", name: "Duplicate Cash Code", type: "asset" as const, system: false },
+        {
+          id: "acc-dup",
+          code: "1000",
+          name: "Duplicate Cash Code",
+          type: "asset" as const,
+          system: false,
+        },
       ],
       settings: {
         ...base.settings,
@@ -228,9 +234,7 @@ describe("v5.8.9 audit suite: historical reconcile, CPA integrity, VAT edit guar
               sourceId: "j-corrupt",
               recon: "open",
               createdAt: 1,
-              lines: [
-                { id: "l1", accountId: expAcc.id, debit: 10_000, credit: 0, memo: "" },
-              ],
+              lines: [{ id: "l1", accountId: expAcc.id, debit: 10_000, credit: 0, memo: "" }],
             },
           ],
         },

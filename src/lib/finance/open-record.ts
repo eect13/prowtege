@@ -43,7 +43,8 @@ export function stopOpen(e: { stopPropagation: () => void }) {
 export function targetFromCashLine(line: CashLine, data: FinanceData): OpenTarget | null {
   if (!line.sourceId || line.kind === "opening") return null;
   if (line.kind === "check") return { kind: "check", id: line.sourceId };
-  if (line.kind === "receipt" || line.kind === "payment") return { kind: "receipt", id: line.sourceId };
+  if (line.kind === "receipt" || line.kind === "payment")
+    return { kind: "receipt", id: line.sourceId };
   if (line.kind === "bill-payment") {
     const bill = data.bills.find((b) => b.payments.some((p) => p.id === line.sourceId));
     return bill ? { kind: "bill", id: bill.id } : null;

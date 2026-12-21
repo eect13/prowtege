@@ -131,10 +131,7 @@ export function ScrollableTabStrip({
 function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
   return (
     <ScrollableTabStrip
-      className={cn(
-        "mx-auto w-fit max-w-full rounded-full bg-secondary/75 sm:mx-0",
-        className,
-      )}
+      className={cn("mx-auto w-fit max-w-full rounded-full bg-secondary/75 sm:mx-0", className)}
       listClassName="p-0"
     >
       <TabsPrimitive.List
@@ -159,7 +156,10 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
 
 function TabsContent({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.Content>) {
   return (
-    <TabsPrimitive.Content className={cn("mt-3 focus-visible:outline-none", className)} {...props} />
+    <TabsPrimitive.Content
+      className={cn("mt-3 focus-visible:outline-none", className)}
+      {...props}
+    />
   );
 }
 

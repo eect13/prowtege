@@ -73,8 +73,22 @@ function fixture(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash — Operating", type: "asset", bankId: "bank-op", system: true },
-      { id: "acc-pay", code: "1010", name: "Cash — Payroll", type: "asset", bankId: "bank-pay", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash — Operating",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
+      {
+        id: "acc-pay",
+        code: "1010",
+        name: "Cash — Payroll",
+        type: "asset",
+        bankId: "bank-pay",
+        system: true,
+      },
       { id: "acc-ar", code: "1200", name: "Accounts Receivable", type: "asset", system: true },
       { id: "acc-ap", code: "2000", name: "Accounts Payable", type: "liability", system: true },
       { id: "acc-eq", code: "3000", name: "Opening Balance Equity", type: "equity", system: true },
@@ -108,8 +122,33 @@ function fixture(): FinanceData {
         ],
       },
     ],
-    customers: [{ id: "cust-1", name: "Harbor Buyer", contact: "", email: "", phone: "", address: "", terms: "", notes: "", sortOrder: 0 }],
-    vendors: [{ id: "vend-1", name: "Meralco", contact: "", email: "", phone: "", address: "", terms: "", notes: "", accountNumber: "", sortOrder: 0 }],
+    customers: [
+      {
+        id: "cust-1",
+        name: "Harbor Buyer",
+        contact: "",
+        email: "",
+        phone: "",
+        address: "",
+        terms: "",
+        notes: "",
+        sortOrder: 0,
+      },
+    ],
+    vendors: [
+      {
+        id: "vend-1",
+        name: "Meralco",
+        contact: "",
+        email: "",
+        phone: "",
+        address: "",
+        terms: "",
+        notes: "",
+        accountNumber: "",
+        sortOrder: 0,
+      },
+    ],
     employees: [
       {
         id: "emp-1",
@@ -161,11 +200,16 @@ describe("Phase 2 — statutory payroll edits & semi-monthly runs", () => {
     assert.equal(updatedChk.checkNumber, "9001");
     const updatedJournal = data.journals.find((j) => j.id === chk.journalId)!;
     assert.equal(updatedJournal.lines.length, origJournal.lines.length);
-    assert.ok(updatedJournal.lines.some((l) => l.accountId === "acc-op" && l.credit === chk.amount));
+    assert.ok(
+      updatedJournal.lines.some((l) => l.accountId === "acc-op" && l.credit === chk.amount),
+    );
     assert.ok(!updatedJournal.lines.some((l) => l.accountId === "acc-pay" && l.credit > 0));
 
     // Changing net amount directly on a split payroll check is blocked cleanly.
-    assert.throws(() => updateCheck(data, chk.id, { amount: chk.amount + 100 }), /split payroll check/);
+    assert.throws(
+      () => updateCheck(data, chk.id, { amount: chk.amount + 100 }),
+      /split payroll check/,
+    );
   });
 
   it("allows 1st-half and 2nd-half semi-monthly Pay all runs while blocking same-half duplicates", () => {
@@ -174,7 +218,10 @@ describe("Phase 2 — statutory payroll edits & semi-monthly runs", () => {
     assert.equal(run1.posted, 1);
     data = run1.data;
 
-    assert.throws(() => payEmployees(data, { date: "2026-09-10", bankId: "bank-pay" }), /already has paychecks/);
+    assert.throws(
+      () => payEmployees(data, { date: "2026-09-10", bankId: "bank-pay" }),
+      /already has paychecks/,
+    );
 
     const run2 = payEmployees(data, { date: "2026-09-30", bankId: "bank-pay" });
     assert.equal(run2.posted, 1);
@@ -185,7 +232,13 @@ describe("Phase 2 — statutory payroll edits & semi-monthly runs", () => {
 describe("Phase 2 — year-archive, reconcile & reversal-dated voids", () => {
   it("keeps bookBalanceOn equal to GL bankBookBalance after packing closed year and preserves cross-year payments", () => {
     let data = fixture();
-    data = addExpense(data, { bankId: "bank-op", date: "2025-06-10", amount: 15_000_00, accountId: "acc-opex", memo: "2025 rent" });
+    data = addExpense(data, {
+      bankId: "bank-op",
+      date: "2025-06-10",
+      amount: 15_000_00,
+      accountId: "acc-opex",
+      memo: "2025 rent",
+    });
     // Cross-year invoice: dated Dec 2025, paid Jan 2026.
     data = createInvoice(data, {
       customerId: "cust-1",
@@ -196,7 +249,12 @@ describe("Phase 2 — year-archive, reconcile & reversal-dated voids", () => {
       notes: "",
     });
     const inv = data.invoices.at(-1)!;
-    data = recordInvoicePayment(data, { invoiceId: inv.id, bankId: "bank-op", date: "2026-01-08", amount: 10_000_00 });
+    data = recordInvoicePayment(data, {
+      invoiceId: inv.id,
+      bankId: "bank-op",
+      date: "2026-01-08",
+      amount: 10_000_00,
+    });
 
     // Cross-year bill: dated Dec 2025, paid Jan 2026.
     data = createBill(data, {
@@ -210,7 +268,12 @@ describe("Phase 2 — year-archive, reconcile & reversal-dated voids", () => {
       taxRate: 0,
     });
     const bill = data.bills.at(-1)!;
-    data = payBill(data, { billId: bill.id, bankId: "bank-op", date: "2026-01-10", amount: 4_000_00 });
+    data = payBill(data, {
+      billId: bill.id,
+      bankId: "bank-op",
+      date: "2026-01-10",
+      amount: 4_000_00,
+    });
 
     data = updateSettings(data, { closedThrough: "2025-12-31" });
     const packed = archiveClosedYear(data, "2025-12-31");
@@ -221,27 +284,49 @@ describe("Phase 2 — year-archive, reconcile & reversal-dated voids", () => {
     assert.ok(packed.data.bills.some((b) => b.id === bill.id));
 
     // GL and cashBook must match after packing.
-    assert.equal(bookBalanceOn(packed.data, "bank-op", "2026-01-31"), bankBookBalance(packed.data, "bank-op", "2026-01-31"));
-    assert.equal(bookBalanceOn(packed.data, "bank-pay", "2026-01-31"), bankBookBalance(packed.data, "bank-pay", "2026-01-31"));
+    assert.equal(
+      bookBalanceOn(packed.data, "bank-op", "2026-01-31"),
+      bankBookBalance(packed.data, "bank-op", "2026-01-31"),
+    );
+    assert.equal(
+      bookBalanceOn(packed.data, "bank-pay", "2026-01-31"),
+      bankBookBalance(packed.data, "bank-pay", "2026-01-31"),
+    );
     assertTbBalanced(packed.data);
   });
 
   it("undoLastRecon targets chronologically newest statement even after restoreClosedYear", () => {
     let data = fixture();
-    data = addDeposit(data, { bankId: "bank-op", date: "2025-03-01", amount: 5_000_00, memo: "Mar" });
+    data = addDeposit(data, {
+      bankId: "bank-op",
+      date: "2025-03-01",
+      amount: 5_000_00,
+      memo: "Mar",
+    });
     const marBook = bookBalanceOn(data, "bank-op", "2025-03-31");
     data = finishRecon(data, {
       bankId: "bank-op",
       statementDate: "2025-03-31",
       statementEnding: marBook,
-      lines: cashBook(data, "bank-op", { dateTo: "2025-03-31" }).lines.map((l) => ({ kind: l.kind, sourceId: l.sourceId })),
+      lines: cashBook(data, "bank-op", { dateTo: "2025-03-31" }).lines.map((l) => ({
+        kind: l.kind,
+        sourceId: l.sourceId,
+      })),
     });
     data = updateSettings(data, { closedThrough: "2025-12-31" });
     const packed = archiveClosedYear(data, "2025-12-31");
 
-    let hot = addDeposit(packed.data, { bankId: "bank-op", date: "2026-02-01", amount: 2_000_00, memo: "Feb" });
+    let hot = addDeposit(packed.data, {
+      bankId: "bank-op",
+      date: "2026-02-01",
+      amount: 2_000_00,
+      memo: "Feb",
+    });
     const febBook = bookBalanceOn(hot, "bank-op", "2026-02-28");
-    const febLine = cashBook(hot, "bank-op", { dateFrom: "2026-02-01", dateTo: "2026-02-28" }).lines.find((l) => l.party === "Feb")!;
+    const febLine = cashBook(hot, "bank-op", {
+      dateFrom: "2026-02-01",
+      dateTo: "2026-02-28",
+    }).lines.find((l) => l.party === "Feb")!;
     hot = finishRecon(hot, {
       bankId: "bank-op",
       statementDate: "2026-02-28",
@@ -271,10 +356,19 @@ describe("Phase 2 — year-archive, reconcile & reversal-dated voids", () => {
     data = setCheckStatus(data, chk.id, "voided", "2026-02-05");
 
     // As of Jan 31, the check was not yet voided.
-    assert.equal(bookBalanceOn(data, "bank-op", "2026-01-31"), bankBookBalance(data, "bank-op", "2026-01-31"));
+    assert.equal(
+      bookBalanceOn(data, "bank-op", "2026-01-31"),
+      bankBookBalance(data, "bank-op", "2026-01-31"),
+    );
     // As of Feb 28, both original and void reversal have posted; unclearedLines must not include voided check.
-    assert.equal(bookBalanceOn(data, "bank-op", "2026-02-28"), bankBookBalance(data, "bank-op", "2026-02-28"));
-    assert.equal(unclearedLines(data, "bank-op", "2026-02-28").some((l) => l.sourceId === chk.id), false);
+    assert.equal(
+      bookBalanceOn(data, "bank-op", "2026-02-28"),
+      bankBookBalance(data, "bank-op", "2026-02-28"),
+    );
+    assert.equal(
+      unclearedLines(data, "bank-op", "2026-02-28").some((l) => l.sourceId === chk.id),
+      false,
+    );
     // Feb-filtered cashBook starts from Jan 31 balance and adds the Feb 5 reversal line.
     const feb = cashBook(data, "bank-op", { dateFrom: "2026-02-01", dateTo: "2026-02-28" });
     assert.equal(feb.opening, bankBookBalance(data, "bank-op", "2026-01-31"));
@@ -299,7 +393,13 @@ describe("Phase 2 — period locks, closed-period override & recon locks", () =>
       accountId: "acc-opex",
     });
     const chk = data.checks.at(-1)!;
-    data = transferBanks(data, { date: "2026-01-20", fromId: "bank-op", toId: "bank-pay", amount: 2_000_00, memo: "Xfer" });
+    data = transferBanks(data, {
+      date: "2026-01-20",
+      fromId: "bank-op",
+      toId: "bank-pay",
+      amount: 2_000_00,
+      memo: "Xfer",
+    });
     const xfer = data.journals.at(-1)!;
     // Reconcile Operating leg of the transfer on 2026-01-31.
     const janEnd = bookBalanceOn(data, "bank-op", "2026-01-31");
@@ -327,14 +427,28 @@ describe("Phase 2 — period locks, closed-period override & recon locks", () =>
     data = updateSettings(data, { closedThrough: "2026-02-28" });
 
     // Closed-period edits are blocked by default.
-    assert.throws(() => updateCheck(data, febChk.id, { memo: "Edited" }), /closed through 2026-02-28/);
-    assert.throws(() => updateJournalEntry(data, xfer.id, { description: "Edited xfer" }), /reconciled/i);
-    assert.throws(() => rescheduleCashLine(data, { kind: "check", sourceId: febChk.id, date: "2026-03-05" }), /closed through/);
+    assert.throws(
+      () => updateCheck(data, febChk.id, { memo: "Edited" }),
+      /closed through 2026-02-28/,
+    );
+    assert.throws(
+      () => updateJournalEntry(data, xfer.id, { description: "Edited xfer" }),
+      /reconciled/i,
+    );
+    assert.throws(
+      () => rescheduleCashLine(data, { kind: "check", sourceId: febChk.id, date: "2026-03-05" }),
+      /closed through/,
+    );
     assert.throws(() => removeCheck(data, febChk.id), /closed through/);
 
     // Reconciled transfer leg is blocked even via kind: "journal".
     assert.throws(
-      () => rescheduleCashLine(data, { kind: rescheduleKind("transfer")!, sourceId: xfer.id, date: "2026-03-05" }),
+      () =>
+        rescheduleCashLine(data, {
+          kind: rescheduleKind("transfer")!,
+          sourceId: xfer.id,
+          date: "2026-03-05",
+        }),
       /reconciled/i,
     );
 
@@ -347,7 +461,8 @@ describe("Phase 2 — period locks, closed-period override & recon locks", () =>
     // Reconciled lines remain strictly locked even when closed-period override is active.
     assert.throws(() => updateCheck(unlocked, chk.id, { memo: "Should fail" }), /reconciled/i);
     assert.throws(
-      () => rescheduleCashLine(unlocked, { kind: "journal", sourceId: xfer.id, date: "2026-03-05" }),
+      () =>
+        rescheduleCashLine(unlocked, { kind: "journal", sourceId: xfer.id, date: "2026-03-05" }),
       /reconciled/i,
     );
 
@@ -361,7 +476,12 @@ describe("Phase 2 — period locks, closed-period override & recon locks", () =>
       notes: "",
     });
     const invId = invBooks.invoices.at(-1)!.id;
-    invBooks = recordInvoicePayment(invBooks, { invoiceId: invId, bankId: "bank-op", date: "2026-09-05", amount: 1_000_00 });
+    invBooks = recordInvoicePayment(invBooks, {
+      invoiceId: invId,
+      bankId: "bank-op",
+      date: "2026-09-05",
+      amount: 1_000_00,
+    });
     invBooks = voidInvoice(invBooks, invId, "2026-09-06");
     const voidedRcpt = invBooks.receipts.find((r) => r.invoiceId === invId)!;
     assert.equal(voidedRcpt.status, "void");
@@ -383,13 +503,34 @@ describe("Phase 2 — mergeBooks, statements, party history, forecast & rounding
     });
     const inv = local.invoices[0]!;
     local.closeHistory = [
-      { through: "2026-01-31", closedAt: 1, journalId: "j1", packetPrinted: true, banks: [], ar: 0, ap: 0, tbDebit: 0, tbCredit: 0 },
+      {
+        through: "2026-01-31",
+        closedAt: 1,
+        journalId: "j1",
+        packetPrinted: true,
+        banks: [],
+        ar: 0,
+        ap: 0,
+        tbDebit: 0,
+        tbCredit: 0,
+      },
     ];
 
     const incoming = structuredClone(local);
     // Incoming has a payment on the shared invoice + a duplicate closeHistory + an extra closeHistory + a duplicate code 4000 account.
-    const withPay = recordInvoicePayment(incoming, { invoiceId: inv.id, bankId: "bank-op", date: "2026-03-05", amount: 5_000_00 });
-    withPay.accounts.push({ id: "acc-sales-dup", code: "4000", name: "Sales Dup", type: "income", system: false });
+    const withPay = recordInvoicePayment(incoming, {
+      invoiceId: inv.id,
+      bankId: "bank-op",
+      date: "2026-03-05",
+      amount: 5_000_00,
+    });
+    withPay.accounts.push({
+      id: "acc-sales-dup",
+      code: "4000",
+      name: "Sales Dup",
+      type: "income",
+      system: false,
+    });
     withPay.closeHistory.push({
       through: "2026-02-28",
       closedAt: 2,
@@ -434,7 +575,12 @@ describe("Phase 2 — mergeBooks, statements, party history, forecast & rounding
       taxRate: 0,
     });
     const bill = data.bills[0]!;
-    data = payBill(data, { billId: bill.id, bankId: "bank-op", date: "2026-09-05", amount: 2_000_00 });
+    data = payBill(data, {
+      billId: bill.id,
+      bankId: "bank-op",
+      date: "2026-09-05",
+      amount: 2_000_00,
+    });
     data = issueCheck(data, {
       bankId: "bank-op",
       vendorId: "vend-1",
@@ -475,13 +621,32 @@ describe("Phase 2 — mergeBooks, statements, party history, forecast & rounding
       notes: "",
     });
     const draft = data.invoices.at(-1)!;
-    assert.throws(() => recordInvoicePayment(data, { invoiceId: draft.id, bankId: "bank-op", date: "2026-09-11", amount: 1_000_00 }), /draft/);
+    assert.throws(
+      () =>
+        recordInvoicePayment(data, {
+          invoiceId: draft.id,
+          bankId: "bank-op",
+          date: "2026-09-11",
+          amount: 1_000_00,
+        }),
+      /draft/,
+    );
     data = updateInvoiceRecord(data, draft.id, { status: "sent" });
-    data = recordInvoicePayment(data, { invoiceId: draft.id, bankId: "bank-op", date: "2026-09-11", amount: 1_000_00 });
+    data = recordInvoicePayment(data, {
+      invoiceId: draft.id,
+      bankId: "bank-op",
+      date: "2026-09-11",
+      amount: 1_000_00,
+    });
     assert.equal(data.invoices.find((i) => i.id === draft.id)?.status, "paid");
 
     // addBank must not collide with existing asset account codes; linked -SK blocks parent delete.
-    const withBank3 = addBank(data, { name: "UnionBank", nickname: "Union", accountNumber: "99", openingBalance: 0 });
+    const withBank3 = addBank(data, {
+      name: "UnionBank",
+      nickname: "Union",
+      accountNumber: "99",
+      openingBalance: 0,
+    });
     const codes = withBank3.accounts.map((a) => a.code);
     assert.equal(new Set(codes).size, codes.length);
     const parentBankId = withBank3.banks.find((b) => !b.isSafekeeping)!.id;
@@ -509,8 +674,20 @@ describe("Phase 2 — mergeBooks, statements, party history, forecast & rounding
     const cpf = computeSgCpfForPeriod(125, "semimonthly");
     assert.equal(cpf.total, cpf.ee + cpf.er);
 
-    let payBooks = payEmployee(fixture(), { employeeId: "emp-1", amount: 2_250_000, date: "2026-03-15", bankId: "bank-pay", statutory: true });
-    payBooks = payEmployee(payBooks, { employeeId: "emp-1", amount: 2_250_000, date: "2026-09-15", bankId: "bank-pay", statutory: true });
+    let payBooks = payEmployee(fixture(), {
+      employeeId: "emp-1",
+      amount: 2_250_000,
+      date: "2026-03-15",
+      bankId: "bank-pay",
+      statutory: true,
+    });
+    payBooks = payEmployee(payBooks, {
+      employeeId: "emp-1",
+      amount: 2_250_000,
+      date: "2026-09-15",
+      bankId: "bank-pay",
+      statutory: true,
+    });
     const midYear = estimate13thMonth(payBooks, payBooks.employees[0]!, 2026, "2026-06-30");
     assert.equal(midYear.postedGross, 2_250_000);
   });

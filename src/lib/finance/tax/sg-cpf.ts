@@ -1,6 +1,11 @@
 import { monthlyFromPeriod, periodShare } from "./ph-payroll";
 import { postedEmployeePays, wageBasesForBooks } from "./payroll-posts";
-import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "../types";
+import {
+  resolveStatutoryToggles,
+  type FinanceData,
+  type PayPeriod,
+  type StatutoryToggles,
+} from "../types";
 
 /**
  * Singapore CPF employee/employer estimate stub.
@@ -23,8 +28,14 @@ export type SgCpfParts = {
 
 export type SgStatutorySelection = Partial<Pick<StatutoryToggles, "sgCpfEe" | "sgCpfEr">>;
 
-export function computeSgCpf(monthlyOrdinaryCents: number, items?: SgStatutorySelection): SgCpfParts {
-  const ordinaryWage = Math.min(SG_OW_CEILING_MONTHLY, Math.max(0, Math.round(monthlyOrdinaryCents)));
+export function computeSgCpf(
+  monthlyOrdinaryCents: number,
+  items?: SgStatutorySelection,
+): SgCpfParts {
+  const ordinaryWage = Math.min(
+    SG_OW_CEILING_MONTHLY,
+    Math.max(0, Math.round(monthlyOrdinaryCents)),
+  );
   const eeOn = items?.sgCpfEe ?? true;
   const erOn = items?.sgCpfEr ?? true;
   let eeRaw = 0;
@@ -149,7 +160,11 @@ export function sgCpfRows(data: FinanceData, year: number, asOf?: string): SgCpf
   return rows;
 }
 
-export function sgCpfCsvRows(data: FinanceData, year: number, asOf?: string): Array<Record<string, string | number>> {
+export function sgCpfCsvRows(
+  data: FinanceData,
+  year: number,
+  asOf?: string,
+): Array<Record<string, string | number>> {
   return sgCpfRows(data, year, asOf).map((r) => ({
     Year: year,
     Employee: r.name,

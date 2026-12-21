@@ -78,10 +78,9 @@ export const FinanceDataEnvelopeSchema = z
     registerOrder: PlainObjectSchema.optional(),
     nextNumbers: PlainObjectSchema.optional(),
   })
-  .refine(
-    (obj) => RECOGNIZED_BOOKS_CORE_KEYS.some((key) => obj[key] !== undefined),
-    { message: "Missing company ledger structure" },
-  );
+  .refine((obj) => RECOGNIZED_BOOKS_CORE_KEYS.some((key) => obj[key] !== undefined), {
+    message: "Missing company ledger structure",
+  });
 
 export const COMPANY_FILE_KINDS = ["finance-manager-company", "prowtege-company"] as const;
 export const WORKSPACE_BACKUP_KINDS = [
@@ -203,7 +202,10 @@ export function validateYearArchiveJson(raw: unknown) {
     throw new Error("That is not a packed year file.");
   }
   const obj = clean as Record<string, unknown>;
-  if (typeof obj.kind !== "string" || !(YEAR_ARCHIVE_KINDS as readonly string[]).includes(obj.kind)) {
+  if (
+    typeof obj.kind !== "string" ||
+    !(YEAR_ARCHIVE_KINDS as readonly string[]).includes(obj.kind)
+  ) {
     throw new Error("That is not a packed year file.");
   }
   if (typeof obj.through !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(obj.through)) {

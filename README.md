@@ -11,7 +11,7 @@
 [![Website](https://img.shields.io/badge/website-live-243542?style=flat-square)](https://eect13.github.io/prowtege/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1f7a53?style=flat-square)](LICENSE)
 
-[**Product Website**](https://eect13.github.io/prowtege/) · [**Try Live Web Demo**](https://eect13.github.io/prowtege/app/) · [**Download v5.9.0**](https://github.com/eect13/prowtege/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Android Signing Guide**](docs/ANDROID-SIGNING.md)
+[**Product Website**](https://eect13.github.io/prowtege/) · [**Try Live Web Demo**](https://eect13.github.io/prowtege/app/) · [**Download v5.10.0**](https://github.com/eect13/prowtege/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Android Signing Guide**](docs/ANDROID-SIGNING.md)
 
 </div>
 
@@ -34,33 +34,33 @@ It ships with **Pacific Harbor Trading**, a realistic **5-year Philippine sample
 
 ## Screenshots
 
-| Treasury Desk (Light) | Treasury Desk (Dark) |
-| --- | --- |
+| Treasury Desk (Light)                             | Treasury Desk (Dark)                                  |
+| ------------------------------------------------- | ----------------------------------------------------- |
 | ![Treasury Desk Light](docs/screenshots/desk.png) | ![Treasury Desk Dark](docs/screenshots/desk-dark.png) |
 
-| Bank Register | Daily Bank Balance Forecast |
-| --- | --- |
+| Bank Register                                   | Daily Bank Balance Forecast                           |
+| ----------------------------------------------- | ----------------------------------------------------- |
 | ![Bank Register](docs/screenshots/register.png) | ![Daily Bank Forecast](docs/screenshots/forecast.png) |
 
-| Reports & Balance Sheet | Books → Close |
-| --- | --- |
+| Reports & Balance Sheet                  | Books → Close                              |
+| ---------------------------------------- | ------------------------------------------ |
 | ![Reports](docs/screenshots/reports.png) | ![Books Close](docs/screenshots/close.png) |
 
-| Tax Formula Autochecker | Mobile Responsive |
-| --- | --- |
+| Tax Formula Autochecker                          | Mobile Responsive                               |
+| ------------------------------------------------ | ----------------------------------------------- |
 | ![Tax Autochecker](docs/screenshots/options.png) | ![Mobile Desk](docs/screenshots/desk-phone.png) |
 
-## Download Latest Release (`v5.9.0`)
+## Download Latest Release (`v5.10.0`)
 
 Prebuilt offline installers and release-signed Android packages are published on [GitHub Releases](https://github.com/eect13/prowtege/releases/latest):
 
-| Platform | Artifact | Notes |
-| --- | --- | --- |
-| **Windows (NSIS)** | `Prowtege_5.9.0_x64-setup.exe` | Recommended one-click installer (bundles WebView2 + Start Menu/Desktop shortcuts) |
-| **Windows (MSI)** | `Prowtege_5.9.0_x64_en-US.msi` | Standard Windows MSI package |
-| **Android (APK)** | `prowtege-v5.9.0-arm64-release.apk` | Release-signed ARM64 APK for direct sideloading |
-| **Android (AAB)** | `prowtege-v5.9.0-release.aab` | Release-signed Google Play App Bundle |
-| **Static Web** | `builds/web/` | Built locally via `npm run deploy:web`, served with `node builds/web/serve.mjs` |
+| Platform           | Artifact                             | Notes                                                                             |
+| ------------------ | ------------------------------------ | --------------------------------------------------------------------------------- |
+| **Windows (NSIS)** | `Prowtege_5.10.0_x64-setup.exe`      | Recommended one-click installer (bundles WebView2 + Start Menu/Desktop shortcuts) |
+| **Windows (MSI)**  | `Prowtege_5.10.0_x64_en-US.msi`      | Standard Windows MSI package                                                      |
+| **Android (APK)**  | `prowtege-v5.10.0-arm64-release.apk` | Release-signed ARM64 APK for direct sideloading                                   |
+| **Android (AAB)**  | `prowtege-v5.10.0-release.aab`       | Release-signed Google Play App Bundle                                             |
+| **Static Web**     | `builds/web/`                        | Built locally via `npm run deploy:web`, served with `node builds/web/serve.mjs`   |
 
 ## Project Structure & Build Launchers
 
@@ -81,18 +81,18 @@ Prowtege/
 └── src-tauri/                 # Rust SQLite WAL engine & Tauri 2 desktop/Android shell
 ```
 
-| Target | Command / Double-click | Output (`builds/`) |
-| --- | --- | --- |
-| **Windows Installer** | `build-windows.bat` or `node scripts/deploy.mjs` | `builds/windows/Prowtege_{ver}_x64-setup.exe` & `.msi` |
-| **Android APK & AAB** | `build-android.bat` or `node scripts/pack-android.mjs` | `builds/android/prowtege-v{ver}-arm64-release.apk` & `.aab` |
-| **Android Signing Setup** | `deploy\android\setup-signing.bat` or `node scripts/setup-android-signing.mjs` | Permanent PKCS12 keystore in `%USERPROFILE%\.prowtege-signing\` |
-| **1-Click Local Web Preview** | `preview-web.bat` or `npm run preview:web` | Auto-builds if needed, picks free port (`4173+`), opens browser (`--lan` for phone Wi-Fi) |
-| **Static Web Pack** | `deploy\web\build-web.bat` or `node scripts/pack-web.mjs` | `builds/web/` (serve via `deploy\web\serve-web.bat`) |
-| **Dev Desktop** | `deploy\windows\setup-desktop.bat` or `npm run desktop` | Opens live Tauri desktop window |
+| Target                        | Command / Double-click                                                         | Output (`builds/`)                                                                        |
+| ----------------------------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------- |
+| **Windows Installer**         | `build-windows.bat` or `node scripts/deploy.mjs`                               | `builds/windows/Prowtege_{ver}_x64-setup.exe` & `.msi`                                    |
+| **Android APK & AAB**         | `build-android.bat` or `node scripts/pack-android.mjs`                         | `builds/android/prowtege-v{ver}-arm64-release.apk` & `.aab`                               |
+| **Android Signing Setup**     | `deploy\android\setup-signing.bat` or `node scripts/setup-android-signing.mjs` | Permanent PKCS12 keystore in `%USERPROFILE%\.prowtege-signing\`                           |
+| **1-Click Local Web Preview** | `preview-web.bat` or `npm run preview:web`                                     | Auto-builds if needed, picks free port (`4173+`), opens browser (`--lan` for phone Wi-Fi) |
+| **Static Web Pack**           | `deploy\web\build-web.bat` or `node scripts/pack-web.mjs`                      | `builds/web/` (serve via `deploy\web\serve-web.bat`)                                      |
+| **Dev Desktop**               | `deploy\windows\setup-desktop.bat` or `npm run desktop`                        | Opens live Tauri desktop window                                                           |
 
 ### Prerequisites
 
-- **Windows:** [Node.js 22 LTS](https://nodejs.org), Rust toolchain (`rustup`), and [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (*Desktop development with C++*).
+- **Windows:** [Node.js 22 LTS](https://nodejs.org), Rust toolchain (`rustup`), and [Visual Studio Build Tools](https://visualstudio.microsoft.com/visual-cpp-build-tools/) (_Desktop development with C++_).
 - **Android:** Node 22, Rust (`aarch64-linux-android`), JDK 17 (Microsoft OpenJDK 17 or Temurin 17), and Android Studio SDK + NDK.
 
 ## Verification

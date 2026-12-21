@@ -123,7 +123,14 @@ describe("Phase 5 property-based accounting invariants", () => {
           date,
           dueDate,
           status: step % 5 === 0 ? "draft" : "sent",
-          lines: [{ id: `l-${step}`, description: `Item ${step}`, quantity: 1 + (step % 3), unitPrice: cents(50, 800) }],
+          lines: [
+            {
+              id: `l-${step}`,
+              description: `Item ${step}`,
+              quantity: 1 + (step % 3),
+              unitPrice: cents(50, 800),
+            },
+          ],
         });
         applied += 1;
       } else if (op === 2) {
@@ -185,7 +192,14 @@ describe("Phase 5 property-based accounting invariants", () => {
           customerId: customer.id,
           date,
           method: "cash",
-          lines: [{ id: `cs-${step}`, description: `Cash sale ${step}`, quantity: 1, unitPrice: cents(30, 500) }],
+          lines: [
+            {
+              id: `cs-${step}`,
+              description: `Cash sale ${step}`,
+              quantity: 1,
+              unitPrice: cents(30, 500),
+            },
+          ],
         });
         applied += 1;
       } else if (op === 8) {
@@ -215,7 +229,12 @@ describe("Phase 5 property-based accounting invariants", () => {
           data = setCheckStatus(data, chk.id, step % 2 === 0 ? "cleared" : "voided", date);
           applied += 1;
         } else {
-          data = addDeposit(data, { bankId: bank.id, date, amount: cents(50, 600), memo: `Dep ${step}` });
+          data = addDeposit(data, {
+            bankId: bank.id,
+            date,
+            amount: cents(50, 600),
+            memo: `Dep ${step}`,
+          });
           applied += 1;
         }
       } else {

@@ -30,6 +30,7 @@ export function methodRefLabel(method: ReceiptMethod): string {
 }
 
 export function parseMethod(value: unknown): ReceiptMethod {
-  if (value === "check" || value === "card" || value === "echeck" || value === "other") return value;
+  if (value === "check" || value === "card" || value === "echeck" || value === "other")
+    return value;
   return "cash";
 }

@@ -30,8 +30,22 @@ function bareBooks(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash Op", type: "asset", bankId: "bank-op", system: true },
-      { id: "acc-rs", code: "1010", name: "Cash Rs", type: "asset", bankId: "bank-rs", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash Op",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
+      {
+        id: "acc-rs",
+        code: "1010",
+        name: "Cash Rs",
+        type: "asset",
+        bankId: "bank-rs",
+        system: true,
+      },
       { id: "acc-eq", code: "3000", name: "Equity", type: "equity", system: true },
     ],
     journals: [

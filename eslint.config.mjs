@@ -55,10 +55,9 @@ export default tseslint.config(
       "react-hooks/gating": "off",
       "react-hooks/incompatible-library": "off",
       "react-hooks/unsupported-syntax": "off",
-      "react-refresh/only-export-components": [
-        "warn",
-        { allowConstantExport: true },
-      ],
+      // TanStack Router route files and shadcn/ui modules intentionally export
+      // helpers, hooks, and route descriptors alongside components.
+      "react-refresh/only-export-components": "off",
       "@typescript-eslint/no-unused-vars": [
         "warn",
         { argsIgnorePattern: "^_", varsIgnorePattern: "^_" },

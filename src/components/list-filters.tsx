@@ -4,7 +4,13 @@ import { DateInput } from "@/components/date-input";
 import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/tooltip";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { useGlobalPeriod } from "@/lib/period-store";
 import { datePresetRange, type DatePreset } from "@/lib/finance/register";
 import type { SortDir } from "@/lib/finance/sort";
@@ -89,7 +95,10 @@ export function listFiltersActiveCount({
   defaultPreset: DatePreset;
   selects: FilterSelect[];
 }) {
-  return (dateOn && datePreset !== defaultPreset ? 1 : 0) + selects.filter((select) => select.value !== (select.defaultValue ?? "all")).length;
+  return (
+    (dateOn && datePreset !== defaultPreset ? 1 : 0) +
+    selects.filter((select) => select.value !== (select.defaultValue ?? "all")).length
+  );
 }
 
 /** Filter controls only — used inside a phone bottom sheet or a desktop popover body. */
@@ -131,7 +140,9 @@ export function ListFiltersPanel({
     <div className={cn("grid gap-3", className)}>
       {dateOn ? (
         <div className="grid gap-2">
-          <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">Dates</p>
+          <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+            Dates
+          </p>
           <div className="grid grid-cols-2 gap-1.5" role="group" aria-label="Date range">
             <Button
               type="button"
@@ -200,7 +211,9 @@ export function ListFiltersPanel({
       ) : null}
       {selects.map((select) => (
         <div key={select.label} className="grid gap-1.5">
-          <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">{select.label}</p>
+          <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+            {select.label}
+          </p>
           <Select value={select.value} onValueChange={select.onChange}>
             <SelectTrigger className="h-11 min-h-11" aria-label={select.label}>
               <SelectValue placeholder={select.label} />
@@ -218,7 +231,9 @@ export function ListFiltersPanel({
       {extra}
       {sortValue && sortOptions && onSort ? (
         <div className="grid gap-1.5">
-          <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">Sort</p>
+          <p className="text-[0.65rem] font-medium uppercase tracking-wider text-muted-foreground">
+            Sort
+          </p>
           <Select value={sortValue} onValueChange={onSort}>
             <SelectTrigger className="h-11 min-h-11" aria-label="Sort">
               <SelectValue placeholder="Sort" />
@@ -318,11 +333,7 @@ export function ListFilters({
     <Popover>
       <Tip label="Filter by date range and type (click column headers to sort)">
         <PopoverTrigger asChild>
-          <Button
-            variant="outline"
-            className="h-11 min-h-11 justify-center"
-            aria-label="Filters"
-          >
+          <Button variant="outline" className="h-11 min-h-11 justify-center" aria-label="Filters">
             <Filter />
             <span>Filters</span>
             {active ? (
@@ -333,7 +344,11 @@ export function ListFilters({
           </Button>
         </PopoverTrigger>
       </Tip>
-      <PopoverContent className="w-[min(22rem,calc(100vw-24px))]" align="end" floatTitle="Filters & sort">
+      <PopoverContent
+        className="w-[min(22rem,calc(100vw-24px))]"
+        align="end"
+        floatTitle="Filters & sort"
+      >
         {panel}
       </PopoverContent>
     </Popover>

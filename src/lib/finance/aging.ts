@@ -54,7 +54,9 @@ export function arAging(data: FinanceData, asOf = todayIso()): AgingRow[] {
       amount,
     });
   }
-  return rows.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.number.localeCompare(b.number));
+  return rows.sort(
+    (a, b) => a.dueDate.localeCompare(b.dueDate) || a.number.localeCompare(b.number),
+  );
 }
 
 export function apAging(data: FinanceData, asOf = todayIso()): AgingRow[] {
@@ -76,7 +78,9 @@ export function apAging(data: FinanceData, asOf = todayIso()): AgingRow[] {
       amount,
     });
   }
-  return rows.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.number.localeCompare(b.number));
+  return rows.sort(
+    (a, b) => a.dueDate.localeCompare(b.dueDate) || a.number.localeCompare(b.number),
+  );
 }
 
 export function agingTotals(rows: AgingRow[]): Record<AgeBucket, number> {

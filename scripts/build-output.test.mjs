@@ -40,7 +40,10 @@ test("archives an older differing file under archive/<name>-prev-YYYYMMDD-HHMM a
   writeFileSync(src, "newer");
   const r2 = publishBuildFile(src, out);
   assert.equal(r2.archived, join(out, "archive", "app-prev-20261004-0905-2.msi"));
-  assert.deepEqual(readdirSync(join(out, "archive")).sort(), ["app-prev-20261004-0905-2.msi", "app-prev-20261004-0905.msi"]);
+  assert.deepEqual(readdirSync(join(out, "archive")).sort(), [
+    "app-prev-20261004-0905-2.msi",
+    "app-prev-20261004-0905.msi",
+  ]);
 });
 
 test("an identical file is left alone (no archive copy)", () => {

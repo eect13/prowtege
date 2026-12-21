@@ -22,8 +22,20 @@ import {
 } from "../actions.ts";
 import { parseStrictAmountCents } from "../format.ts";
 import { bankDailyBalanceForecast, cashForecast } from "../forecast.ts";
-import { customerOpenBalance, safekeepingCash, spendableCash, totalCash, trialBalance, vendorOpenBalance } from "../ledger.ts";
-import { customerHistory, customerTotalSales, vendorHistory, vendorTotalSpend } from "../party-history.ts";
+import {
+  customerOpenBalance,
+  safekeepingCash,
+  spendableCash,
+  totalCash,
+  trialBalance,
+  vendorOpenBalance,
+} from "../ledger.ts";
+import {
+  customerHistory,
+  customerTotalSales,
+  vendorHistory,
+  vendorTotalSpend,
+} from "../party-history.ts";
 import { reconcileSnapshot } from "../reconcile.ts";
 import {
   cashLineTypeLabel,
@@ -74,9 +86,30 @@ function testBooks(): FinanceData {
       },
     ],
     accounts: [
-      { id: "acc-op", code: "1000", name: "Cash BDO", type: "asset", bankId: "bank-op", system: true },
-      { id: "acc-alt", code: "1010", name: "Cash RCBC", type: "asset", bankId: "bank-alt", system: true },
-      { id: "acc-sk", code: "1015", name: "Cash BDO-SK", type: "asset", bankId: "bank-sk", system: true },
+      {
+        id: "acc-op",
+        code: "1000",
+        name: "Cash BDO",
+        type: "asset",
+        bankId: "bank-op",
+        system: true,
+      },
+      {
+        id: "acc-alt",
+        code: "1010",
+        name: "Cash RCBC",
+        type: "asset",
+        bankId: "bank-alt",
+        system: true,
+      },
+      {
+        id: "acc-sk",
+        code: "1015",
+        name: "Cash BDO-SK",
+        type: "asset",
+        bankId: "bank-sk",
+        system: true,
+      },
       { id: "acc-ar", code: "1200", name: "Accounts Receivable", type: "asset", system: true },
       { id: "acc-ap", code: "2000", name: "Accounts Payable", type: "liability", system: true },
       { id: "acc-vat-out", code: "2200", name: "Output VAT", type: "liability", system: true },
@@ -100,7 +133,12 @@ function testBooks(): FinanceData {
         ],
       },
     ],
-    nextNumbers: { invoice: 1, bill: 1, receipt: 1, check: { "bank-op": 1001, "bank-alt": 2001, "bank-sk": 1 } },
+    nextNumbers: {
+      invoice: 1,
+      bill: 1,
+      receipt: 1,
+      check: { "bank-op": 1001, "bank-alt": 2001, "bank-sk": 1 },
+    },
   });
 }
 
@@ -328,14 +366,33 @@ describe("v5.8 integrity & honesty checks", () => {
     data = normalizeBooks({
       ...data,
       budgetItems: [
-        { id: "b-empty", name: "Blank Month Bug", kind: "inflow", amount: 50_000, startMonth: "", notes: "" },
-        { id: "b-future", name: "Future Budget", kind: "inflow", amount: 25_000, startMonth: "2026-12", notes: "" },
+        {
+          id: "b-empty",
+          name: "Blank Month Bug",
+          kind: "inflow",
+          amount: 50_000,
+          startMonth: "",
+          notes: "",
+        },
+        {
+          id: "b-future",
+          name: "Future Budget",
+          kind: "inflow",
+          amount: 25_000,
+          startMonth: "2026-12",
+          notes: "",
+        },
       ],
     });
     const points = cashForecast(data, 15, "2026-06-01");
     assert.ok(points.every((p) => p.inflows === 0));
 
-    data = addDeposit(data, { date: "2026-05-01", bankId: "bank-sk", amount: 20_000, memo: "Undeposited" });
+    data = addDeposit(data, {
+      date: "2026-05-01",
+      bankId: "bank-sk",
+      amount: 20_000,
+      memo: "Undeposited",
+    });
     assert.equal(spendableCash(data, "2026-04-30"), 150_000);
     assert.equal(safekeepingCash(data, "2026-04-30"), 0);
     assert.equal(totalCash(data, "2026-04-30"), 150_000);
@@ -345,7 +402,12 @@ describe("v5.8 integrity & honesty checks", () => {
 
   it("supports past start dates and 1–1825 day ranges in bankDailyBalanceForecast without 7–365 clamping", () => {
     let data = testBooks();
-    data = addDeposit(data, { date: "2025-11-10", bankId: "bank-op", amount: 25_000, memo: "Past deposit" });
+    data = addDeposit(data, {
+      date: "2025-11-10",
+      bankId: "bank-op",
+      amount: 25_000,
+      memo: "Past deposit",
+    });
 
     // Single-day historical inspection
     const oneDay = bankDailyBalanceForecast(data, 1, "2025-11-10", { includeSafekeeping: false });
@@ -355,7 +417,9 @@ describe("v5.8 integrity & honesty checks", () => {
     assert.equal(oneDay.rows[0]!.balances["bank-op"], 125_000);
 
     // Multi-year horizon (500 days > old 365 clamp)
-    const longRange = bankDailyBalanceForecast(data, 500, "2025-11-01", { includeSafekeeping: false });
+    const longRange = bankDailyBalanceForecast(data, 500, "2025-11-01", {
+      includeSafekeeping: false,
+    });
     assert.equal(longRange.days, 500);
     assert.equal(longRange.rows.length, 500);
     assert.equal(longRange.rows[0]!.balances["bank-op"], 100_000);
@@ -367,7 +431,12 @@ describe("v5.8 integrity & honesty checks", () => {
     let data = testBooks();
 
     // Positive adjustment (+₱150.00 -> statement ending 115,000 vs 100,000 opening)
-    const pos = postReconAdjustment(data, { bankId: "bank-op", date: "2026-03-31", amount: 15_000, kind: "discrepancy" });
+    const pos = postReconAdjustment(data, {
+      bankId: "bank-op",
+      date: "2026-03-31",
+      amount: 15_000,
+      kind: "discrepancy",
+    });
     data = finishRecon(pos.data, {
       bankId: "bank-op",
       statementDate: "2026-03-31",
@@ -376,7 +445,12 @@ describe("v5.8 integrity & honesty checks", () => {
     });
 
     // Negative adjustment (-₱50.00 -> statement ending 110,000 vs 115,000 beginning)
-    const neg = postReconAdjustment(data, { bankId: "bank-op", date: "2026-04-30", amount: -5_000, kind: "discrepancy" });
+    const neg = postReconAdjustment(data, {
+      bankId: "bank-op",
+      date: "2026-04-30",
+      amount: -5_000,
+      kind: "discrepancy",
+    });
     data = finishRecon(neg.data, {
       bankId: "bank-op",
       statementDate: "2026-04-30",

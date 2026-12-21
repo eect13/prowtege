@@ -1,10 +1,33 @@
-import { DEFAULT_SETTINGS, normalizeRegionalModules, normalizeRegisterCols, parseForecastDays, parseRecon, type ReconStatus } from "./types";
+import {
+  DEFAULT_SETTINGS,
+  normalizeRegionalModules,
+  normalizeRegisterCols,
+  parseForecastDays,
+  parseRecon,
+  type ReconStatus,
+} from "./types";
 import { parseDateFormat } from "./format";
 import { parseMethod } from "./methods";
 import { ensureRegisterOrder } from "./register";
 import { capAuditEvents } from "./audit-cap";
 import { stripDangerousKeys } from "./schemas";
-import type { Employee, PayType,  Account, AuditEvent, Bank, Bill, CheckRecord, CloseSnapshot, Customer, FinanceData, Invoice, JournalEntry, Receipt, ReconStatement, Vendor } from "./types";
+import type {
+  Employee,
+  PayType,
+  Account,
+  AuditEvent,
+  Bank,
+  Bill,
+  CheckRecord,
+  CloseSnapshot,
+  Customer,
+  FinanceData,
+  Invoice,
+  JournalEntry,
+  Receipt,
+  ReconStatement,
+  Vendor,
+} from "./types";
 
 function asArray<T>(value: unknown): T[] {
   return Array.isArray(value) ? (value as T[]) : [];
@@ -12,7 +35,8 @@ function asArray<T>(value: unknown): T[] {
 
 export function normalizeBooks(raw: unknown): FinanceData {
   const safeRaw = raw && typeof raw === "object" ? stripDangerousKeys(raw) : raw;
-  const p = (safeRaw && typeof safeRaw === "object" ? safeRaw : {}) as Partial<FinanceData> & Record<string, unknown>;
+  const p = (safeRaw && typeof safeRaw === "object" ? safeRaw : {}) as Partial<FinanceData> &
+    Record<string, unknown>;
   const rawSettings =
     p.settings && typeof p.settings === "object" && !Array.isArray(p.settings)
       ? (p.settings as unknown as Record<string, unknown>)
@@ -20,9 +44,17 @@ export function normalizeBooks(raw: unknown): FinanceData {
   const merged = { ...DEFAULT_SETTINGS, ...rawSettings };
   const font = Number(merged.registerFontSize);
   const decimals = Number(merged.decimalPlaces);
-  const regional = normalizeRegionalModules(merged as unknown as Record<string, unknown>, rawSettings);
+  const regional = normalizeRegionalModules(
+    merged as unknown as Record<string, unknown>,
+    rawSettings,
+  );
   const settings = {
     ...merged,
+    companyTaxId: typeof merged.companyTaxId === "string" ? merged.companyTaxId : "",
+    paymentInstructions:
+      typeof merged.paymentInstructions === "string" ? merged.paymentInstructions : "",
+    lastBackupExportedAt:
+      typeof merged.lastBackupExportedAt === "string" ? merged.lastBackupExportedAt : "",
     registerFontSize: Number.isFinite(font) ? Math.min(18, Math.max(10, Math.round(font))) : 12,
     registerColumns: normalizeRegisterCols(merged.registerColumns),
     closedThrough: typeof merged.closedThrough === "string" ? merged.closedThrough : "",
@@ -86,7 +118,9 @@ export function normalizeBooks(raw: unknown): FinanceData {
       ...(typeof r.postDate === "string" && r.postDate ? { postDate: r.postDate } : {}),
       ...(typeof r.issuingBank === "string" && r.issuingBank ? { issuingBank: r.issuingBank } : {}),
       ...(typeof r.accountId === "string" && r.accountId ? { accountId: r.accountId } : {}),
-      ...(typeof r.depositedDate === "string" && r.depositedDate ? { depositedDate: r.depositedDate } : {}),
+      ...(typeof r.depositedDate === "string" && r.depositedDate
+        ? { depositedDate: r.depositedDate }
+        : {}),
       sortOrder: typeof r.sortOrder === "number" ? r.sortOrder : i,
       recon,
       createdAt: typeof r.createdAt === "number" ? r.createdAt : i,
@@ -102,7 +136,9 @@ export function normalizeBooks(raw: unknown): FinanceData {
     return {
       ...c,
       recon,
-      ...(typeof c.taxRate === "number" && Number.isFinite(c.taxRate) ? { taxRate: c.taxRate } : {}),
+      ...(typeof c.taxRate === "number" && Number.isFinite(c.taxRate)
+        ? { taxRate: c.taxRate }
+        : {}),
       createdAt: typeof c.createdAt === "number" ? c.createdAt : i,
     };
   });
@@ -143,7 +179,9 @@ export function normalizeBooks(raw: unknown): FinanceData {
       ...j,
       recon,
       ...(reconByBank ? { reconByBank } : {}),
-      ...(typeof j.taxRate === "number" && Number.isFinite(j.taxRate) ? { taxRate: j.taxRate } : {}),
+      ...(typeof j.taxRate === "number" && Number.isFinite(j.taxRate)
+        ? { taxRate: j.taxRate }
+        : {}),
       createdAt: typeof j.createdAt === "number" ? j.createdAt : i,
     };
   });
@@ -186,25 +224,26 @@ export function normalizeBooks(raw: unknown): FinanceData {
           sgCpfEe: false,
           sgCpfEr: false,
         };
-    const statutoryItems = rawItems && typeof rawItems === "object"
-      ? {
-          phSss: rawItems.phSss ?? baseItems.phSss,
-          phPhilhealth: rawItems.phPhilhealth ?? baseItems.phPhilhealth,
-          phPagibig: rawItems.phPagibig ?? baseItems.phPagibig,
-          phBir: rawItems.phBir ?? baseItems.phBir,
-          usFit: rawItems.usFit ?? baseItems.usFit,
-          usSs: rawItems.usSs ?? baseItems.usSs,
-          usMedicare: rawItems.usMedicare ?? baseItems.usMedicare,
-          ukPaye: rawItems.ukPaye ?? baseItems.ukPaye,
-          ukNiEe: rawItems.ukNiEe ?? baseItems.ukNiEe,
-          ukNiEr: rawItems.ukNiEr ?? baseItems.ukNiEr,
-          auPayg: rawItems.auPayg ?? baseItems.auPayg,
-          auMedicare: rawItems.auMedicare ?? baseItems.auMedicare,
-          auSuper: rawItems.auSuper ?? baseItems.auSuper,
-          sgCpfEe: rawItems.sgCpfEe ?? baseItems.sgCpfEe,
-          sgCpfEr: rawItems.sgCpfEr ?? baseItems.sgCpfEr,
-        }
-      : baseItems;
+    const statutoryItems =
+      rawItems && typeof rawItems === "object"
+        ? {
+            phSss: rawItems.phSss ?? baseItems.phSss,
+            phPhilhealth: rawItems.phPhilhealth ?? baseItems.phPhilhealth,
+            phPagibig: rawItems.phPagibig ?? baseItems.phPagibig,
+            phBir: rawItems.phBir ?? baseItems.phBir,
+            usFit: rawItems.usFit ?? baseItems.usFit,
+            usSs: rawItems.usSs ?? baseItems.usSs,
+            usMedicare: rawItems.usMedicare ?? baseItems.usMedicare,
+            ukPaye: rawItems.ukPaye ?? baseItems.ukPaye,
+            ukNiEe: rawItems.ukNiEe ?? baseItems.ukNiEe,
+            ukNiEr: rawItems.ukNiEr ?? baseItems.ukNiEr,
+            auPayg: rawItems.auPayg ?? baseItems.auPayg,
+            auMedicare: rawItems.auMedicare ?? baseItems.auMedicare,
+            auSuper: rawItems.auSuper ?? baseItems.auSuper,
+            sgCpfEe: rawItems.sgCpfEe ?? baseItems.sgCpfEe,
+            sgCpfEr: rawItems.sgCpfEr ?? baseItems.sgCpfEr,
+          }
+        : baseItems;
     return {
       ...e,
       title: e.title ?? "",
@@ -214,11 +253,12 @@ export function normalizeBooks(raw: unknown): FinanceData {
       rate: typeof e.rate === "number" ? e.rate : 0,
       bankId: e.bankId ?? "",
       hireDate: e.hireDate ?? "",
-      payPeriod: (
-        e.payPeriod === "weekly" || e.payPeriod === "biweekly" || e.payPeriod === "semimonthly" || e.payPeriod === "monthly"
-          ? e.payPeriod
-          : "monthly"
-      ) as Employee["payPeriod"],
+      payPeriod: (e.payPeriod === "weekly" ||
+      e.payPeriod === "biweekly" ||
+      e.payPeriod === "semimonthly" ||
+      e.payPeriod === "monthly"
+        ? e.payPeriod
+        : "monthly") as Employee["payPeriod"],
       statutory: masterOn,
       statutoryItems,
       active: e.active !== false,
@@ -227,7 +267,8 @@ export function normalizeBooks(raw: unknown): FinanceData {
     };
   });
   const normalizedBanks = asArray<Bank>(p.banks).map((b) => {
-    const isSk = Boolean(b.isSafekeeping) || b.id === "bank-safe" || /-sk$/i.test((b.nickname || "").trim());
+    const isSk =
+      Boolean(b.isSafekeeping) || b.id === "bank-safe" || /-sk$/i.test((b.nickname || "").trim());
     return {
       ...b,
       ...(isSk ? { isSafekeeping: true } : {}),
@@ -303,13 +344,13 @@ export function normalizeBooks(raw: unknown): FinanceData {
   return { ...base, registerOrder: ensureRegisterOrder(base) };
 }
 
-
 export function ensureSystemAccounts(
   accounts: Account[],
   opts: boolean | { phPayroll: boolean; anyPayroll?: boolean },
 ): Account[] {
   const phPayrollModule = typeof opts === "boolean" ? opts : opts.phPayroll;
-  const anyPayrollModule = typeof opts === "boolean" ? opts : Boolean(opts.anyPayroll || opts.phPayroll);
+  const anyPayrollModule =
+    typeof opts === "boolean" ? opts : Boolean(opts.anyPayroll || opts.phPayroll);
   let next = accounts;
   if (!next.some((a) => a.code === "3100")) {
     next = [
@@ -320,7 +361,13 @@ export function ensureSystemAccounts(
   if (!next.some((a) => a.code === "2200")) {
     next = [
       ...next,
-      { id: "acct-2200", code: "2200", name: "Output VAT Payable", type: "liability", system: true },
+      {
+        id: "acct-2200",
+        code: "2200",
+        name: "Output VAT Payable",
+        type: "liability",
+        system: true,
+      },
     ];
   }
   if (!next.some((a) => a.code === "1300")) {
@@ -332,27 +379,72 @@ export function ensureSystemAccounts(
   if (!next.some((a) => a.code === "2210")) {
     next = [
       ...next,
-      { id: "acct-2210", code: "2210", name: "Payroll Withholdings", type: "liability", system: true },
+      {
+        id: "acct-2210",
+        code: "2210",
+        name: "Payroll Withholdings",
+        type: "liability",
+        system: true,
+      },
     ];
   }
   // Payroll payables & employer contribution expense — only ensure when enabled.
   if (phPayrollModule) {
     if (!next.some((a) => a.code === "2211")) {
-      next = [...next, { id: "acct-2211", code: "2211", name: "SSS Payable", type: "liability", system: true }];
+      next = [
+        ...next,
+        { id: "acct-2211", code: "2211", name: "SSS Payable", type: "liability", system: true },
+      ];
     }
     if (!next.some((a) => a.code === "2212")) {
-      next = [...next, { id: "acct-2212", code: "2212", name: "PhilHealth Payable", type: "liability", system: true }];
+      next = [
+        ...next,
+        {
+          id: "acct-2212",
+          code: "2212",
+          name: "PhilHealth Payable",
+          type: "liability",
+          system: true,
+        },
+      ];
     }
     if (!next.some((a) => a.code === "2213")) {
-      next = [...next, { id: "acct-2213", code: "2213", name: "Pag-IBIG Payable", type: "liability", system: true }];
+      next = [
+        ...next,
+        {
+          id: "acct-2213",
+          code: "2213",
+          name: "Pag-IBIG Payable",
+          type: "liability",
+          system: true,
+        },
+      ];
     }
   }
   if (anyPayrollModule) {
     if (!next.some((a) => a.code === "2214")) {
-      next = [...next, { id: "acct-2214", code: "2214", name: "Withholding Tax Payable", type: "liability", system: true }];
+      next = [
+        ...next,
+        {
+          id: "acct-2214",
+          code: "2214",
+          name: "Withholding Tax Payable",
+          type: "liability",
+          system: true,
+        },
+      ];
     }
     if (!next.some((a) => a.code === "5310")) {
-      next = [...next, { id: "acct-5310", code: "5310", name: "Employer contributions", type: "expense", system: true }];
+      next = [
+        ...next,
+        {
+          id: "acct-5310",
+          code: "5310",
+          name: "Employer contributions",
+          type: "expense",
+          system: true,
+        },
+      ];
     }
   }
   return next;

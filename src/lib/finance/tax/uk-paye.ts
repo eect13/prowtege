@@ -1,5 +1,10 @@
 import { wageBasesForBooks, type WageBasis } from "./payroll-posts";
-import { resolveStatutoryToggles, type FinanceData, type PayPeriod, type StatutoryToggles } from "../types";
+import {
+  resolveStatutoryToggles,
+  type FinanceData,
+  type PayPeriod,
+  type StatutoryToggles,
+} from "../types";
 
 /**
  * UK PAYE + Class 1 NI estimate stub.
@@ -60,7 +65,9 @@ export function computeUkPaye(annualCents: number, items?: UkStatutorySelection)
   }
   const niMain = Math.max(0, Math.min(annual, UK_NI_UEL) - UK_NI_PT);
   const niUpper = Math.max(0, annual - UK_NI_UEL);
-  const niEe = niEeOn ? Math.round(niMain * UK_NI_EE_MAIN) + Math.round(niUpper * UK_NI_EE_UPPER) : 0;
+  const niEe = niEeOn
+    ? Math.round(niMain * UK_NI_EE_MAIN) + Math.round(niUpper * UK_NI_EE_UPPER)
+    : 0;
   const niErBase = Math.max(0, annual - UK_NI_ST);
   const niEr = niErOn ? Math.round(niErBase * UK_NI_ER) : 0;
   return { annual, taxable, paye, niEe, niEr, eeTotal: paye + niEe };
@@ -98,12 +105,16 @@ export function ukPayeRows(data: FinanceData, year: number, asOf?: string): UkPa
   });
 }
 
-export function ukPayeCsvRows(data: FinanceData, year: number, asOf?: string): Array<Record<string, string | number>> {
+export function ukPayeCsvRows(
+  data: FinanceData,
+  year: number,
+  asOf?: string,
+): Array<Record<string, string | number>> {
   return ukPayeRows(data, year, asOf).map((r) => ({
     Year: year,
     Employee: r.name,
     "YTD / basis wages": r.ytdGross / 100,
-    "Annualized": r.annual / 100,
+    Annualized: r.annual / 100,
     "PAYE estimate": r.paye / 100,
     "NI employee": r.niEe / 100,
     "NI employer": r.niEr / 100,

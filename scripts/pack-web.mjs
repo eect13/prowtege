@@ -10,7 +10,16 @@
  *   node scripts/pack-web.mjs --out docs/app --base /prowtege/app/ --no-server
  */
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { platform } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -37,11 +46,7 @@ function parseArgs(argv) {
       basePath = argv[++i];
     }
   }
-  const outDir = outArg
-    ? isAbsolute(outArg)
-      ? outArg
-      : resolve(ROOT, outArg)
-    : buildsDir("web");
+  const outDir = outArg ? (isAbsolute(outArg) ? outArg : resolve(ROOT, outArg)) : buildsDir("web");
   return { outDir, basePath, force, noServer };
 }
 
@@ -131,19 +136,13 @@ rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 cpSync(STATIC, OUT, { recursive: true });
 
-const basePrefix = basePath
-  ? basePath.endsWith("/")
-    ? basePath
-    : `${basePath}/`
-  : "/";
+const basePrefix = basePath ? (basePath.endsWith("/") ? basePath : `${basePath}/`) : "/";
 
 for (const route of ROUTES) {
   const file = routeFile(route);
   mkdirSync(dirname(file), { recursive: true });
   const routeHtml =
-    route === "/"
-      ? indexHtml
-      : indexHtml.replace(/(href|src)="\.\//g, `$1="${basePrefix}`);
+    route === "/" ? indexHtml : indexHtml.replace(/(href|src)="\.\//g, `$1="${basePrefix}`);
   writeFileSync(file, routeHtml);
   console.log(`  ${route} → ${relative(ROOT, file)}`);
 }

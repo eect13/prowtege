@@ -39,7 +39,9 @@ export function Sparkline({
     return [xPct * w, yPct * h, xPct * 100, yPct * 100] as const;
   });
 
-  const line = coords.map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  const line = coords
+    .map(([x, y], i) => `${i === 0 ? "M" : "L"}${x.toFixed(1)},${y.toFixed(1)}`)
+    .join(" ");
   const baselineY = hasZeroCross ? padY + (1 - (0 - min) / span) * (h - padY * 2) : h - padY;
   const area = `${line} L${(w - padX).toFixed(1)},${baselineY.toFixed(1)} L${padX},${baselineY.toFixed(1)} Z`;
 
@@ -47,7 +49,8 @@ export function Sparkline({
   const dipsBelowZero = min < 0;
   const toneClass = negativeEnd ? "text-debit" : dipsBelowZero ? "text-warning" : "text-primary";
 
-  const activeIdx = hoverIdx !== null && hoverIdx >= 0 && hoverIdx < values.length ? hoverIdx : null;
+  const activeIdx =
+    hoverIdx !== null && hoverIdx >= 0 && hoverIdx < values.length ? hoverIdx : null;
   const markerCoord = activeIdx !== null ? coords[activeIdx] : coords[last];
   const activeValue = activeIdx !== null ? values[activeIdx] : null;
   const activeDate = activeIdx !== null ? dates?.[activeIdx] : undefined;

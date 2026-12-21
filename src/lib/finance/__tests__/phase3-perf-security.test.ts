@@ -45,7 +45,10 @@ describe("Phase 3 index cache & cached formatters", () => {
 
     const arAcct = idx.accountsByCode.get("1200");
     assert.ok(arAcct);
-    assert.equal(accountBalance(seed, arAcct.id), balanceForAccount(arAcct, computeAccountTotals(seed)));
+    assert.equal(
+      accountBalance(seed, arAcct.id),
+      balanceForAccount(arAcct, computeAccountTotals(seed)),
+    );
 
     const tb = trialBalance(seed);
     const totalDebit = tb.reduce((s, r) => s + r.debit, 0);
@@ -93,11 +96,16 @@ describe("Phase 3 index cache & cached formatters", () => {
     assert.ok(openReceivables(next) > openReceivables(seed));
 
     // Payroll wageBasesForBooks matches individual employeeYtdGross
-    const year = Number(next.checks.find((c) => Boolean(c.employeeId))?.issueDate.slice(0, 4) || "2026");
+    const year = Number(
+      next.checks.find((c) => Boolean(c.employeeId))?.issueDate.slice(0, 4) || "2026",
+    );
     const bases = wageBasesForBooks(next, year);
     for (const b of bases) {
       if (b.source === "posted") {
-        assert.equal(b.ytdGross, employeeYtdGross(next, b.employeeId, `${year}-01-01`, `${year}-12-31`));
+        assert.equal(
+          b.ytdGross,
+          employeeYtdGross(next, b.employeeId, `${year}-01-01`, `${year}-12-31`),
+        );
       }
     }
     assert.ok(postedEmployeePays(next, "2000-01-01", "2099-12-31").length >= 0);
@@ -121,7 +129,10 @@ describe("Phase 3 index cache & cached formatters", () => {
     assert.ok(!noGroup.includes(","));
     const jpy = formatMoney(12300, "JPY");
     assert.ok(!jpy.includes(".00"));
-    const fallback = formatMoney(-5000, "BAD_CUR", { useThousandSeparators: true, decimalPlaces: 2 });
+    const fallback = formatMoney(-5000, "BAD_CUR", {
+      useThousandSeparators: true,
+      decimalPlaces: 2,
+    });
     assert.match(fallback, /-50\.00 BAD_CUR$/);
     const compact = formatCompact(1_500_000, "PHP");
     assert.ok(compact.length > 0);
@@ -144,17 +155,21 @@ describe("Phase 3 security: CSV escaping, Zod backup validation & prototype stri
         withCr: "line1\rline2",
       },
     ]);
-    const body = csv.replace(/^\uFEFF/, "").split("\n").slice(1).join("\n");
+    const body = csv
+      .replace(/^\uFEFF/, "")
+      .split("\n")
+      .slice(1)
+      .join("\n");
     assert.ok(body.includes("'=CMD|' /C calc'!A0"));
     assert.ok(body.includes("'+1+1"));
     assert.ok(body.includes("'@SUM(A1:A2)"));
     assert.ok(body.includes("'\t=1+1"));
-    assert.ok(body.includes("\"'\r+2\""));
+    assert.ok(body.includes('"\'\r+2"'));
     assert.ok(body.includes("'-SUM(A1)"));
     assert.ok(body.includes("'-1+1"));
     assert.ok(body.includes(",-125.5,"));
     assert.ok(body.includes(",-125.50,"));
-    assert.ok(body.includes("\"line1\rline2\""));
+    assert.ok(body.includes('"line1\rline2"'));
   });
 
   it("rejects arbitrary or malformed JSON backups and strips prototype-pollution keys", () => {
@@ -204,9 +219,13 @@ describe("Phase 3 security: CSV escaping, Zod backup validation & prototype stri
 
   it("validates packed year archives and strips dangerous keys", () => {
     assert.throws(() => parseYearArchive("{}"), /packed year file/i);
-    assert.throws(() => parseYearArchive(`{"kind":"${YEAR_ARCHIVE_KIND}","through":"bad"}`), /through date/i);
     assert.throws(
-      () => parseYearArchive(`{"kind":"${YEAR_ARCHIVE_KIND}","through":"2025-12-31","journals":"bad"}`),
+      () => parseYearArchive(`{"kind":"${YEAR_ARCHIVE_KIND}","through":"bad"}`),
+      /through date/i,
+    );
+    assert.throws(
+      () =>
+        parseYearArchive(`{"kind":"${YEAR_ARCHIVE_KIND}","through":"2025-12-31","journals":"bad"}`),
       /invalid data/i,
     );
     const valid = parseYearArchive(
@@ -218,8 +237,8 @@ describe("Phase 3 security: CSV escaping, Zod backup validation & prototype stri
 });
 
 describe("Phase 3 structural-sharing undo", () => {
-  it("preserves prior snapshots immutably across mutations, undo, and redo", () => {
-    useFinanceStore.getState().ensureBooks();
+  it("preserves prior snapshots immutably across mutations, undo, and redo", async () => {
+    await useFinanceStore.getState().ensureBooks();
     const initial = useFinanceStore.getState();
     const initialCount = initial.companies[initial.activeCompanyId].customers.length;
     const initialName = initial.companies[initial.activeCompanyId].settings.companyName;
@@ -236,8 +255,14 @@ describe("Phase 3 structural-sharing undo", () => {
     });
     useFinanceStore.getState().updateSettings({ companyName: "Renamed Co" });
 
-    assert.equal(useFinanceStore.getState().companies[initial.activeCompanyId].customers.length, initialCount + 1);
-    assert.equal(useFinanceStore.getState().companies[initial.activeCompanyId].settings.companyName, "Renamed Co");
+    assert.equal(
+      useFinanceStore.getState().companies[initial.activeCompanyId].customers.length,
+      initialCount + 1,
+    );
+    assert.equal(
+      useFinanceStore.getState().companies[initial.activeCompanyId].settings.companyName,
+      "Renamed Co",
+    );
 
     // Verify pure updateSettings action also returns distinct top-level data without mutating previous snapshot
     const afterAdd = useFinanceStore.getState().undoStack.at(-1)?.data;
@@ -247,15 +272,27 @@ describe("Phase 3 structural-sharing undo", () => {
 
     const undone1 = useFinanceStore.getState().undo();
     assert.ok(undone1);
-    assert.equal(useFinanceStore.getState().companies[initial.activeCompanyId].settings.companyName, initialName);
-    assert.equal(useFinanceStore.getState().companies[initial.activeCompanyId].customers.length, initialCount + 1);
+    assert.equal(
+      useFinanceStore.getState().companies[initial.activeCompanyId].settings.companyName,
+      initialName,
+    );
+    assert.equal(
+      useFinanceStore.getState().companies[initial.activeCompanyId].customers.length,
+      initialCount + 1,
+    );
 
     const undone2 = useFinanceStore.getState().undo();
     assert.ok(undone2);
-    assert.equal(useFinanceStore.getState().companies[initial.activeCompanyId].customers.length, initialCount);
+    assert.equal(
+      useFinanceStore.getState().companies[initial.activeCompanyId].customers.length,
+      initialCount,
+    );
 
     const redone = useFinanceStore.getState().redo();
     assert.ok(redone);
-    assert.equal(useFinanceStore.getState().companies[initial.activeCompanyId].customers.length, initialCount + 1);
+    assert.equal(
+      useFinanceStore.getState().companies[initial.activeCompanyId].customers.length,
+      initialCount + 1,
+    );
   });
 });

@@ -17,7 +17,12 @@ import { payrollRemittance } from "@/lib/finance/tax/ph-payroll";
 import { TAX_DISCLAIMER_SHORT } from "@/lib/finance/tax/registry";
 import { customerStatement, type CustomerStatement } from "@/lib/finance/statement";
 import { cashLineTypeLabel, type CashLine } from "@/lib/finance/register";
-import type { CloseSnapshot, FinanceData, ReconNamedLine, ReconStatement } from "@/lib/finance/types";
+import type {
+  CloseSnapshot,
+  FinanceData,
+  ReconNamedLine,
+  ReconStatement,
+} from "@/lib/finance/types";
 import { PrintFrame, PrintLetterhead, usePrintPreviewOpen } from "@/components/print-preview";
 import { useFinanceData } from "@/lib/finance/store";
 
@@ -43,7 +48,6 @@ function usePrintPortal() {
   }, []);
   return mounted && previewOpen;
 }
-
 
 export function ReconPrint({
   bankName,
@@ -87,8 +91,28 @@ export function ReconPrint({
   const mounted = usePrintPortal();
   if (!mounted) return null;
   const money = (n: number) => formatMoney(n, currency);
-  const outRows = outstandingNamed ?? outstanding.map((l) => ({ date: l.date, party: l.party, number: l.number, amount: l.payment, days: 0, kind: l.kind, sourceId: l.sourceId }));
-  const ditRows = ditNamed ?? inTransit.map((l) => ({ date: l.date, party: l.party, number: l.number, amount: l.deposit, days: 0, kind: l.kind, sourceId: l.sourceId }));
+  const outRows =
+    outstandingNamed ??
+    outstanding.map((l) => ({
+      date: l.date,
+      party: l.party,
+      number: l.number,
+      amount: l.payment,
+      days: 0,
+      kind: l.kind,
+      sourceId: l.sourceId,
+    }));
+  const ditRows =
+    ditNamed ??
+    inTransit.map((l) => ({
+      date: l.date,
+      party: l.party,
+      number: l.number,
+      amount: l.deposit,
+      days: 0,
+      kind: l.kind,
+      sourceId: l.sourceId,
+    }));
   const adjRows = adjustmentNamed ?? [];
   const adjTotal = adjRows.reduce((s, r) => s + r.amount, 0);
   return createPortal(
@@ -100,28 +124,62 @@ export function ReconPrint({
         />
         <table className="register-print-table">
           <tbody>
-            <tr><td>Beginning (last statement)</td><td className="col-money">{money(beginning)}</td></tr>
-            <tr><td>Deposits cleared</td><td className="col-money">{money(clearedIn)}</td></tr>
-            <tr><td>Payments cleared</td><td className="col-money">{money(clearedOut)}</td></tr>
-            <tr><td>Cleared balance</td><td className="col-money">{money(beginning + clearedIn - clearedOut)}</td></tr>
-            <tr><td>Statement ending</td><td className="col-money">{money(ending)}</td></tr>
-            <tr><td>Cleared difference</td><td className="col-money">{money(difference)}</td></tr>
+            <tr>
+              <td>Beginning (last statement)</td>
+              <td className="col-money">{money(beginning)}</td>
+            </tr>
+            <tr>
+              <td>Deposits cleared</td>
+              <td className="col-money">{money(clearedIn)}</td>
+            </tr>
+            <tr>
+              <td>Payments cleared</td>
+              <td className="col-money">{money(clearedOut)}</td>
+            </tr>
+            <tr>
+              <td>Cleared balance</td>
+              <td className="col-money">{money(beginning + clearedIn - clearedOut)}</td>
+            </tr>
+            <tr>
+              <td>Statement ending</td>
+              <td className="col-money">{money(ending)}</td>
+            </tr>
+            <tr>
+              <td>Cleared difference</td>
+              <td className="col-money">{money(difference)}</td>
+            </tr>
             {bookBalance !== undefined ? (
               <>
-                <tr><td>Book balance</td><td className="col-money">{money(bookBalance)}</td></tr>
-                <tr><td>Outstanding checks</td><td className="col-money">{money(outRows.reduce((s, r) => s + r.amount, 0))}</td></tr>
-                <tr><td>Deposits in transit</td><td className="col-money">{money(ditRows.reduce((s, r) => s + r.amount, 0))}</td></tr>
+                <tr>
+                  <td>Book balance</td>
+                  <td className="col-money">{money(bookBalance)}</td>
+                </tr>
+                <tr>
+                  <td>Outstanding checks</td>
+                  <td className="col-money">{money(outRows.reduce((s, r) => s + r.amount, 0))}</td>
+                </tr>
+                <tr>
+                  <td>Deposits in transit</td>
+                  <td className="col-money">{money(ditRows.reduce((s, r) => s + r.amount, 0))}</td>
+                </tr>
                 {adjRows.length > 0 ? (
-                  <tr><td>Adjustments this statement</td><td className="col-money">{money(adjTotal)}</td></tr>
+                  <tr>
+                    <td>Adjustments this statement</td>
+                    <td className="col-money">{money(adjTotal)}</td>
+                  </tr>
                 ) : null}
-                <tr><td>Explained difference</td><td className="col-money">{money(explained ?? 0)}</td></tr>
+                <tr>
+                  <td>Explained difference</td>
+                  <td className="col-money">{money(explained ?? 0)}</td>
+                </tr>
               </>
             ) : null}
           </tbody>
         </table>
         {aging ? (
           <p className="mt-3 text-sm">
-            Uncleared age · 1–30 {money(aging.d30)} · 31–60 {money(aging.d60)} · 61–90 {money(aging.d90)} · 90+ {money(aging.late)}
+            Uncleared age · 1–30 {money(aging.d30)} · 31–60 {money(aging.d60)} · 61–90{" "}
+            {money(aging.d90)} · 90+ {money(aging.late)}
             {aging.lateCount ? ` (${aging.lateCount} items)` : ""}
           </p>
         ) : null}
@@ -147,7 +205,15 @@ export function ReconPrint({
   );
 }
 
-function NamedTable({ rows, currency, empty }: { rows: ReconNamedLine[]; currency: string; empty: string }) {
+function NamedTable({
+  rows,
+  currency,
+  empty,
+}: {
+  rows: ReconNamedLine[];
+  currency: string;
+  empty: string;
+}) {
   if (rows.length === 0) return <p className="print-sheet-empty">{empty}</p>;
   return (
     <table className="register-print-table">
@@ -175,7 +241,15 @@ function NamedTable({ rows, currency, empty }: { rows: ReconNamedLine[]; currenc
   );
 }
 
-function LineTable({ lines, currency, empty }: { lines: CashLine[]; currency: string; empty: string }) {
+function LineTable({
+  lines,
+  currency,
+  empty,
+}: {
+  lines: CashLine[];
+  currency: string;
+  empty: string;
+}) {
   if (lines.length === 0) return <p className="print-sheet-empty">{empty}</p>;
   return (
     <table className="register-print-table">
@@ -217,7 +291,8 @@ export function StatementPrint({ stmt, currency }: { stmt: CustomerStatement; cu
         </p>
         {stmt.lastPayment ? (
           <p className="mb-3 text-sm">
-            Last payment {formatDate(stmt.lastPayment.date)} {formatMoney(stmt.lastPayment.amount, currency)}
+            Last payment {formatDate(stmt.lastPayment.date)}{" "}
+            {formatMoney(stmt.lastPayment.amount, currency)}
             {stmt.lastPayment.number ? ` · ${stmt.lastPayment.number}` : ""}
           </p>
         ) : (
@@ -301,21 +376,29 @@ export function PeriodPackPrint({
         <SheetHead title="Trial balance" subtitle={`Period pack · as of ${formatDate(through)}`} />
         {snapshot ? (
           <p className="mb-3 text-sm">
-            Close snapshot {formatDate(snapshot.through)} · AR {money(snapshot.ar)} · AP {money(snapshot.ap)}
+            Close snapshot {formatDate(snapshot.through)} · AR {money(snapshot.ar)} · AP{" "}
+            {money(snapshot.ap)}
             {snapshot.journalId ? ` · journal ${snapshot.journalId.slice(0, 8)}` : ""}
           </p>
         ) : null}
         <TbTable rows={tb} money={money} />
       </article>
       <article className="print-sheet">
-        <SheetHead title="Profit and loss" subtitle={`This month · ${formatDate(monthFrom)} – ${formatDate(through)}`} />
+        <SheetHead
+          title="Profit and loss"
+          subtitle={`This month · ${formatDate(monthFrom)} – ${formatDate(through)}`}
+        />
         <p className="mb-2 text-sm">
-          Income {money(plMonth.income)} · Expense {money(plMonth.expense)} · Net {money(plMonth.net)}
+          Income {money(plMonth.income)} · Expense {money(plMonth.expense)} · Net{" "}
+          {money(plMonth.net)}
         </p>
         <PlAccountTable rows={plMonth.byAccount} money={money} />
       </article>
       <article className="print-sheet">
-        <SheetHead title="Profit and loss" subtitle={`Year to date · ${formatDate(ytdFrom)} – ${formatDate(through)}`} />
+        <SheetHead
+          title="Profit and loss"
+          subtitle={`Year to date · ${formatDate(ytdFrom)} – ${formatDate(through)}`}
+        />
         <p className="mb-2 text-sm">
           Income {money(plYtd.income)} · Expense {money(plYtd.expense)} · Net {money(plYtd.net)}
         </p>
@@ -326,17 +409,24 @@ export function PeriodPackPrint({
         <BalanceSheetPrintTable bs={bs} money={money} />
       </article>
       <article className="print-sheet">
-        <SheetHead title="Statement of cash flows" subtitle={`Year to date · ${formatDate(ytdFrom)} – ${formatDate(through)}`} />
+        <SheetHead
+          title="Statement of cash flows"
+          subtitle={`Year to date · ${formatDate(ytdFrom)} – ${formatDate(through)}`}
+        />
         <CashFlowPrintTable cf={cfYtd} money={money} />
       </article>
       <article className="print-sheet">
         <SheetHead title="AR aging" subtitle={`As of ${formatDate(through)}`} />
-        <p className="mb-3 text-sm">{AGE_ORDER.map((b) => `${AGE_LABEL[b]} ${money(arT[b])}`).join(" · ")}</p>
+        <p className="mb-3 text-sm">
+          {AGE_ORDER.map((b) => `${AGE_LABEL[b]} ${money(arT[b])}`).join(" · ")}
+        </p>
         <AgingPrint rows={ar} currency={currency} empty="No open invoices." />
       </article>
       <article className="print-sheet">
         <SheetHead title="AP aging" subtitle={`As of ${formatDate(through)}`} />
-        <p className="mb-3 text-sm">{AGE_ORDER.map((b) => `${AGE_LABEL[b]} ${money(apT[b])}`).join(" · ")}</p>
+        <p className="mb-3 text-sm">
+          {AGE_ORDER.map((b) => `${AGE_LABEL[b]} ${money(apT[b])}`).join(" · ")}
+        </p>
         <AgingPrint rows={ap} currency={currency} empty="No open bills." />
       </article>
       {recs.map((r) => {
@@ -344,22 +434,50 @@ export function PeriodPackPrint({
         const aging = r.unclearedAging;
         return (
           <article className="print-sheet" key={r.id}>
-            <SheetHead title="Bank reconciliation" subtitle={`${bank?.nickname ?? r.bankId} · ${formatDate(r.statementDate)} · finished`} />
+            <SheetHead
+              title="Bank reconciliation"
+              subtitle={`${bank?.nickname ?? r.bankId} · ${formatDate(r.statementDate)} · finished`}
+            />
             <table className="register-print-table">
               <tbody>
-                <tr><td>Beginning (last statement)</td><td className="col-money">{money(r.beginning)}</td></tr>
-                <tr><td>Deposits cleared</td><td className="col-money">{money(r.clearedIn)}</td></tr>
-                <tr><td>Payments cleared</td><td className="col-money">{money(r.clearedOut)}</td></tr>
-                <tr><td>Statement ending</td><td className="col-money">{money(r.statementEnding)}</td></tr>
-                <tr><td>Book balance</td><td className="col-money">{money(r.bookBalance ?? 0)}</td></tr>
-                <tr><td>Outstanding checks</td><td className="col-money">{money(r.outstanding)}</td></tr>
-                <tr><td>Deposits in transit</td><td className="col-money">{money(r.depositsInTransit)}</td></tr>
-                <tr><td>Explained difference</td><td className="col-money">{money(r.explained ?? 0)}</td></tr>
+                <tr>
+                  <td>Beginning (last statement)</td>
+                  <td className="col-money">{money(r.beginning)}</td>
+                </tr>
+                <tr>
+                  <td>Deposits cleared</td>
+                  <td className="col-money">{money(r.clearedIn)}</td>
+                </tr>
+                <tr>
+                  <td>Payments cleared</td>
+                  <td className="col-money">{money(r.clearedOut)}</td>
+                </tr>
+                <tr>
+                  <td>Statement ending</td>
+                  <td className="col-money">{money(r.statementEnding)}</td>
+                </tr>
+                <tr>
+                  <td>Book balance</td>
+                  <td className="col-money">{money(r.bookBalance ?? 0)}</td>
+                </tr>
+                <tr>
+                  <td>Outstanding checks</td>
+                  <td className="col-money">{money(r.outstanding)}</td>
+                </tr>
+                <tr>
+                  <td>Deposits in transit</td>
+                  <td className="col-money">{money(r.depositsInTransit)}</td>
+                </tr>
+                <tr>
+                  <td>Explained difference</td>
+                  <td className="col-money">{money(r.explained ?? 0)}</td>
+                </tr>
               </tbody>
             </table>
             {aging ? (
               <p className="mt-3 text-sm">
-                Uncleared age · 1–30 {money(aging.d30)} · 31–60 {money(aging.d60)} · 61–90 {money(aging.d90)} · 90+ {money(aging.late)}
+                Uncleared age · 1–30 {money(aging.d30)} · 31–60 {money(aging.d60)} · 61–90{" "}
+                {money(aging.d90)} · 90+ {money(aging.late)}
                 {aging.lateCount ? ` (${aging.lateCount} items)` : ""}
               </p>
             ) : null}
@@ -386,7 +504,8 @@ export function PeriodPackPrint({
           </p>
           {stmt.lastPayment ? (
             <p className="mb-3 text-sm">
-              Last payment {formatDate(stmt.lastPayment.date)} {formatMoney(stmt.lastPayment.amount, currency)}
+              Last payment {formatDate(stmt.lastPayment.date)}{" "}
+              {formatMoney(stmt.lastPayment.amount, currency)}
               {stmt.lastPayment.number ? ` · ${stmt.lastPayment.number}` : ""}
             </p>
           ) : (
@@ -448,26 +567,50 @@ export function ReportsPrint({
     return createPortal(
       <PrintFrame>
         <article className="print-sheet">
-          <SheetHead title="Payroll" subtitle={`As of ${formatDate(asOf)} — books / accountant estimates, not a filing package.`} />
+          <SheetHead
+            title="Payroll"
+            subtitle={`As of ${formatDate(asOf)} — books / accountant estimates, not a filing package.`}
+          />
           {pay ? (
-          <table className="register-print-table">
-            <thead>
-              <tr>
-                <th>Account</th>
-                <th className="col-money">Balance</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr><td>SSS Payable (2211)</td><td className="col-money">{money(pay.sss)}</td></tr>
-              <tr><td>PhilHealth Payable (2212)</td><td className="col-money">{money(pay.philhealth)}</td></tr>
-              <tr><td>Pag-IBIG Payable (2213)</td><td className="col-money">{money(pay.pagibig)}</td></tr>
-              <tr><td>Withholding Tax Payable (2214)</td><td className="col-money">{money(pay.wht)}</td></tr>
-              <tr><td>Other withholdings (2210)</td><td className="col-money">{money(pay.other)}</td></tr>
-              <tr><td>Employer contributions (5310)</td><td className="col-money">{money(pay.employer)}</td></tr>
-            </tbody>
-          </table>
+            <table className="register-print-table">
+              <thead>
+                <tr>
+                  <th>Account</th>
+                  <th className="col-money">Balance</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>SSS Payable (2211)</td>
+                  <td className="col-money">{money(pay.sss)}</td>
+                </tr>
+                <tr>
+                  <td>PhilHealth Payable (2212)</td>
+                  <td className="col-money">{money(pay.philhealth)}</td>
+                </tr>
+                <tr>
+                  <td>Pag-IBIG Payable (2213)</td>
+                  <td className="col-money">{money(pay.pagibig)}</td>
+                </tr>
+                <tr>
+                  <td>Withholding Tax Payable (2214)</td>
+                  <td className="col-money">{money(pay.wht)}</td>
+                </tr>
+                <tr>
+                  <td>Other withholdings (2210)</td>
+                  <td className="col-money">{money(pay.other)}</td>
+                </tr>
+                <tr>
+                  <td>Employer contributions (5310)</td>
+                  <td className="col-money">{money(pay.employer)}</td>
+                </tr>
+              </tbody>
+            </table>
           ) : (
-            <p>Use on-screen Reports → Payroll for US / SG / AU / UK estimate tables, or Export CSV. PH remittance prints when the Philippines payroll module is on.</p>
+            <p>
+              Use on-screen Reports → Payroll for US / SG / AU / UK estimate tables, or Export CSV.
+              PH remittance prints when the Philippines payroll module is on.
+            </p>
           )}
         </article>
       </PrintFrame>,
@@ -479,7 +622,10 @@ export function ReportsPrint({
     return createPortal(
       <PrintFrame>
         <article className="print-sheet">
-          <SheetHead title="FX rates" subtitle={`Home ${currency || "—"} · secondary ${data.settings.secondaryCurrency || "—"}`} />
+          <SheetHead
+            title="FX rates"
+            subtitle={`Home ${currency || "—"} · secondary ${data.settings.secondaryCurrency || "—"}`}
+          />
           <table className="register-print-table">
             <thead>
               <tr>
@@ -491,7 +637,9 @@ export function ReportsPrint({
             </thead>
             <tbody>
               {rates.length === 0 ? (
-                <tr><td colSpan={4}>No rates.</td></tr>
+                <tr>
+                  <td colSpan={4}>No rates.</td>
+                </tr>
               ) : (
                 rates.map((r) => (
                   <tr key={r.id}>
@@ -576,7 +724,9 @@ export function ReportsPrint({
         <article className="print-sheet">
           <SheetHead
             title="Statement of cash flows"
-            subtitle={from ? `${formatDate(from)} – ${formatDate(asOf)}` : `Through ${formatDate(asOf)}`}
+            subtitle={
+              from ? `${formatDate(from)} – ${formatDate(asOf)}` : `Through ${formatDate(asOf)}`
+            }
           />
           <CashFlowPrintTable cf={cf} money={money} />
         </article>
@@ -591,7 +741,9 @@ export function ReportsPrint({
         <article className="print-sheet">
           <SheetHead
             title="Profit and loss"
-            subtitle={from ? `${formatDate(from)} – ${formatDate(asOf)}` : `As of ${formatDate(asOf)}`}
+            subtitle={
+              from ? `${formatDate(from)} – ${formatDate(asOf)}` : `As of ${formatDate(asOf)}`
+            }
           />
           <p className="mb-2 text-sm">
             Income {money(pl.income)} · Expense {money(pl.expense)} · Net {money(pl.net)}
@@ -610,12 +762,16 @@ export function ReportsPrint({
     <PrintFrame>
       <article className="print-sheet">
         <SheetHead title="AR aging" subtitle={`As of ${formatDate(asOf)}`} />
-        <p className="mb-3 text-sm">{AGE_ORDER.map((b) => `${AGE_LABEL[b]} ${money(arT[b])}`).join(" · ")}</p>
+        <p className="mb-3 text-sm">
+          {AGE_ORDER.map((b) => `${AGE_LABEL[b]} ${money(arT[b])}`).join(" · ")}
+        </p>
         <AgingPrint rows={ar} currency={currency} empty="No open invoices." />
       </article>
       <article className="print-sheet">
         <SheetHead title="AP aging" subtitle={`As of ${formatDate(asOf)}`} />
-        <p className="mb-3 text-sm">{AGE_ORDER.map((b) => `${AGE_LABEL[b]} ${money(apT[b])}`).join(" · ")}</p>
+        <p className="mb-3 text-sm">
+          {AGE_ORDER.map((b) => `${AGE_LABEL[b]} ${money(apT[b])}`).join(" · ")}
+        </p>
         <AgingPrint rows={ap} currency={currency} empty="No open bills." />
       </article>
     </PrintFrame>,
@@ -683,7 +839,9 @@ function PlAccountTable({
             <td>
               {r.account.code} {r.account.name}
             </td>
-            <td className="col-money">{money(r.account.type === "expense" ? -r.amount : r.amount)}</td>
+            <td className="col-money">
+              {money(r.account.type === "expense" ? -r.amount : r.amount)}
+            </td>
           </tr>
         ))}
       </tbody>
@@ -691,7 +849,13 @@ function PlAccountTable({
   );
 }
 
-function BalanceSheetPrintTable({ bs, money }: { bs: BalanceSheetReport; money: (n: number) => string }) {
+function BalanceSheetPrintTable({
+  bs,
+  money,
+}: {
+  bs: BalanceSheetReport;
+  money: (n: number) => string;
+}) {
   return (
     <table className="register-print-table">
       <thead>
@@ -701,32 +865,61 @@ function BalanceSheetPrintTable({ bs, money }: { bs: BalanceSheetReport; money: 
         </tr>
       </thead>
       <tbody>
-        <tr><td><strong>Assets</strong></td><td /></tr>
+        <tr>
+          <td>
+            <strong>Assets</strong>
+          </td>
+          <td />
+        </tr>
         {bs.assets.map((r) => (
           <tr key={r.account.id}>
-            <td>{r.account.code} {r.account.name}</td>
+            <td>
+              {r.account.code} {r.account.name}
+            </td>
             <td className="col-money">{money(r.balance)}</td>
           </tr>
         ))}
         <tr>
-          <td><strong>Total Assets</strong></td>
-          <td className="col-money"><strong>{money(bs.totalAssets)}</strong></td>
+          <td>
+            <strong>Total Assets</strong>
+          </td>
+          <td className="col-money">
+            <strong>{money(bs.totalAssets)}</strong>
+          </td>
         </tr>
-        <tr><td><strong>Liabilities</strong></td><td /></tr>
+        <tr>
+          <td>
+            <strong>Liabilities</strong>
+          </td>
+          <td />
+        </tr>
         {bs.liabilities.map((r) => (
           <tr key={r.account.id}>
-            <td>{r.account.code} {r.account.name}</td>
+            <td>
+              {r.account.code} {r.account.name}
+            </td>
             <td className="col-money">{money(r.balance)}</td>
           </tr>
         ))}
         <tr>
-          <td><strong>Total Liabilities</strong></td>
-          <td className="col-money"><strong>{money(bs.totalLiabilities)}</strong></td>
+          <td>
+            <strong>Total Liabilities</strong>
+          </td>
+          <td className="col-money">
+            <strong>{money(bs.totalLiabilities)}</strong>
+          </td>
         </tr>
-        <tr><td><strong>Equity</strong></td><td /></tr>
+        <tr>
+          <td>
+            <strong>Equity</strong>
+          </td>
+          <td />
+        </tr>
         {bs.equity.map((r) => (
           <tr key={r.account.id}>
-            <td>{r.account.code} {r.account.name}</td>
+            <td>
+              {r.account.code} {r.account.name}
+            </td>
             <td className="col-money">{money(r.balance)}</td>
           </tr>
         ))}
@@ -735,12 +928,20 @@ function BalanceSheetPrintTable({ bs, money }: { bs: BalanceSheetReport; money: 
           <td className="col-money">{money(bs.currentEarnings)}</td>
         </tr>
         <tr>
-          <td><strong>Total Equity</strong></td>
-          <td className="col-money"><strong>{money(bs.totalEquity)}</strong></td>
+          <td>
+            <strong>Total Equity</strong>
+          </td>
+          <td className="col-money">
+            <strong>{money(bs.totalEquity)}</strong>
+          </td>
         </tr>
         <tr>
-          <td><strong>Total Liabilities &amp; Equity</strong></td>
-          <td className="col-money"><strong>{money(bs.totalLiabilitiesAndEquity)}</strong></td>
+          <td>
+            <strong>Total Liabilities &amp; Equity</strong>
+          </td>
+          <td className="col-money">
+            <strong>{money(bs.totalLiabilitiesAndEquity)}</strong>
+          </td>
         </tr>
       </tbody>
     </table>
@@ -765,14 +966,20 @@ function CashFlowPrintTable({ cf, money }: { cf: CashFlowReport; money: (n: numb
       <tbody>
         <tr>
           <td />
-          <td><strong>Beginning cash</strong></td>
-          <td className="col-money"><strong>{money(cf.beginningCash)}</strong></td>
+          <td>
+            <strong>Beginning cash</strong>
+          </td>
+          <td className="col-money">
+            <strong>{money(cf.beginningCash)}</strong>
+          </td>
         </tr>
         {sections.map((sec) => (
           <Fragment key={sec.label}>
             <tr>
               <td />
-              <td><strong>{sec.label}</strong></td>
+              <td>
+                <strong>{sec.label}</strong>
+              </td>
               <td />
             </tr>
             {sec.rows.length === 0 ? (
@@ -792,20 +999,32 @@ function CashFlowPrintTable({ cf, money }: { cf: CashFlowReport; money: (n: numb
             )}
             <tr>
               <td />
-              <td><strong>Net {sec.label.toLowerCase()}</strong></td>
-              <td className="col-money"><strong>{money(sec.net)}</strong></td>
+              <td>
+                <strong>Net {sec.label.toLowerCase()}</strong>
+              </td>
+              <td className="col-money">
+                <strong>{money(sec.net)}</strong>
+              </td>
             </tr>
           </Fragment>
         ))}
         <tr>
           <td />
-          <td><strong>Net change in cash</strong></td>
-          <td className="col-money"><strong>{money(cf.netChange)}</strong></td>
+          <td>
+            <strong>Net change in cash</strong>
+          </td>
+          <td className="col-money">
+            <strong>{money(cf.netChange)}</strong>
+          </td>
         </tr>
         <tr>
           <td />
-          <td><strong>Ending cash</strong></td>
-          <td className="col-money"><strong>{money(cf.endingCash)}</strong></td>
+          <td>
+            <strong>Ending cash</strong>
+          </td>
+          <td className="col-money">
+            <strong>{money(cf.endingCash)}</strong>
+          </td>
         </tr>
       </tbody>
     </table>

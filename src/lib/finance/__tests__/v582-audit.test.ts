@@ -25,7 +25,9 @@ describe("v5.8.2 audit fixes: non-destructive company open, recurring vendor rul
     expect(afterFirst.activeCompanyId).toBe(firstImport.activeId);
     expect(afterFirst.activeCompanyId).not.toBe(originalId);
     expect(afterFirst.companies[originalId]?.settings.companyName).toBe("Acme Holdings");
-    expect(afterFirst.companies[firstImport.activeId]?.settings.companyName).toBe("Acme Holdings (2)");
+    expect(afterFirst.companies[firstImport.activeId]?.settings.companyName).toBe(
+      "Acme Holdings (2)",
+    );
 
     const secondImport = useFinanceStore.getState().openCompanyFileAsNew(json);
     expect(secondImport.names).toEqual(["Acme Holdings (3)"]);
@@ -67,7 +69,12 @@ describe("v5.8.2 audit fixes: non-destructive company open, recurring vendor rul
 
   it("postRecurring allows optional vendor on recurring checks while requiring vendor on recurring bills", () => {
     let data = emptyBooks();
-    data = addBank(data, { name: "Operating Bank", nickname: "Main", accountNumber: "001", openingBalance: 0 });
+    data = addBank(data, {
+      name: "Operating Bank",
+      nickname: "Main",
+      accountNumber: "001",
+      openingBalance: 0,
+    });
     const bank = data.banks[0]!;
     const exp = data.accounts.find((a) => a.type === "expense")!;
 
@@ -127,13 +134,20 @@ describe("v5.8.2 audit fixes: non-destructive company open, recurring vendor rul
 
   it("sorts register entries newest-first and rounds hourly payroll calculations cleanly to cents", () => {
     let data = emptyBooks();
-    data = addBank(data, { name: "Cash Bank", nickname: "Main", accountNumber: "002", openingBalance: 0 });
+    data = addBank(data, {
+      name: "Cash Bank",
+      nickname: "Main",
+      accountNumber: "002",
+      openingBalance: 0,
+    });
     const lines = [
       { id: "chk:1", date: "2026-01-10" },
       { id: "chk:2", date: "2026-11-29" },
       { id: "chk:3", date: "2026-11-29" },
     ];
-    const sorted = [...lines].sort((a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id));
+    const sorted = [...lines].sort(
+      (a, b) => b.date.localeCompare(a.date) || b.id.localeCompare(a.id),
+    );
     expect(sorted.map((x) => x.id)).toEqual(["chk:3", "chk:2", "chk:1"]);
 
     expect(Array.isArray(cashRegisterLines(data))).toBe(true);

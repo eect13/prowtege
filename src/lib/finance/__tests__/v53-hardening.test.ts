@@ -61,9 +61,7 @@ describe("v5.3.0 hardening: delta IPC, single-pass forecast, and reconcile snaps
     const book = cashBook(data, bank.id, { dateTo: asOf });
     const expectedBook =
       book.opening +
-      book.lines
-        .filter((l) => l.counts)
-        .reduce((sum, l) => sum + (l.deposit - l.payment), 0);
+      book.lines.filter((l) => l.counts).reduce((sum, l) => sum + (l.deposit - l.payment), 0);
 
     expect(snap.book).toBe(expectedBook);
     expect(snap.uncleared.every((l) => l.recon !== "reconciled" && l.counts)).toBe(true);

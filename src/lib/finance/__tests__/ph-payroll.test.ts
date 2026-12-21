@@ -69,7 +69,12 @@ describe("PH statutory 2026", () => {
   });
 
   it("off statutory is gross minus extra only", () => {
-    const p = computePhPayroll({ gross: 100_000, period: "monthly", statutory: false, extra: 10_000 });
+    const p = computePhPayroll({
+      gross: 100_000,
+      period: "monthly",
+      statutory: false,
+      extra: 10_000,
+    });
     assert.equal(p.sssEe, 0);
     assert.equal(p.bir, 0);
     assert.equal(p.net, 90_000);

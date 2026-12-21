@@ -48,12 +48,18 @@ export function CardGrid<T>({
   const gap = virt.gap;
   const colWidth = lanes === 1 ? "100%" : `calc((100% - ${(lanes - 1) * gap}px) / ${lanes})`;
   return (
-    <div ref={wrapRef} className={cn("item-cards item-cards-virt", className)} style={{ height: virt.totalSize }}>
+    <div
+      ref={wrapRef}
+      className={cn("item-cards item-cards-virt", className)}
+      style={{ height: virt.totalSize }}
+    >
       {virt.items.map((v) => {
         const item = items[v.index];
         if (!item) return null;
         const colLeft =
-          lanes === 1 ? "0px" : `calc(${v.lane} * ((100% - ${(lanes - 1) * gap}px) / ${lanes} + ${gap}px))`;
+          lanes === 1
+            ? "0px"
+            : `calc(${v.lane} * ((100% - ${(lanes - 1) * gap}px) / ${lanes} + ${gap}px))`;
         return (
           <div
             key={String(v.key)}
@@ -95,18 +101,10 @@ export interface DocCardRow {
   onContextMenu?: (e: MouseEvent<HTMLElement>) => void;
 }
 
-export function DocCards({
-  rows,
-  empty,
-}: {
-  empty: string;
-  rows: DocCardRow[];
-}) {
+export function DocCards({ rows, empty }: { empty: string; rows: DocCardRow[] }) {
   return (
     <CardGrid items={rows} empty={empty} getId={(row) => row.id}>
-      {(row) => (
-        <DocCardItem row={row} />
-      )}
+      {(row) => <DocCardItem row={row} />}
     </CardGrid>
   );
 }
@@ -116,7 +114,8 @@ function DocCardItem({ row }: { row: DocCardRow }) {
     row.onContextMenu?.(pos as unknown as MouseEvent<HTMLElement>);
   });
   const stopBubble = (e: { stopPropagation: () => void }) => e.stopPropagation();
-  const hasFooter = row.amount != null || row.open != null || row.balance != null || Boolean(row.actions);
+  const hasFooter =
+    row.amount != null || row.open != null || row.balance != null || Boolean(row.actions);
   return (
     <div
       role="button"
@@ -134,19 +133,28 @@ function DocCardItem({ row }: { row: DocCardRow }) {
       {...(row.onContextMenu ? longPress : {})}
     >
       <div className="flex items-start justify-between gap-2">
-        <span className="item-card-title block min-w-0 flex-1 break-words font-medium">{row.title}</span>
+        <span className="item-card-title block min-w-0 flex-1 break-words font-medium">
+          {row.title}
+        </span>
         <div
           className="flex shrink-0 items-center gap-1"
           onClick={stopBubble}
           onPointerDown={stopBubble}
         >
-          {row.status ? <span className="inline-flex shrink-0 items-center gap-1">{row.status}</span> : null}
+          {row.status ? (
+            <span className="inline-flex shrink-0 items-center gap-1">{row.status}</span>
+          ) : null}
           {row.onContextMenu ? (
-            <CardMoreButton onMenu={(e) => row.onContextMenu?.(e)} label={`Actions for ${row.title}`} />
+            <CardMoreButton
+              onMenu={(e) => row.onContextMenu?.(e)}
+              label={`Actions for ${row.title}`}
+            />
           ) : null}
         </div>
       </div>
-      {row.meta ? <span className="item-card-meta block break-words text-muted-foreground">{row.meta}</span> : null}
+      {row.meta ? (
+        <span className="item-card-meta block break-words text-muted-foreground">{row.meta}</span>
+      ) : null}
       {hasFooter ? (
         <div className="item-card-footer mt-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 border-t border-border/50 pt-2">
           {row.amount != null ? (

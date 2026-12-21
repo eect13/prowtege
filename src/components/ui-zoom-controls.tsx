@@ -73,16 +73,39 @@ export function DisplayZoomSettings() {
           </p>
         </div>
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          <Button type="button" variant="outline" size="icon" aria-label="Zoom out" disabled={!canZoomOut} onClick={zoomOut}>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Zoom out"
+            disabled={!canZoomOut}
+            onClick={zoomOut}
+          >
             <Minus className="size-4" />
           </Button>
-          <span className="min-w-[3.25rem] text-center text-sm font-medium tabular-nums" aria-live="polite">
+          <span
+            className="min-w-[3.25rem] text-center text-sm font-medium tabular-nums"
+            aria-live="polite"
+          >
             {percent}%
           </span>
-          <Button type="button" variant="outline" size="icon" aria-label="Zoom in" disabled={!canZoomIn} onClick={zoomIn}>
+          <Button
+            type="button"
+            variant="outline"
+            size="icon"
+            aria-label="Zoom in"
+            disabled={!canZoomIn}
+            onClick={zoomIn}
+          >
             <Plus className="size-4" />
           </Button>
-          <Button type="button" variant="ghost" size="sm" onClick={reset} disabled={percent === 100}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={reset}
+            disabled={percent === 100}
+          >
             Reset
           </Button>
         </div>
@@ -103,7 +126,9 @@ export function DisplayZoomSettings() {
 
 /** Company type size — same knob as Register/Reconcile View, applied to every list. */
 export function ListTypeSettings() {
-  const font = useFinanceStore((s) => s.companies[s.activeCompanyId]?.settings.registerFontSize ?? 12);
+  const font = useFinanceStore(
+    (s) => s.companies[s.activeCompanyId]?.settings.registerFontSize ?? 12,
+  );
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   return (
     <div className="grid gap-3 rounded-xl bg-muted/70 px-4 py-3">
@@ -111,7 +136,8 @@ export function ListTypeSettings() {
         <div className="min-w-0">
           <p className="text-sm font-medium">List type size</p>
           <p className="text-xs text-muted-foreground">
-            Body text in every register and list. Default 12px. Same slider as Register / Reconcile View.
+            Body text in every register and list. Default 12px. Same slider as Register / Reconcile
+            View.
           </p>
         </div>
         <div className="ml-auto flex items-center gap-1.5">
@@ -126,7 +152,10 @@ export function ListTypeSettings() {
           >
             <Minus className="size-3.5" />
           </Button>
-          <span className="min-w-[3.25rem] text-center text-sm font-medium tabular-nums" aria-live="polite">
+          <span
+            className="min-w-[3.25rem] text-center text-sm font-medium tabular-nums"
+            aria-live="polite"
+          >
             {font}px
           </span>
           <Button
@@ -169,7 +198,11 @@ export function DateFormatSettings() {
           Applies to lists, Desk, Close, print, and date entry.
         </p>
       </div>
-      <div className="flex flex-wrap justify-center gap-2 sm:justify-start" role="group" aria-label="Date format">
+      <div
+        className="flex flex-wrap justify-center gap-2 sm:justify-start"
+        role="group"
+        aria-label="Date format"
+      >
         {DATE_FORMAT_OPTIONS.map((opt) => (
           <Button
             key={opt.id}

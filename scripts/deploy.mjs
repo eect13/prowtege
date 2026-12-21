@@ -60,7 +60,8 @@ function walk(dir, acc = []) {
       continue;
     }
     if (st.isDirectory()) {
-      if (name === "deps" || name === "incremental" || name === "build" || name === ".fingerprint") continue;
+      if (name === "deps" || name === "incremental" || name === "build" || name === ".fingerprint")
+        continue;
       walk(path, acc);
     } else {
       acc.push(path);
@@ -83,7 +84,10 @@ console.log("    1) Vite packs the UI     ← ends with “Phase 1 done”");
 console.log("    2) cargo compiles Rust   ← several minutes, looks like a new process");
 console.log("    3) MSI / NSIS installers ← organized into builds\\windows\\\n");
 
-if (!existsSync(join(ROOT, "package.json")) || !existsSync(join(ROOT, "scripts", "desktop-setup.mjs"))) {
+if (
+  !existsSync(join(ROOT, "package.json")) ||
+  !existsSync(join(ROOT, "scripts", "desktop-setup.mjs"))
+) {
   fail(
     "This is not the Prowtege folder.",
     "Unzip the repository so build-windows.bat sits next to package.json, then double-click it.",
@@ -96,14 +100,19 @@ if (!existsSync(join(ROOT, "index.html"))) {
 log("1/4", "Tools");
 const major = Number(process.versions.node.split(".")[0]);
 if (major < 22) {
-  fail(`Node.js 22+ required (you have ${process.version}).`, "https://nodejs.org — LTS installer.");
+  fail(
+    `Node.js 22+ required (you have ${process.version}).`,
+    "https://nodejs.org — LTS installer.",
+  );
 }
 const cargoBin = join(homedir(), ".cargo", "bin");
 if (existsSync(cargoBin) && !process.env.PATH?.includes(cargoBin)) {
   process.env.PATH = `${cargoBin}${delimiter}${process.env.PATH ?? ""}`;
 }
 console.log(`  Node ${process.version}`);
-console.log(`  ${existsSync(join(cargoBin, WIN ? "cargo.exe" : "cargo")) ? "Rust cargo on PATH" : "Rust will install in step 2 if missing"}`);
+console.log(
+  `  ${existsSync(join(cargoBin, WIN ? "cargo.exe" : "cargo")) ? "Rust cargo on PATH" : "Rust will install in step 2 if missing"}`,
+);
 
 log("2/4", "Install deps + compile release (Tauri)");
 if (run(process.execPath, ["scripts/desktop-setup.mjs", "--build"]) !== 0) {
@@ -143,7 +152,13 @@ for (const src of show.filter((p) => p.startsWith(bundleDir))) {
     console.error(`  copy failed: ${src} → ${outDir}`, err?.message ?? err);
   }
 }
-const openDir = copied.length ? outDir : existsSync(bundleDir) ? bundleDir : existsSync(releaseDir) ? releaseDir : null;
+const openDir = copied.length
+  ? outDir
+  : existsSync(bundleDir)
+    ? bundleDir
+    : existsSync(releaseDir)
+      ? releaseDir
+      : null;
 if (!noOpen && openDir) {
   if (WIN) spawnSync("explorer", [openDir], { shell: true, stdio: "ignore" });
   else if (platform() === "darwin") spawnSync("open", [openDir], { stdio: "ignore" });

@@ -35,7 +35,11 @@ const cmpDate = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 function withRunningBalance(rows: Ranked[]): PartyTxn[] {
   const chrono = [...rows].sort(
-    (a, b) => cmpDate(a.date, b.date) || a.rank - b.rank || a.number.localeCompare(b.number) || a.id.localeCompare(b.id),
+    (a, b) =>
+      cmpDate(a.date, b.date) ||
+      a.rank - b.rank ||
+      a.number.localeCompare(b.number) ||
+      a.id.localeCompare(b.id),
   );
   let running = 0;
   const stamped = chrono.map((row) => {
@@ -43,7 +47,13 @@ function withRunningBalance(rows: Ranked[]): PartyTxn[] {
     return { ...row, balance: running };
   });
   return [...stamped]
-    .sort((a, b) => cmpDate(b.date, a.date) || b.rank - a.rank || b.number.localeCompare(a.number) || b.id.localeCompare(a.id))
+    .sort(
+      (a, b) =>
+        cmpDate(b.date, a.date) ||
+        b.rank - a.rank ||
+        b.number.localeCompare(a.number) ||
+        b.id.localeCompare(a.id),
+    )
     .map(({ signed: _signed, rank: _rank, ...rest }) => rest);
 }
 
@@ -68,7 +78,11 @@ export function customerHistory(data: FinanceData, customerId: string): PartyTxn
       signed: excluded ? 0 : total,
       rank: 0,
       invoiceStatus: invoice.status,
-      overdue: open > 0 && invoice.dueDate < today && invoice.status !== "void" && invoice.status !== "paid",
+      overdue:
+        open > 0 &&
+        invoice.dueDate < today &&
+        invoice.status !== "void" &&
+        invoice.status !== "paid",
     });
   }
   for (const receipt of data.receipts) {
@@ -229,6 +243,8 @@ export function partyHistoryRows(txns: PartyTxn[]): Array<Record<string, string 
     Amount: row.amount / 100,
     Open: row.open / 100,
     Balance: row.balance / 100,
-    Status: titleCase(row.invoiceStatus ?? row.billStatus ?? row.checkStatus ?? row.receiptStatus ?? ""),
+    Status: titleCase(
+      row.invoiceStatus ?? row.billStatus ?? row.checkStatus ?? row.receiptStatus ?? "",
+    ),
   }));
 }
