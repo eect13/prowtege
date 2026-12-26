@@ -2,6 +2,18 @@
 
 All notable changes to **Prowtege** are documented in this file.
 
+## [5.10.2] - 2026-12-27
+
+### Fixed & Polished
+
+- **UI/UX Spacing, Hierarchy & Accessibility (`src/routes/close.tsx`, `src/components/tax-autochecker-card.tsx`, `src/components/cpa-health-card.tsx`, `src/styles.css`, `src/components/party-combo.tsx`, `src/routes/index.tsx`):** Pulled `StatStrip` outside the `Close through` card (eliminating the 0px border collision and nested-box clutter); fixed dead `gap-3` on Close action card and `TaxAutocheckerCard` (`flex flex-col gap-3`) and replaced hardcoded `emerald`/`amber` Tailwind colors with semantic theme tokens; switched critical CPA accuracy errors from muted grey (`voided`) to red (`overdue`); stabilized Reconcile proof-board height when balanced; separated keyboard highlight from selected state + added WAI-ARIA `combobox`/`listbox`/`option` roles in `PartyCombo`; added a blank-company **Add bank** empty state and `SK` safekeeping tooltip on Desk.
+- **Honest Desktop → Android `backup.json` Sync UX (`src/routes/settings.tsx`):** Added **Replace from backup** (with pre-import company/currency/journal/timestamp preview, mismatch warnings, and automatic local snapshot) as the clean Desktop → Android sync path; relabeled Merge to **Append-only merge…** with an explicit warning about append-only limitations and a currency-mismatch hard block.
+- **Remaining Accounting Edge Cases (`src/lib/finance/actions.ts`):** Synced `rec.statementEnding` and `bank.lastStatementEnding` in `dropLineFromReconHistory` so removing a reconciled line never leaves permanent `reconBeg` drift; enforced `paymentDate >= doc.date` in `recordInvoicePayment` and `payBill`; passed restored payment & reversal dates to `finalizePeriodMutation` in `updateBillRecord` and `updateInvoiceRecord`.
+
+### Verified
+
+- `node scripts/sync-version.mjs --check` (`5.10.2`), `npm run lint`, `npm run typecheck`, `vitest run` (`37` files / `203` tests), `npm run build`, and Playwright E2E (`7 / 7`).
+
 ## [5.10.1] - 2026-12-27
 
 ### Fixed & Hardened

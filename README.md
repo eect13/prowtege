@@ -11,7 +11,7 @@
 [![Website](https://img.shields.io/badge/website-live-243542?style=flat-square)](https://eect13.github.io/prowtege/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-1f7a53?style=flat-square)](LICENSE)
 
-[**Product Website**](https://eect13.github.io/prowtege/) · [**Try Live Web Demo**](https://eect13.github.io/prowtege/app/) · [**Download v5.10.1**](https://github.com/eect13/prowtege/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Android Signing Guide**](docs/ANDROID-SIGNING.md)
+[**Product Website**](https://eect13.github.io/prowtege/) · [**Try Live Web Demo**](https://eect13.github.io/prowtege/app/) · [**Download v5.10.2**](https://github.com/eect13/prowtege/releases/latest) · [**Changelog**](CHANGELOG.md) · [**Android Signing Guide**](docs/ANDROID-SIGNING.md)
 
 </div>
 
@@ -50,16 +50,16 @@ It ships with **Pacific Harbor Trading**, a realistic **5-year Philippine sample
 | ------------------------------------------------ | ----------------------------------------------- |
 | ![Tax Autochecker](docs/screenshots/options.png) | ![Mobile Desk](docs/screenshots/desk-phone.png) |
 
-## Download Latest Release (`v5.10.1`)
+## Download Latest Release (`v5.10.2`)
 
 Prebuilt offline installers and release-signed Android packages are published on [GitHub Releases](https://github.com/eect13/prowtege/releases/latest):
 
 | Platform           | Artifact                             | Notes                                                                             |
 | ------------------ | ------------------------------------ | --------------------------------------------------------------------------------- |
-| **Windows (NSIS)** | `Prowtege_5.10.1_x64-setup.exe`      | Recommended one-click installer (bundles WebView2 + Start Menu/Desktop shortcuts) |
-| **Windows (MSI)**  | `Prowtege_5.10.1_x64_en-US.msi`      | Standard Windows MSI package                                                      |
-| **Android (APK)**  | `prowtege-v5.10.1-arm64-release.apk` | Release-signed ARM64 APK for direct sideloading                                   |
-| **Android (AAB)**  | `prowtege-v5.10.1-release.aab`       | Release-signed Google Play App Bundle                                             |
+| **Windows (NSIS)** | `Prowtege_5.10.2_x64-setup.exe`      | Recommended one-click installer (bundles WebView2 + Start Menu/Desktop shortcuts) |
+| **Windows (MSI)**  | `Prowtege_5.10.2_x64_en-US.msi`      | Standard Windows MSI package                                                      |
+| **Android (APK)**  | `prowtege-v5.10.2-arm64-release.apk` | Release-signed ARM64 APK for direct sideloading                                   |
+| **Android (AAB)**  | `prowtege-v5.10.2-release.aab`       | Release-signed Google Play App Bundle                                             |
 | **Static Web**     | `builds/web/`                        | Built locally via `npm run deploy:web`, served with `node builds/web/serve.mjs`   |
 
 ## Project Structure & Build Launchers
