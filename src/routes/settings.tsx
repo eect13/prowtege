@@ -82,6 +82,7 @@ import {
   consumeLastAndroidSaveLocation,
   hasAndroidBridge,
   isMobileOrAndroid,
+  parseBackupFile,
   saveCompanyFile,
 } from "@/lib/finance/export";
 import { listLocalBackups, readLocalBackup } from "@/lib/finance/local-backup";
@@ -517,11 +518,24 @@ function SettingsPage() {
   const updateSettings = useFinanceStore((s) => s.updateSettings);
   const resetDemo = useFinanceStore((s) => s.resetDemo);
   const startFresh = useFinanceStore((s) => s.startFresh);
+  const importBackup = useFinanceStore((s) => s.importBackup);
   const openCompanyFileAsNew = useFinanceStore((s) => s.openCompanyFileAsNew);
   const mergeCompanyFile = useFinanceStore((s) => s.mergeCompanyFile);
   const restoreLocalCopy = useFinanceStore((s) => s.restoreLocalCopy);
+  const replaceRef = useRef<HTMLInputElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const mergeRef = useRef<HTMLInputElement>(null);
+  const [syncConfirm, setSyncConfirm] = useState<{
+    kind: "replace" | "merge";
+    raw: string;
+    filename: string;
+    incomingName: string;
+    incomingCurrency: string;
+    incomingJournals: number;
+    incomingExportedAt: string;
+    isWorkspace: boolean;
+    companyCount: number;
+  } | null>(null);
   const [countryPackId, setCountryPackId] = useState("");
   /** When applying a country tax pack, also set home currency to the pack’s currency. */
   const [updateCurrencyWithPack, setUpdateCurrencyWithPack] = useState(true);
@@ -1370,17 +1384,24 @@ function SettingsPage() {
                     </Button>
                     <Button
                       variant="outline"
+                      onClick={() => replaceRef.current?.click()}
+                      aria-label="Replace current company from backup file"
+                    >
+                      Replace from backup
+                    </Button>
+                    <Button
+                      variant="outline"
                       onClick={() => fileRef.current?.click()}
                       aria-label="Open company file — add as a new company"
                     >
-                      Open company file
+                      Open as new company
                     </Button>
                     <Button
                       variant="outline"
                       onClick={() => mergeRef.current?.click()}
-                      aria-label="Merge company file — add missing records"
+                      aria-label="Append-only merge — add brand-new records only"
                     >
-                      Merge company file
+                      Append-only merge…
                     </Button>
                     <Button
                       variant="outline"
@@ -1390,6 +1411,43 @@ function SettingsPage() {
                       Restore last local copy
                     </Button>
                   </div>
+                  <input
+                    ref={replaceRef}
+                    type="file"
+                    accept=".json,application/json,text/plain"
+                    className="hidden"
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (!file) return;
+                      try {
+                        const raw = await file.text();
+                        const parsed = parseBackupFile(raw);
+                        const sample =
+                          parsed.type === "company"
+                            ? parsed.data
+                            : (parsed.companies[parsed.activeCompanyId] ??
+                              Object.values(parsed.companies)[0]);
+                        if (!sample) throw new Error("That backup file has no company data.");
+                        setSyncConfirm({
+                          kind: "replace",
+                          raw,
+                          filename: file.name,
+                          incomingName: sample.settings.companyName || "Untitled company",
+                          incomingCurrency: sample.settings.currency || "PHP",
+                          incomingJournals: sample.journals.length,
+                          incomingExportedAt: sample.settings.lastBackupExportedAt || "",
+                          isWorkspace: parsed.type === "workspace",
+                          companyCount:
+                            parsed.type === "workspace" ? Object.keys(parsed.companies).length : 1,
+                        });
+                      } catch (err) {
+                        toast.error(
+                          err instanceof Error ? err.message : "Could not read that backup file.",
+                        );
+                      }
+                    }}
+                  />
                   <input
                     ref={fileRef}
                     type="file"
@@ -1429,21 +1487,28 @@ function SettingsPage() {
                       e.target.value = "";
                       if (!file) return;
                       try {
-                        const { added, skipped } = mergeCompanyFile(await file.text());
-                        setBackupStampTick((n) => n + 1);
-                        if (added === 0 && skipped === 0) {
-                          toast.info("Nothing new in that file.");
-                        } else if (added === 0) {
-                          toast.info(
-                            `No new records merged — all ${skipped} ${skipped === 1 ? "record is" : "records are"} already here.`,
-                          );
-                        } else {
-                          toast.success(
-                            `Merged ${added} new record${added === 1 ? "" : "s"}${skipped ? ` · ${skipped} skipped` : ""}.`,
-                          );
-                        }
+                        const raw = await file.text();
+                        const parsed = parseBackupFile(raw);
+                        const sample =
+                          parsed.type === "company"
+                            ? parsed.data
+                            : (parsed.companies[parsed.activeCompanyId] ??
+                              Object.values(parsed.companies)[0]);
+                        if (!sample) throw new Error("That backup file has no company data.");
+                        setSyncConfirm({
+                          kind: "merge",
+                          raw,
+                          filename: file.name,
+                          incomingName: sample.settings.companyName || "Untitled company",
+                          incomingCurrency: sample.settings.currency || "PHP",
+                          incomingJournals: sample.journals.length,
+                          incomingExportedAt: sample.settings.lastBackupExportedAt || "",
+                          isWorkspace: parsed.type === "workspace",
+                          companyCount:
+                            parsed.type === "workspace" ? Object.keys(parsed.companies).length : 1,
+                        });
                       } catch (err) {
-                        toast.error(err instanceof Error ? err.message : "Could not merge.");
+                        toast.error(err instanceof Error ? err.message : "Could not read file.");
                       }
                     }}
                   />
@@ -1571,6 +1636,125 @@ function SettingsPage() {
           }
         }}
       />
+      <Dialog open={Boolean(syncConfirm)} onOpenChange={(o) => !o && setSyncConfirm(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>
+              {syncConfirm?.kind === "replace"
+                ? syncConfirm.isWorkspace
+                  ? `Replace workspace (${syncConfirm.companyCount} companies)?`
+                  : `Replace "${settings.companyName}" from backup?`
+                : `Append-only merge into "${settings.companyName}"?`}
+            </DialogTitle>
+            <DialogDescription>
+              {syncConfirm?.kind === "replace"
+                ? "Recommended for Desktop → Android sync. Replaces the currently open company with the backup snapshot. An automatic local snapshot of your current books is saved first."
+                : "Adds ONLY brand-new records by ID. Edits, voids, bank reconciliations, and new payments on existing invoices or bills are NOT synced — use Replace from backup to mirror Desktop cleanly."}
+            </DialogDescription>
+          </DialogHeader>
+          {syncConfirm ? (
+            <div className="grid gap-3 text-sm">
+              <div className="rounded-xl border border-border/70 bg-muted/30 p-3 text-xs space-y-1">
+                <p>
+                  <span className="text-muted-foreground">File:</span>{" "}
+                  <span className="font-medium text-foreground">{syncConfirm.filename}</span>
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Backup company:</span>{" "}
+                  <span className="font-medium text-foreground">
+                    {syncConfirm.incomingName} ({syncConfirm.incomingCurrency})
+                  </span>
+                </p>
+                <p>
+                  <span className="text-muted-foreground">Journals in backup:</span>{" "}
+                  <span className="font-medium tabular-nums text-foreground">
+                    {syncConfirm.incomingJournals.toLocaleString()}
+                  </span>
+                  {syncConfirm.incomingExportedAt ? (
+                    <span className="text-muted-foreground">
+                      {" "}
+                      · exported{" "}
+                      {new Date(syncConfirm.incomingExportedAt).toLocaleString(undefined, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      })}
+                    </span>
+                  ) : null}
+                </p>
+              </div>
+              {syncConfirm.incomingCurrency !== settings.currency ? (
+                <div className="rounded-xl border border-destructive/50 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  <strong>Currency mismatch:</strong> Current company is{" "}
+                  <strong>{settings.currency}</strong>, while this backup is{" "}
+                  <strong>{syncConfirm.incomingCurrency}</strong>.
+                  {syncConfirm.kind === "merge"
+                    ? " Merging two different currencies will corrupt totals — use Open as new company or Replace instead."
+                    : " Confirm you intend to switch this company slot to the incoming backup."}
+                </div>
+              ) : syncConfirm.incomingName.trim().toLowerCase() !==
+                settings.companyName.trim().toLowerCase() ? (
+                <div className="rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
+                  <strong>Different company name:</strong> Open company is{" "}
+                  <strong>{settings.companyName}</strong>, backup is{" "}
+                  <strong>{syncConfirm.incomingName}</strong>.
+                </div>
+              ) : null}
+              {syncConfirm.kind === "merge" ? (
+                <div className="rounded-xl border border-warning/45 bg-warning/10 px-3 py-2 text-xs text-warning">
+                  <strong>Heads up:</strong> Append-only merge skips existing IDs. If you paid an
+                  existing invoice, voided a check, or reconciled a bank on Desktop, use{" "}
+                  <strong>Replace from backup</strong> instead.
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setSyncConfirm(null)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant={syncConfirm?.kind === "merge" ? "outline" : "default"}
+              disabled={
+                syncConfirm?.kind === "merge" && syncConfirm.incomingCurrency !== settings.currency
+              }
+              onClick={() => {
+                if (!syncConfirm) return;
+                try {
+                  if (syncConfirm.kind === "replace") {
+                    const res = importBackup(syncConfirm.raw);
+                    setBackupStampTick((n) => n + 1);
+                    toast.success(
+                      res === "workspace"
+                        ? `Replaced workspace (${syncConfirm.companyCount} companies).`
+                        : `Replaced books with "${syncConfirm.incomingName}".`,
+                    );
+                  } else {
+                    const { added, skipped } = mergeCompanyFile(syncConfirm.raw);
+                    setBackupStampTick((n) => n + 1);
+                    if (added === 0 && skipped === 0) {
+                      toast.info("Nothing new in that file.");
+                    } else if (added === 0) {
+                      toast.info(
+                        `No new records merged — all ${skipped} ${skipped === 1 ? "record is" : "records are"} already here.`,
+                      );
+                    } else {
+                      toast.success(
+                        `Appended ${added} new record${added === 1 ? "" : "s"}${skipped ? ` · ${skipped} existing skipped` : ""}.`,
+                      );
+                    }
+                  }
+                  setSyncConfirm(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not apply backup file.");
+                }
+              }}
+            >
+              {syncConfirm?.kind === "replace" ? "Replace books" : "Append new records"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </AppShell>
   );
 }

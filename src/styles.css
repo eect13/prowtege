@@ -321,7 +321,8 @@
     white-space: nowrap;
   }
 
-  .proof-board [data-proof="diff"] {
+  .proof-board [data-proof="diff"],
+  .proof-board [data-proof="ok"] {
     margin-top: 0.35rem;
     padding-top: 0.35rem;
     border-top: 1px solid color-mix(in oklab, var(--color-foreground) 10%, transparent);

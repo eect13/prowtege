@@ -397,6 +397,21 @@ function Desk() {
           <CardTitle>Banks</CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col divide-y divide-border/60">
+          {liveBanks.length === 0 ? (
+            <div className="flex flex-col items-start justify-between gap-2 py-2 sm:flex-row sm:items-center">
+              <p className="text-sm text-muted-foreground">
+                No banks yet. Add your first operating bank account to start recording cash flow.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => void navigate({ to: "/banks" })}
+              >
+                Add bank
+              </Button>
+            </div>
+          ) : null}
           {liveBanks.map((bank) => (
             <div
               key={bank.id}
@@ -432,7 +447,10 @@ function Desk() {
                 <p className="flex items-center gap-1.5 text-sm font-medium">
                   <span>{bank.nickname}</span>
                   {bank.isSafekeeping ? (
-                    <span className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary">
+                    <span
+                      title="Safekeeping vault (held or undeposited funds)"
+                      className="rounded-full bg-primary/12 px-1.5 py-0.5 text-[10px] font-semibold text-primary"
+                    >
                       SK
                     </span>
                   ) : null}

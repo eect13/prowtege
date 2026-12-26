@@ -103,11 +103,11 @@ export function TaxAutocheckerCard({
     );
 
   return (
-    <Card className="gap-3 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-none sm:p-5">
+    <Card className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-none sm:p-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 space-y-1">
           <div className="flex flex-wrap items-center gap-2">
-            <ShieldCheck className="size-4 shrink-0 text-emerald-500" aria-hidden />
+            <ShieldCheck className="size-4 shrink-0 text-credit" aria-hidden />
             <h3 className="text-sm font-semibold text-foreground">Tax formula autochecker</h3>
             {headerBadge}
           </div>
@@ -146,9 +146,9 @@ export function TaxAutocheckerCard({
           className={cn(
             "rounded-xl border px-3 py-2 text-xs",
             remote.status === "update-available"
-              ? "border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300"
+              ? "border-warning/40 bg-warning/10 text-warning"
               : remote.status === "up-to-date"
-                ? "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
+                ? "border-credit/35 bg-credit/10 text-credit"
                 : "border-border/70 bg-muted/40 text-muted-foreground",
           )}
         >

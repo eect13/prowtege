@@ -204,6 +204,7 @@ function dropLineFromReconHistory(
 ): FinanceData {
   if (!data.reconHistory?.length) return data;
   let changed = false;
+  const touchedBanks = new Set<string>();
   const reconHistory = data.reconHistory.map((rec) => {
     if (bankId && rec.bankId !== bankId) return rec;
     const isMatch = (l: { kind: string; sourceId: string }) =>
@@ -211,6 +212,7 @@ function dropLineFromReconHistory(
     const filtered = rec.lines.filter((l) => !isMatch(l));
     if (filtered.length === rec.lines.length) return rec;
     changed = true;
+    touchedBanks.add(rec.bankId);
     const droppedKeys = new Set(rec.lines.filter(isMatch).map((l) => `${l.kind}:${l.sourceId}`));
     let removedIn = 0;
     let removedOut = 0;
@@ -220,14 +222,31 @@ function dropLineFromReconHistory(
         removedOut += cl.payment;
       }
     }
+    const nextClearedIn = Math.max(0, rec.clearedIn - removedIn);
+    const nextClearedOut = Math.max(0, rec.clearedOut - removedOut);
+    const nextStatementEnding = rec.statementEnding - (removedIn - removedOut);
     return {
       ...rec,
       lines: filtered,
-      clearedIn: Math.max(0, rec.clearedIn - removedIn),
-      clearedOut: Math.max(0, rec.clearedOut - removedOut),
+      clearedIn: nextClearedIn,
+      clearedOut: nextClearedOut,
+      statementEnding: nextStatementEnding,
     };
   });
-  return changed ? { ...data, reconHistory } : data;
+  if (!changed) return data;
+  const banks = data.banks.map((b) => {
+    if (!touchedBanks.has(b.id)) return b;
+    const latest = reconHistory
+      .filter((r) => r.bankId === b.id)
+      .sort((a, c) =>
+        c.statementDate !== a.statementDate
+          ? c.statementDate.localeCompare(a.statementDate)
+          : c.finishedAt - a.finishedAt,
+      )[0];
+    if (!latest) return b;
+    return { ...b, lastStatementEnding: latest.statementEnding };
+  });
+  return { ...data, banks, reconHistory };
 }
 
 function assertCanMutateCashLine(
@@ -1082,6 +1101,11 @@ export function recordInvoicePayment(
     throw new Error("Post or send this draft invoice before recording payment.");
   if (invoice.status === "void" || invoice.status === "paid")
     throw new Error("Invoice cannot accept payment");
+  if (invoice.date && input.date < invoice.date) {
+    throw new Error(
+      `Payment date (${input.date}) cannot be before invoice date (${invoice.date}).`,
+    );
+  }
   const bank = assertActiveBank(data, input.bankId);
   const method = input.method ?? "cash";
   const checkNumber = input.checkNumber?.trim() ?? "";
@@ -1806,6 +1830,9 @@ export function payBill(data: FinanceData, input: PayBillInput): FinanceData {
   if (!bill) throw new Error("Bill not found");
   if (bill.status === "void" || bill.status === "paid")
     throw new Error("Bill cannot accept payment");
+  if (bill.date && input.date < bill.date) {
+    throw new Error(`Payment date (${input.date}) cannot be before bill date (${bill.date}).`);
+  }
   const bank = assertActiveBank(data, input.bankId);
   const due = billBalance(bill);
   if (due <= 0) throw new Error("Nothing left to pay");
@@ -3146,9 +3173,15 @@ export function updateBillRecord(
   if (amount < paid) throw new Error("Amount cannot be less than already paid.");
   const computedStatus = paid <= 0 ? "open" : paid >= amount ? "paid" : "partial";
   const restoring = isVoid && Boolean(patch.restore);
+  const restoreDates: string[] = [];
   if (restoring) {
-    for (const p of bill.payments) assertOpenPeriod(data, p.date);
-    assertReversalsOpen(data, [bill.journalId, ...bill.payments.map((p) => p.journalId)]);
+    for (const p of bill.payments) {
+      assertOpenPeriod(data, p.date);
+      restoreDates.push(p.date);
+    }
+    restoreDates.push(
+      ...assertReversalsOpen(data, [bill.journalId, ...bill.payments.map((p) => p.journalId)]),
+    );
   }
   const status = isVoid && !restoring ? "void" : computedStatus;
   let next = data;
@@ -3229,7 +3262,13 @@ export function updateBillRecord(
       new: formatMoney(amount, data.settings.currency),
     });
   }
-  return finalizePeriodMutation(next, data, [bill.date, date], "edit-bill", `Bill ${bill.number}`);
+  return finalizePeriodMutation(
+    next,
+    data,
+    [bill.date, date, ...restoreDates],
+    "edit-bill",
+    `Bill ${bill.number}`,
+  );
 }
 export function updateBillPayment(
   data: FinanceData,
@@ -3652,6 +3691,7 @@ export function updateInvoiceRecord(
   const paid = invoice.payments.reduce((s, p) => s + p.amount, 0);
   if (total < paid) throw new Error("Total cannot be less than already paid.");
   const restoring = isVoid && Boolean(patch.restore);
+  const restoreDates: string[] = [];
   if (restoring) {
     const activePayIds = new Set(invoice.payments.map((p) => p.id));
     const activePayJournals = new Set(invoice.payments.map((p) => p.journalId));
@@ -3661,16 +3701,24 @@ export function updateInvoiceRecord(
         r.status === "void" &&
         ((r.paymentId && activePayIds.has(r.paymentId)) || activePayJournals.has(r.journalId)),
     );
-    for (const p of invoice.payments) assertOpenPeriod(data, p.date);
-    for (const r of childReceiptsCheck) assertOpenPeriod(data, r.date);
-    assertReversalsOpen(
-      data,
-      [
-        invoice.journalId,
-        ...invoice.payments.map((p) => p.journalId),
-        ...childReceiptsCheck.map((r) => r.journalId),
-      ],
-      childReceiptsCheck.map((r) => r.reversalJournalId),
+    for (const p of invoice.payments) {
+      assertOpenPeriod(data, p.date);
+      restoreDates.push(p.date);
+    }
+    for (const r of childReceiptsCheck) {
+      assertOpenPeriod(data, r.date);
+      restoreDates.push(r.date);
+    }
+    restoreDates.push(
+      ...assertReversalsOpen(
+        data,
+        [
+          invoice.journalId,
+          ...invoice.payments.map((p) => p.journalId),
+          ...childReceiptsCheck.map((r) => r.journalId),
+        ],
+        childReceiptsCheck.map((r) => r.reversalJournalId),
+      ),
     );
   }
   const nextBaseStatus =
@@ -3793,7 +3841,7 @@ export function updateInvoiceRecord(
   return finalizePeriodMutation(
     next,
     data,
-    [invoice.date, date],
+    [invoice.date, date, ...restoreDates],
     "edit-invoice",
     `Invoice ${invoice.number}`,
   );

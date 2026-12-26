@@ -128,6 +128,7 @@ export function PartyCombo({
           placeholder={placeholder}
           className={cn("bg-transparent", invalid && "border-destructive")}
           aria-label={label}
+          role="combobox"
           aria-autocomplete="list"
           aria-expanded={open}
           onFocus={(e) => {
@@ -199,6 +200,7 @@ export function PartyCombo({
         ? createPortal(
             <ul
               ref={allowPortaledScroll}
+              role="listbox"
               data-party-list
               className="fixed overflow-y-auto overscroll-contain rounded-xl bg-popover p-1 elevation"
               style={{
@@ -212,18 +214,24 @@ export function PartyCombo({
               }}
             >
               {matches.map((item, i) => (
-                <li key={item.id}>
+                <li key={item.id} role="presentation">
                   <button
                     type="button"
+                    role="option"
+                    aria-selected={item.id === valueId}
                     tabIndex={-1}
                     className={cn(
-                      "flex min-h-11 w-full items-center rounded-md px-3 text-left text-sm",
-                      i === hi || item.id === valueId ? "bg-accent" : "hover:bg-muted",
+                      "flex min-h-11 w-full items-center justify-between rounded-md px-3 text-left text-sm",
+                      i === hi ? "bg-accent" : "hover:bg-muted",
+                      item.id === valueId && "font-medium",
                     )}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => pick(item.id, item.name)}
                   >
-                    {item.name}
+                    <span className="truncate">{item.name}</span>
+                    {item.id === valueId ? (
+                      <span className="ml-2 shrink-0 text-xs text-muted-foreground">Selected</span>
+                    ) : null}
                   </button>
                 </li>
               ))}

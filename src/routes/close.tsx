@@ -166,7 +166,7 @@ function ClosePage() {
 
         <CpaHealthCard data={data} asOf={through} />
 
-        <Card className="gap-3 rounded-2xl border border-border/70 bg-card/90 p-3.5 shadow-none sm:p-4">
+        <Card className="rounded-2xl border border-border/70 bg-card/90 p-3.5 shadow-none sm:p-4">
           <div className="flex flex-col items-center justify-between gap-3 sm:flex-row sm:items-end">
             <div className="w-full max-w-xs sm:w-56">
               <p className="eyebrow mb-1.5 text-center sm:text-left">Close through</p>
@@ -193,25 +193,26 @@ function ClosePage() {
               </Badge>
             </div>
           </div>
-          <StatStrip columns={3} className="!mb-0">
-            <StatCard
-              label="Open AR"
-              value={<Money amount={totals.ar} currency={data.settings.currency} />}
-            />
-            <StatCard
-              label="Open AP"
-              value={<Money amount={totals.ap} currency={data.settings.currency} />}
-            />
-            <StatCard
-              label="Trial balance"
-              value={
-                <span className={totals.tbDebit === totals.tbCredit ? "text-credit" : "text-debit"}>
-                  {totals.tbDebit === totals.tbCredit ? "In balance" : "Out of balance"}
-                </span>
-              }
-            />
-          </StatStrip>
         </Card>
+
+        <StatStrip columns={3} className="!mb-0">
+          <StatCard
+            label="Open AR"
+            value={<Money amount={totals.ar} currency={data.settings.currency} />}
+          />
+          <StatCard
+            label="Open AP"
+            value={<Money amount={totals.ap} currency={data.settings.currency} />}
+          />
+          <StatCard
+            label="Trial balance"
+            value={
+              <span className={totals.tbDebit === totals.tbCredit ? "text-credit" : "text-debit"}>
+                {totals.tbDebit === totals.tbCredit ? "In balance" : "Out of balance"}
+              </span>
+            }
+          />
+        </StatStrip>
 
         <Tabs
           value={closeTab}
@@ -317,7 +318,7 @@ function ClosePage() {
               }
             />
 
-            <Card className="gap-3 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-none">
+            <Card className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-card/90 p-4 shadow-none">
               <div className="flex min-h-11 items-start gap-2.5 text-sm select-none">
                 <div className="-m-2 shrink-0">
                   <ShopTick

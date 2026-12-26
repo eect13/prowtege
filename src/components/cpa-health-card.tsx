@@ -31,7 +31,7 @@ export function CpaHealthCard({
   }, [report.errorCount, asOf]);
 
   const badgeVariant =
-    report.errorCount > 0 ? "voided" : report.warnCount > 0 ? "partial" : "cleared";
+    report.errorCount > 0 ? "overdue" : report.warnCount > 0 ? "partial" : "cleared";
 
   return (
     <Card

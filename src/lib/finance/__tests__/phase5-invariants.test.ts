@@ -141,7 +141,7 @@ describe("Phase 5 property-based accounting invariants", () => {
           data = recordInvoicePayment(data, {
             invoiceId: openInv.id,
             bankId: bank.id,
-            date,
+            date: date < openInv.date ? openInv.date : date,
             amount: cents(25, 1000),
             method: "cash",
           });
@@ -173,7 +173,7 @@ describe("Phase 5 property-based accounting invariants", () => {
           data = payBill(data, {
             billId: openBill.id,
             bankId: bank.id,
-            date,
+            date: date < openBill.date ? openBill.date : date,
             amount: cents(25, 900),
           });
           applied += 1;
