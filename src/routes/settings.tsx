@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useRouterState } from "@tanstack/react-router";
 import { DateInput } from "@/components/date-input";
 import { ListToolbar } from "@/components/filter-pills";
 import { ListFilters, applySortValue } from "@/components/list-filters";
@@ -556,21 +556,25 @@ function SettingsPage() {
   const sampleOutdated = !!sampleBooks && isOutdatedPacificHarborSample(sampleBooks);
   const sampleNeedsReload = sampleMissing || sampleOutdated;
 
+  const routerHash = useRouterState({ select: (s) => s.location.hash });
+
   useEffect(() => {
-    function syncFromHash() {
-      const rawHash = window.location.hash;
-      const cat = categoryForOptionsHash(rawHash);
+    function syncFromHash(hashInput?: string) {
+      const rawHash = (hashInput ?? window.location.hash).replace(/^#?/, (m) => (m ? "#" : ""));
+      const normalized = rawHash && !rawHash.startsWith("#") ? `#${rawHash}` : rawHash;
+      const cat = categoryForOptionsHash(normalized);
       if (cat) setActiveCategory(cat);
-      const targetId = rawHash === "#storage" ? "opt-storage" : rawHash.replace(/^#/, "");
+      const targetId = normalized === "#storage" ? "opt-storage" : normalized.replace(/^#/, "");
       if (!targetId) return;
       requestAnimationFrame(() => {
         document.getElementById(targetId)?.scrollIntoView({ behavior: "smooth", block: "start" });
       });
     }
-    syncFromHash();
-    window.addEventListener("hashchange", syncFromHash);
-    return () => window.removeEventListener("hashchange", syncFromHash);
-  }, []);
+    syncFromHash(routerHash || window.location.hash);
+    const onHash = () => syncFromHash(window.location.hash);
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, [routerHash]);
 
   useEffect(() => {
     let alive = true;
@@ -1320,13 +1324,18 @@ function SettingsPage() {
                       onClick={async () => {
                         setSavingFile(true);
                         try {
+                          const exportedAt = new Date().toISOString();
+                          const stampedData = {
+                            ...data,
+                            settings: { ...data.settings, lastBackupExportedAt: exportedAt },
+                          };
                           const name = `prowtege-company-${todayIso()}.json`;
                           const how = await withBusyStatus(
                             "Saving company JSON…",
-                            () => saveCompanyFilePreferFolder(name, backupPayload(data)),
+                            () => saveCompanyFilePreferFolder(name, backupPayload(stampedData)),
                             { yieldFirst: !isMobileOrAndroid() },
                           );
-                          updateSettings({ lastBackupExportedAt: new Date().toISOString() });
+                          updateSettings({ lastBackupExportedAt: exportedAt });
                           const folder = getBackupFolderName();
                           const androidLoc = consumeLastAndroidSaveLocation();
                           if (how === "fallback-saved" || how === "fallback-downloaded") {
@@ -1439,7 +1448,11 @@ function SettingsPage() {
                     }}
                   />
                   {(() => {
-                    const bf = backupFreshness(settings.lastBackupExportedAt);
+                    const bf = backupFreshness(
+                      settings.lastBackupExportedAt,
+                      Date.now(),
+                      getBackupFolderName(),
+                    );
                     return (
                       <div className="grid gap-1 text-xs text-muted-foreground">
                         <p

@@ -78,13 +78,14 @@ function restrictPermissions(dirPath, files) {
   const user = process.env.USERNAME || "";
   if (!user) return;
   for (const target of [dirPath, ...files]) {
-    try {
-      spawnSync("icacls", [target, "/inheritance:r", "/grant:r", `${user}:(F)`], {
-        stdio: "ignore",
-        windowsHide: true,
-      });
-    } catch {
-      /* best effort */
+    const res = spawnSync("icacls", [target, "/inheritance:r", "/grant:r", `${user}:(F)`], {
+      stdio: "ignore",
+      windowsHide: true,
+    });
+    if (res.status !== 0) {
+      console.warn(
+        `  Warning: could not restrict NTFS permissions on ${target} (icacls exit ${res.status}).`,
+      );
     }
   }
 }

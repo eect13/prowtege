@@ -45,6 +45,7 @@ pub fn run() {
             let conn = db::init_connection(&db_path)?;
             app.manage(db::DbState {
                 conn: std::sync::Arc::new(std::sync::Mutex::new(conn)),
+                write_gate: std::sync::Arc::new(tauri::async_runtime::Mutex::new(())),
                 path: db_path,
             });
 
@@ -57,10 +58,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("error while building Prowtege")
         .run(|app, event| {
-            if matches!(
-                event,
-                tauri::RunEvent::ExitRequested { .. } | tauri::RunEvent::Exit
-            ) {
+            if matches!(event, tauri::RunEvent::Exit) {
                 if let Some(state) = app.try_state::<db::DbState>() {
                     if let Ok(conn) = state.conn.lock() {
                         let _ = db::checkpoint_wal_tx(&conn, Some(&state.path));

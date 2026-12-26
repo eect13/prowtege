@@ -32,7 +32,19 @@ test.describe("Prowtege Mobile (390x844)", () => {
     test.setTimeout(60_000);
     const { externalRequests, pageErrors } = await attachGuards(page);
 
-    for (const route of ["/", "/register", "/employees", "/reports", "/settings"]) {
+    for (const route of [
+      "/",
+      "/register",
+      "/invoices",
+      "/bills",
+      "/banks",
+      "/reconcile",
+      "/close",
+      "/ledger",
+      "/employees",
+      "/reports",
+      "/settings",
+    ]) {
       await page.goto(route, { waitUntil: "networkidle" });
       const overflow = await page.evaluate(
         () => document.documentElement.scrollWidth > window.innerWidth + 2,

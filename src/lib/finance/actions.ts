@@ -150,7 +150,12 @@ function assertActiveBank(data: FinanceData, bankId: string, label = "Bank"): Ba
   return bank;
 }
 
-function assertCategoryAccount(data: FinanceData, accountId: string, label = "Account") {
+function assertCategoryAccount(
+  data: FinanceData,
+  accountId: string,
+  label = "Account",
+  taxRate = 0,
+) {
   const acct = data.accounts.find((a) => a.id === accountId);
   if (!acct) throw new Error(`${label} not found`);
   if (acct.bankId) {
@@ -161,6 +166,11 @@ function assertCategoryAccount(data: FinanceData, accountId: string, label = "Ac
   if (acct.code === "1200" || acct.code === "2000") {
     throw new Error(
       `Direct posting to ${acct.code} ${acct.name} is blocked — use Invoices/Receipts for AR or Bills/Pay Bill for AP so subledgers stay accurate.`,
+    );
+  }
+  if (taxRate > 0 && (acct.code === "1300" || acct.code === "2200")) {
+    throw new Error(
+      `Cannot apply VAT on top of ${acct.code} ${acct.name} — choose an expense or asset account, or set tax to 0% for a VAT remittance.`,
     );
   }
   return acct;
@@ -1730,12 +1740,12 @@ export function createBill(data: FinanceData, input: CreateBillInput): FinanceDa
   const vendor = data.vendors.find((v) => v.id === input.vendorId);
   if (!vendor) throw new Error("Vendor not found");
   assertPositiveCents(input.amount, "Bill amount");
-  const expense = assertCategoryAccount(data, input.accountId, "Expense account");
+  const taxRate = input.taxRate ?? (data.settings.taxEnabled ? data.settings.defaultTaxRate : 0);
+  const expense = assertCategoryAccount(data, input.accountId, "Expense account", taxRate);
   const ap = data.accounts.find((a) => a.code === "2000");
   if (!ap) throw new Error("AP account missing");
   const id = newId();
   const number = `BILL-${input.date.slice(0, 4)}-${String(data.nextNumbers.bill).padStart(3, "0")}`;
-  const taxRate = input.taxRate ?? (data.settings.taxEnabled ? data.settings.defaultTaxRate : 0);
   const tax = taxRate > 0 ? input.amount - Math.round((input.amount * 100) / (100 + taxRate)) : 0;
   const net = input.amount - tax;
   const vat = data.accounts.find((a) => a.code === "1300");
@@ -2269,6 +2279,12 @@ export function rescheduleCashLine(
     input.kind === "deposit" ||
     input.kind === "expense"
   ) {
+    const j = data.journals.find((x) => x.id === input.sourceId);
+    if (j?.sourceType === "manual") {
+      throw new Error(
+        "Manual journal entries cannot be rescheduled from Bank Register — open Ledger to reverse or delete.",
+      );
+    }
     next = setJournalDate(data, input.sourceId, input.date);
   } else {
     next = rescheduleBillPayment(data, input.sourceId, input.date);
@@ -3508,6 +3524,9 @@ export function updateJournalEntry(
   ) {
     const prevBankAcct = journal.lines.find((l) => bankAccts.has(l.accountId))?.accountId;
     const targetBankAcct = debitAccountId ?? creditAccountId;
+    const targetBankId = targetBankAcct
+      ? data.banks.find((b) => b.accountId === targetBankAcct)?.id
+      : undefined;
     next = {
       ...data,
       journals: data.journals.map((j) =>
@@ -3517,6 +3536,7 @@ export function updateJournalEntry(
               ...j,
               date: patch.date ?? j.date,
               description: patch.description ?? j.description,
+              ...(targetBankId ? { sourceId: targetBankId } : {}),
               lines: j.lines.map((l) => {
                 const updatedAcct =
                   prevBankAcct && targetBankAcct && l.accountId === prevBankAcct
@@ -3855,6 +3875,12 @@ export function reassignCashBank(data: FinanceData, input: ReassignCashBankInput
   else if (input.kind === "bill-payment")
     next = reassignBillPayment(data, input.sourceId, input.bankId);
   else if (input.kind === "deposit" || input.kind === "expense" || input.kind === "transfer") {
+    const j = data.journals.find((x) => x.id === input.sourceId);
+    if (j?.sourceType === "manual") {
+      throw new Error(
+        "Manual journal entries cannot move banks from Bank Register — open Ledger to reverse or delete.",
+      );
+    }
     next = reassignJournalBank(data, input.sourceId, input.bankId, input.fromBankId);
   } else {
     throw new Error("This line cannot move banks.");
@@ -3994,7 +4020,11 @@ function cashReconOf(
   if (kind === "deposit" || kind === "expense" || kind === "transfer" || kind === "journal") {
     const journal = data.journals.find((j) => j.id === sourceId);
     if (!journal) return "pending";
-    if (kind === "transfer" || journal.sourceType === "transfer") {
+    if (
+      kind === "transfer" ||
+      journal.sourceType === "transfer" ||
+      (journal.sourceType === "manual" && journal.reconByBank)
+    ) {
       if (bankId) return journalLegRecon(journal, bankId);
       // No bank: any reconciled leg locks edit/delete/reschedule of the shared journal.
       return journalAnyLegReconciled(journal) ? "reconciled" : (journal.recon ?? "pending");
@@ -4091,8 +4121,9 @@ function applyCashRecon(data: FinanceData, input: SetCashReconInput): FinanceDat
   ) {
     const journal = data.journals.find((j) => j.id === input.sourceId);
     if (!journal) throw new Error("Entry not found");
-    // Transfers: only the selected bank leg. Deposits/expenses keep shared journal.recon.
-    if (input.kind === "transfer") {
+    // Transfers and manual journals with per-bank legs: update only the selected bank leg so
+    // reconciling Bank A never pollutes Bank B's reconciliation status.
+    if (input.kind === "transfer" || (journal.sourceType === "manual" && journal.reconByBank)) {
       const targetBankId = input.bankId;
       if (!targetBankId) throw new Error("Pick which bank leg to reconcile.");
       return {
@@ -5358,6 +5389,11 @@ export function addManualJournal(data: FinanceData, input: AddManualJournalInput
       if (bank.archived) {
         throw new Error(`${bank.nickname || bank.name} is archived. Restore it before posting.`);
       }
+      if (Object.hasOwn(reconByBank, bank.id)) {
+        throw new Error(
+          `Combine multiple lines for ${bank.nickname || bank.name} into a single net bank line so bank reconciliation stays exact.`,
+        );
+      }
       reconByBank[bank.id] = "pending";
     }
     const debit = Math.round(Number(row.debit) || 0);
@@ -5405,4 +5441,98 @@ export function addManualJournal(data: FinanceData, input: AddManualJournalInput
     `Manual journal (${normalizedLines.length} lines, ${formatMoney(totalDebit, data.settings.currency)}): ${description}`,
   );
   return finalizePeriodMutation(next, data, [date], "manual-journal", description);
+}
+
+/**
+ * Post an append-only CPA reversing journal for a manual journal entry.
+ * Works even if the original manual journal is reconciled or in a closed period
+ * (the reversing date itself must be in an open period).
+ */
+export function reverseManualJournal(
+  data: FinanceData,
+  journalId: string,
+  reversalDate?: string,
+): FinanceData {
+  const original = data.journals.find((j) => j.id === journalId);
+  if (!original) throw new Error("Journal entry not found.");
+  if (original.sourceType !== "manual") {
+    throw new Error("Only manual journal entries can be reversed from here.");
+  }
+  const alreadyReversed = data.journals.some(
+    (j) => j.sourceType === "reversal" && j.sourceId === original.id,
+  );
+  if (alreadyReversed) {
+    throw new Error("This manual journal entry already has a reversing entry.");
+  }
+  const date = (reversalDate || "").trim() || todayIso();
+  assertOpenPeriod(data, date);
+
+  const bankByAccountId = new Map(data.banks.map((b) => [b.accountId, b]));
+  const reconByBank: Record<string, "pending"> = {};
+  const flippedLines = original.lines.map((l) => {
+    const bank = bankByAccountId.get(l.accountId);
+    if (bank) reconByBank[bank.id] = "pending";
+    return {
+      accountId: l.accountId,
+      debit: l.credit,
+      credit: l.debit,
+      ...(l.memo ? { memo: l.memo } : {}),
+    };
+  });
+
+  const baseReversal = makeJournal({
+    date,
+    description: `Reversal: ${original.description}`,
+    sourceType: "reversal",
+    sourceId: original.id,
+    lines: flippedLines,
+  });
+  const reversal =
+    Object.keys(reconByBank).length > 0 ? { ...baseReversal, reconByBank } : baseReversal;
+
+  const next = appendAudit(
+    {
+      ...data,
+      journals: [...data.journals, reversal],
+    },
+    "reverse-manual-journal",
+    `Reversed manual journal: ${original.description}`,
+  );
+  return finalizePeriodMutation(next, data, [date], "reverse-manual-journal", original.description);
+}
+
+/**
+ * Delete an open, unreconciled manual journal entry from the Ledger.
+ * Reconciled or closed-period manual journals must be reversed via reverseManualJournal().
+ */
+export function removeManualJournal(data: FinanceData, journalId: string): FinanceData {
+  const original = data.journals.find((j) => j.id === journalId);
+  if (!original) throw new Error("Journal entry not found.");
+  if (original.sourceType !== "manual") {
+    throw new Error("Only manual journal entries can be deleted here.");
+  }
+  assertOpenPeriod(data, original.date);
+  if (
+    original.recon === "reconciled" ||
+    journalAnyLegReconciled(original) ||
+    lineOnFinishedRecon(data, "deposit", original.id) ||
+    lineOnFinishedRecon(data, "expense", original.id)
+  ) {
+    throw new Error(
+      "This manual journal is reconciled on a bank statement — post a Reversing entry instead, or undo the reconciliation first.",
+    );
+  }
+  const revDates = assertReversalsOpen(data, [original.id]);
+  const next = appendAudit(
+    dropJournalsAndReversals(data, [original.id]),
+    "delete-manual-journal",
+    `Deleted manual journal: ${original.description}`,
+  );
+  return finalizePeriodMutation(
+    next,
+    data,
+    [original.date, ...revDates],
+    "delete-manual-journal",
+    original.description,
+  );
 }

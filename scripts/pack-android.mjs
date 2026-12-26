@@ -294,6 +294,21 @@ function findSdk() {
   return candidates.find((p) => existsSync(p)) ?? null;
 }
 
+function compareVersionDesc(a, b) {
+  const pa = String(a)
+    .split(/[^0-9]+/)
+    .map((n) => Number(n) || 0);
+  const pb = String(b)
+    .split(/[^0-9]+/)
+    .map((n) => Number(n) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i += 1) {
+    const diff = (pb[i] ?? 0) - (pa[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return String(b).localeCompare(String(a));
+}
+
 function findNdk(sdk) {
   if (process.env.NDK_HOME && existsSync(process.env.NDK_HOME)) return process.env.NDK_HOME;
   const ndkRoot = join(sdk, "ndk");
@@ -306,8 +321,7 @@ function findNdk(sdk) {
           return false;
         }
       })
-      .sort()
-      .reverse();
+      .sort(compareVersionDesc);
     // Prefer known-good 30.x if present, else newest
     const preferred = versions.find((v) => v.startsWith("30."));
     if (preferred) return join(ndkRoot, preferred);
@@ -328,8 +342,7 @@ function findBuildTools(sdk) {
         return false;
       }
     })
-    .sort()
-    .reverse();
+    .sort(compareVersionDesc);
   return versions[0] ? join(root, versions[0]) : null;
 }
 
@@ -998,41 +1011,54 @@ function ensureAndroidManifestQueries() {
   const manifestPath = join(GEN, "app", "src", "main", "AndroidManifest.xml");
   if (!existsSync(manifestPath)) return;
   const current = readFileSync(manifestPath, "utf8");
-  if (current.includes("android.intent.action.CREATE_DOCUMENT") && current.includes("<queries>")) {
-    return;
+  let next = current;
+  if (!next.includes("android.intent.action.CREATE_DOCUMENT") || !next.includes("<queries>")) {
+    const queriesBlock = [
+      "",
+      "    <!-- Android 11+ (targetSdk 36) package visibility for SAF Save-As document providers & Share sheets -->",
+      "    <queries>",
+      "        <intent>",
+      '            <action android:name="android.intent.action.CREATE_DOCUMENT" />',
+      '            <category android:name="android.intent.category.OPENABLE" />',
+      '            <data android:mimeType="*/*" />',
+      "        </intent>",
+      "        <intent>",
+      '            <action android:name="android.intent.action.SEND" />',
+      '            <data android:mimeType="*/*" />',
+      "        </intent>",
+      "    </queries>",
+    ].join("\n");
+    next = next.replace(
+      /(<uses-permission android:name="android\.permission\.INTERNET"\s*\/>)/,
+      `$1\n${queriesBlock}`,
+    );
   }
-  const queriesBlock = [
-    "",
-    "    <!-- Android 11+ (targetSdk 36) package visibility for SAF Save-As document providers & Share sheets -->",
-    "    <queries>",
-    "        <intent>",
-    '            <action android:name="android.intent.action.CREATE_DOCUMENT" />',
-    '            <category android:name="android.intent.category.OPENABLE" />',
-    '            <data android:mimeType="*/*" />',
-    "        </intent>",
-    "        <intent>",
-    '            <action android:name="android.intent.action.SEND" />',
-    '            <data android:mimeType="*/*" />',
-    "        </intent>",
-    "    </queries>",
-  ].join("\n");
-  const next = current.replace(
-    /(<uses-permission android:name="android\.permission\.INTERNET"\s*\/>)/,
-    `$1\n${queriesBlock}`,
-  );
+  // Never let Android Auto Backup silently upload the local SQLite database to Google Drive;
+  // users export/import backup.json explicitly via SAF where they choose the destination.
+  if (!/android:allowBackup\s*=\s*"false"/.test(next)) {
+    if (/android:allowBackup\s*=\s*"true"/.test(next)) {
+      next = next.replace(/android:allowBackup\s*=\s*"true"/, 'android:allowBackup="false"');
+    } else {
+      next = next.replace(/<application\b/, '<application\n        android:allowBackup="false"');
+    }
+  }
   if (next !== current) {
     writeFileSync(manifestPath, next);
-    console.log("  Ensured Android 11+ <queries> for SAF picker → AndroidManifest.xml");
+    console.log(
+      '  Ensured Android 11+ <queries> & android:allowBackup="false" → AndroidManifest.xml',
+    );
   }
 }
 
 function ensureAndroidProguardRules() {
   const proPath = join(GEN, "app", "proguard-rules.pro");
   if (!existsSync(dirname(proPath))) return;
+  const appId = androidIdentifier();
+  const bridgeClass = `${appId}.MainActivity$ProwtegeAndroidBridge`;
   const current = existsSync(proPath) ? readFileSync(proPath, "utf8") : "";
   if (
     current.includes("@android.webkit.JavascriptInterface") &&
-    current.includes("MainActivity$ProwtegeAndroidBridge") &&
+    current.includes(bridgeClass) &&
     current.includes("RuntimeVisibleAnnotations,JavascriptInterface")
   ) {
     return;
@@ -1044,8 +1070,8 @@ function ensureAndroidProguardRules() {
     "-keepclassmembers class * {",
     "    @android.webkit.JavascriptInterface <methods>;",
     "}",
-    "-keep class app.prowtege.desktop.MainActivity$ProwtegeAndroidBridge { *; }",
-    "-keepclassmembers class app.prowtege.desktop.MainActivity$ProwtegeAndroidBridge {",
+    `-keep class ${bridgeClass} { *; }`,
+    `-keepclassmembers class ${bridgeClass} {`,
     "    public *;",
     "}",
     "",
@@ -1374,9 +1400,14 @@ class MainActivity : TauriActivity() {
   }
 
   inner class ProwtegeAndroidBridge(private val webView: WebView) {
+    private val maxTransferBytes = 64 * 1024 * 1024
+    private val maxConcurrentTransfers = 4
+
     @JavascriptInterface
     fun beginSave(transferId: String) {
-      if (transferId.isNotBlank()) chunkBuffers[transferId] = ByteArrayOutputStream()
+      if (transferId.isBlank()) return
+      if (chunkBuffers.size >= maxConcurrentTransfers) chunkBuffers.clear()
+      chunkBuffers[transferId] = ByteArrayOutputStream()
     }
 
     @JavascriptInterface
@@ -1385,6 +1416,10 @@ class MainActivity : TauriActivity() {
       val buf = chunkBuffers[transferId] ?: return
       val encoded = chunk.toByteArray(Charsets.UTF_8)
       synchronized(buf) {
+        if (buf.size() + encoded.size > maxTransferBytes) {
+          chunkBuffers.remove(transferId)
+          return
+        }
         buf.write(encoded)
       }
     }

@@ -1390,6 +1390,8 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
   const entry = data.journals.find((j) => j.id === id);
   const updateJournalEntry = useFinanceStore((s) => s.updateJournalEntry);
   const removeCashLines = useFinanceStore((s) => s.removeCashLines);
+  const reverseManualJournal = useFinanceStore((s) => s.reverseManualJournal);
+  const removeManualJournal = useFinanceStore((s) => s.removeManualJournal);
   const [deleting, setDeleting] = useState(false);
   const inputVatAcctId = useMemo(
     () => data.accounts.find((a) => a.code === "1300")?.id,
@@ -1678,6 +1680,55 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
             Save
           </Button>
         </DialogFooter>
+      ) : entry.sourceType === "manual" ? (
+        <DialogFooter className="flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="ghost"
+            className="sm:mr-auto"
+            disabled={
+              isReconciled ||
+              Boolean(
+                data.settings.closedThrough &&
+                entry.date <= data.settings.closedThrough &&
+                !data.settings.allowEditClosedPeriods,
+              )
+            }
+            title={
+              isReconciled
+                ? "Reconciled on a bank statement — post a reversing entry instead"
+                : data.settings.closedThrough && entry.date <= data.settings.closedThrough
+                  ? "Period is closed — post a reversing entry instead"
+                  : undefined
+            }
+            onClick={() => setDeleting(true)}
+          >
+            Delete
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={data.journals.some(
+              (j) => j.sourceType === "reversal" && j.sourceId === entry.id,
+            )}
+            onClick={() => {
+              try {
+                reverseManualJournal(entry.id);
+                toast.success("Reversing journal posted.");
+                onClose();
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not post reversal.");
+              }
+            }}
+          >
+            {data.journals.some((j) => j.sourceType === "reversal" && j.sourceId === entry.id)
+              ? "Already reversed"
+              : "Reverse entry"}
+          </Button>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Close
+          </Button>
+        </DialogFooter>
       ) : null}
       <ConfirmDelete
         open={deleting}
@@ -1686,12 +1737,16 @@ function JournalBody({ id, onClose }: { id: string; onClose: () => void }) {
         onClose={() => setDeleting(false)}
         onConfirm={() => {
           try {
-            removeCashLines([
-              {
-                kind: entry.sourceType as "deposit" | "expense" | "transfer",
-                sourceId: entry.id,
-              },
-            ]);
+            if (entry.sourceType === "manual") {
+              removeManualJournal(entry.id);
+            } else {
+              removeCashLines([
+                {
+                  kind: entry.sourceType as "deposit" | "expense" | "transfer",
+                  sourceId: entry.id,
+                },
+              ]);
+            }
             toast.success("Entry deleted.");
             setDeleting(false);
             onClose();

@@ -287,6 +287,13 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
     if (journal.date > throughDate) continue;
     if (keepJournalIds.has(journal.id)) continue;
     if (keptStatementLines.has(`${journal.sourceType}:${journal.id}`)) continue;
+    if (
+      journal.sourceType === "manual" &&
+      (keptStatementLines.has(`deposit:${journal.id}`) ||
+        keptStatementLines.has(`expense:${journal.id}`))
+    ) {
+      continue;
+    }
     if (hasUnreconciledBankLeg(journal)) continue;
     dropJournalIds.add(journal.id);
   }

@@ -11,6 +11,8 @@ import {
   addDeposit,
   addExpense,
   addManualJournal,
+  reverseManualJournal,
+  removeManualJournal,
   addVendor,
   applyCustomerPayments,
   createBill,
@@ -92,6 +94,7 @@ async function loadSeed(): Promise<FinanceData> {
 }
 import {
   booksStorage,
+  clearPersistenceBlocked,
   createDebouncedPersistStorage,
   hasPendingPersistence,
   isPersistenceBlocked,
@@ -348,6 +351,8 @@ export interface FinanceState {
   addDeposit: (input: Parameters<typeof addDeposit>[1]) => void;
   addExpense: (input: Parameters<typeof addExpense>[1]) => void;
   addManualJournal: (input: Parameters<typeof addManualJournal>[1]) => void;
+  reverseManualJournal: (journalId: string, reversalDate?: string) => void;
+  removeManualJournal: (journalId: string) => void;
   transferBanks: (input: Parameters<typeof transferBanks>[1]) => void;
   upsertBudget: (item: Omit<BudgetItem, "id"> & { id?: string }) => void;
   removeBudget: (id: string) => void;
@@ -462,6 +467,7 @@ export const useFinanceStore = create<FinanceState>()(
         },
         patch: (fn, label) => apply(fn, label ?? "edit"),
         resetDemo: async () => {
+          clearPersistenceBlocked();
           const seeded = await loadSeed();
           const s = get();
           const prevSample = s.companies[SAMPLE_COMPANY_ID];
@@ -487,10 +493,11 @@ export const useFinanceStore = create<FinanceState>()(
             activeCompanyId: SAMPLE_COMPANY_ID,
             hydrated: true,
             openRecord: null,
-            ...clearHistory(),
+            ...clearHistory(s, SAMPLE_COMPANY_ID),
           });
         },
         startFresh: () => {
+          clearPersistenceBlocked();
           const s = get();
           const current = s.companies[s.activeCompanyId];
           if (current) void writeLocalBackup(s.activeCompanyId, current, true);
@@ -518,6 +525,7 @@ export const useFinanceStore = create<FinanceState>()(
         },
         importBackup: (raw) => {
           const file = parseBackupFile(raw);
+          clearPersistenceBlocked();
           const s = get();
           if (file.type === "workspace") {
             for (const [cid, company] of Object.entries(s.companies)) {
@@ -610,7 +618,7 @@ export const useFinanceStore = create<FinanceState>()(
             activeCompanyId: freshId,
             hydrated: true,
             openRecord: null,
-            ...clearHistory(),
+            ...clearHistory(s, freshId),
           });
           return { kind: "company", addedIds: [freshId], activeId: freshId, names: [finalName] };
         },
@@ -629,7 +637,7 @@ export const useFinanceStore = create<FinanceState>()(
             companies: { ...s.companies, [s.activeCompanyId]: data },
             hydrated: true,
             openRecord: null,
-            ...clearHistory(),
+            ...clearHistory(s, s.activeCompanyId),
           });
           return { added, skipped };
         },
@@ -641,7 +649,7 @@ export const useFinanceStore = create<FinanceState>()(
               companies: { ...s.companies, [s.activeCompanyId]: sliceData(mine.data) },
               hydrated: true,
               openRecord: null,
-              ...clearHistory(),
+              ...clearHistory(s, s.activeCompanyId),
             }));
             return { name: mine.data.settings.companyName, savedAt: mine.savedAt, revived: false };
           }
@@ -1050,6 +1058,22 @@ export const useFinanceStore = create<FinanceState>()(
             (d) => addManualJournal(d, input),
             `post manual journal: ${input.description.trim() || "entry"}`,
           ),
+        reverseManualJournal: (journalId, reversalDate) =>
+          apply(
+            (d) => reverseManualJournal(d, journalId, reversalDate),
+            (before) => {
+              const j = before.journals.find((x) => x.id === journalId);
+              return j ? `reverse manual journal: ${j.description}` : "reverse manual journal";
+            },
+          ),
+        removeManualJournal: (journalId) =>
+          apply(
+            (d) => removeManualJournal(d, journalId),
+            (before) => {
+              const j = before.journals.find((x) => x.id === journalId);
+              return j ? `delete manual journal: ${j.description}` : "delete manual journal";
+            },
+          ),
         transferBanks: (input) => apply((d) => transferBanks(d, input), "transfer between banks"),
         upsertBudget: (item) =>
           apply(
@@ -1270,8 +1294,18 @@ export const useFinanceStore = create<FinanceState>()(
             const nextRedo = [...(s.redoStack ?? []), { data: snapshot(current), label }].slice(
               -cap,
             );
+            const restored = sliceData(prev);
+            const preservedBackup = current.settings.lastBackupExportedAt;
             return {
-              companies: { ...s.companies, [id]: sliceData(prev) },
+              companies: {
+                ...s.companies,
+                [id]: preservedBackup
+                  ? {
+                      ...restored,
+                      settings: { ...restored.settings, lastBackupExportedAt: preservedBackup },
+                    }
+                  : restored,
+              },
               undoStack: nextUndo,
               redoStack: nextRedo,
               undoByCompany: { ...(s.undoByCompany ?? {}), [id]: nextUndo },
@@ -1383,7 +1417,13 @@ export function bootBooks(): Promise<void> {
       })
       .then(async () => {
         if (!isPersistenceBlocked() && !rehydrateFailed) {
-          await useFinanceStore.getState().ensureBooks();
+          try {
+            await useFinanceStore.getState().ensureBooks();
+          } catch (err) {
+            rehydrateFailed = true;
+            const msg = err instanceof Error ? err.message : "Could not initialize sample books";
+            usePersistStatus.getState().setError(msg);
+          }
         }
       })
       .finally(() => {

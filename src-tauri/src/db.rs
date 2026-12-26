@@ -26,6 +26,7 @@ const ENTITY_KINDS: &[&str] = &[
 
 pub struct DbState {
     pub conn: Arc<Mutex<Connection>>,
+    pub write_gate: Arc<tauri::async_runtime::Mutex<()>>,
     pub path: PathBuf,
 }
 
@@ -118,7 +119,7 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
     conn.execute_batch(
         "
         PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
+        PRAGMA synchronous = FULL;
         PRAGMA foreign_keys = ON;
         PRAGMA temp_store = MEMORY;
         PRAGMA cache_size = -16000;
@@ -639,8 +640,17 @@ fn verify_journal_balance(j: &Value) -> Result<(), String> {
                 "Negative journal amount in {j_id}: debit {debit}, credit {credit}"
             ));
         }
-        debit_sum = debit_sum.saturating_add(debit);
-        credit_sum = credit_sum.saturating_add(credit);
+        if debit > 0 && credit > 0 {
+            return Err(format!(
+                "Journal {j_id} line has both debit ({debit}) and credit ({credit})"
+            ));
+        }
+        debit_sum = debit_sum
+            .checked_add(debit)
+            .ok_or_else(|| format!("Debit integer overflow in journal {j_id}"))?;
+        credit_sum = credit_sum
+            .checked_add(credit)
+            .ok_or_else(|| format!("Credit integer overflow in journal {j_id}"))?;
     }
     if debit_sum != credit_sum {
         return Err(format!(
@@ -651,11 +661,17 @@ fn verify_journal_balance(j: &Value) -> Result<(), String> {
 }
 
 fn build_fts_query(raw: &str) -> Option<String> {
+    const MAX_QUERY_CHARS: usize = 256;
+    const MAX_TERMS: usize = 16;
+    let bounded: String = raw.chars().take(MAX_QUERY_CHARS).collect();
     let mut terms = Vec::new();
-    for raw_part in raw.split(|c: char| !c.is_alphanumeric()) {
+    for raw_part in bounded.split(|c: char| !c.is_alphanumeric()) {
         let cleaned = raw_part.trim();
         if !cleaned.is_empty() {
             terms.push(format!("\"{cleaned}\"*"));
+            if terms.len() >= MAX_TERMS {
+                break;
+            }
         }
     }
     if terms.is_empty() {
@@ -1230,7 +1246,7 @@ pub fn checkpoint_wal_tx(
         .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| {
             Ok((r.get(0)?, r.get(1)?, r.get(2)?))
         })
-        .unwrap_or((0, 0, 0));
+        .map_err(|e| format!("WAL checkpoint failed: {e}"))?;
     let _ = conn.execute_batch("PRAGMA optimize;");
     Ok(CheckpointMetrics {
         busy,
@@ -1279,7 +1295,8 @@ pub fn save_workspace_meta_tx(
         let rows = stmt
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(|e| e.to_string())?;
-        rows.filter_map(Result::ok).collect()
+        rows.collect::<Result<Vec<_>, _>>()
+            .map_err(|e| format!("Failed reading existing company IDs: {e}"))?
     };
 
     for cid in existing_ids {
@@ -1535,6 +1552,10 @@ pub async fn db_save_company(
     sort_order: i64,
     company_json: String,
 ) -> Result<SaveMetrics, String> {
+    if company_id.trim().is_empty() {
+        return Err("Company ID must not be empty".to_string());
+    }
+    let _gate = state.write_gate.lock().await;
     let conn = state.conn.clone();
     let path = state.path.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1554,6 +1575,10 @@ pub async fn db_save_company_delta(
     sort_order: i64,
     delta_json: String,
 ) -> Result<SaveMetrics, String> {
+    if company_id.trim().is_empty() {
+        return Err("Company ID must not be empty".to_string());
+    }
+    let _gate = state.write_gate.lock().await;
     let conn = state.conn.clone();
     let path = state.path.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1568,6 +1593,7 @@ pub async fn db_save_company_delta(
 
 #[tauri::command]
 pub async fn db_checkpoint(state: tauri::State<'_, DbState>) -> Result<CheckpointMetrics, String> {
+    let _gate = state.write_gate.lock().await;
     let conn = state.conn.clone();
     let path = state.path.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -1584,6 +1610,7 @@ pub async fn db_save_workspace_meta(
     company_order: Vec<String>,
     active_company_id: String,
 ) -> Result<(), String> {
+    let _gate = state.write_gate.lock().await;
     let conn = state.conn.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let mut guard = conn.lock().map_err(|_| "DB lock poisoned".to_string())?;

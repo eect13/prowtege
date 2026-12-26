@@ -40,6 +40,7 @@ export function AccountCombo({
       (includeBanks ? !a.bankId || !archivedBankIds?.has(a.bankId) : !a.bankId) &&
       a.code !== "1200" &&
       a.code !== "2000" &&
+      (includeBanks || a.code !== "1300") &&
       (!allowed || allowed.includes(a.type)),
   );
   const createType: AccountType =

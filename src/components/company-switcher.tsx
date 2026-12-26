@@ -30,7 +30,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { SAMPLE_COMPANY_ID } from "@/lib/finance/seed";
+import { SAMPLE_COMPANY_ID } from "@/lib/finance/empty-books";
 import { countryTaxPackForCurrency, CURRENCIES } from "@/lib/finance/types";
 import { formatDate, todayIso } from "@/lib/finance/format";
 import { useFinanceStore } from "@/lib/finance/store";

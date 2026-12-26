@@ -76,6 +76,8 @@ export function normalizeBooks(raw: unknown): FinanceData {
   }));
   const invoices = asArray<Invoice>(p.invoices).map((inv, i) => ({
     ...inv,
+    lines: Array.isArray(inv.lines) ? inv.lines : [],
+    payments: Array.isArray(inv.payments) ? inv.payments : [],
     createdAt: typeof inv.createdAt === "number" ? inv.createdAt : i,
   }));
   const bills = asArray<Bill>(p.bills).map((b, i) => ({
@@ -177,6 +179,7 @@ export function normalizeBooks(raw: unknown): FinanceData {
     }
     return {
       ...j,
+      lines: Array.isArray(j.lines) ? j.lines : [],
       recon,
       ...(reconByBank ? { reconByBank } : {}),
       ...(typeof j.taxRate === "number" && Number.isFinite(j.taxRate)

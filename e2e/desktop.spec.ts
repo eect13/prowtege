@@ -371,4 +371,72 @@ test.describe("Prowtege Desktop (1440x900)", () => {
     expect(externalRequests).toEqual([]);
     expect(pageErrors).toEqual([]);
   });
+
+  test("posts and reverses a manual journal entry, persists across reload, and switches Settings hash tabs", async ({
+    page,
+  }) => {
+    const { externalRequests, pageErrors } = await attachGuards(page);
+
+    await page.goto("/ledger", { waitUntil: "networkidle" });
+    await page.getByRole("button", { name: /New journal/i }).click();
+    const dlg = page.getByRole("dialog");
+    await expect(dlg.getByText("New manual journal entry")).toBeVisible();
+
+    await dlg.getByLabel("Description").fill("E2E Depreciation Accrual");
+
+    // Pick accounts on lines 1 and 2 via AccountCombo
+    await dlg.getByLabel("Line 1 account").click();
+    await page.locator("[data-party-list] button").first().click();
+    await dlg.getByLabel("Line 1 debit").fill("2500");
+
+    await dlg.getByLabel("Line 2 account").click();
+    await page.locator("[data-party-list] button").nth(1).click();
+    await dlg.getByLabel("Line 2 credit").fill("2500");
+
+    await dlg.getByRole("button", { name: "Post journal" }).click();
+    await expect(dlg).toBeHidden();
+
+    // Verify it appears in the Ledger and persists across a full page reload
+    const ledgerSearch = page.getByPlaceholder(/Search/i).first();
+    await ledgerSearch.fill("E2E Depreciation Accrual");
+    const row = page.locator("tr[data-row-id]", { hasText: "E2E Depreciation Accrual" }).first();
+    await expect(row).toBeVisible();
+
+    // Wait for debounced IndexedDB persistence (350ms) to flush before reloading
+    await expect(
+      page.locator("footer, [role='contentinfo']").getByText(/Saved/i).first(),
+    ).toBeVisible();
+    await page.reload({ waitUntil: "networkidle" });
+    await page
+      .getByPlaceholder(/Search/i)
+      .first()
+      .fill("E2E Depreciation Accrual");
+    const persistedRow = page
+      .locator("tr[data-row-id]", { hasText: "E2E Depreciation Accrual" })
+      .first();
+    await expect(persistedRow).toBeVisible();
+
+    // Open in RecordSheet and post a CPA reversing entry
+    await persistedRow.dblclick();
+    const sheet = page.getByRole("dialog");
+    await expect(sheet.getByRole("button", { name: "Reverse entry" })).toBeVisible();
+    await sheet.getByRole("button", { name: "Reverse entry" }).click();
+    await expect(sheet).toBeHidden();
+
+    await page
+      .getByPlaceholder(/Search/i)
+      .first()
+      .fill("Reversal: E2E Depreciation Accrual");
+    await expect(
+      page.locator("tr[data-row-id]", { hasText: "Reversal: E2E Depreciation Accrual" }).first(),
+    ).toBeVisible();
+
+    // Verify status bar #opt-storage link works even when already on /settings
+    await page.goto("/settings", { waitUntil: "networkidle" });
+    await page.locator('a[href$="#opt-storage"]').first().click();
+    await expect(page.locator("#opt-storage")).toBeVisible();
+
+    expect(externalRequests).toEqual([]);
+    expect(pageErrors).toEqual([]);
+  });
 });

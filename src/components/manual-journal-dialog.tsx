@@ -55,6 +55,8 @@ export function ManualJournalDialog({ open, onClose }: { open: boolean; onClose:
   useEffect(() => {
     if (open) {
       setDate(todayIso());
+      setDescription("");
+      setLines([makeBlankLine(), makeBlankLine()]);
       setError("");
     }
   }, [open]);
@@ -265,7 +267,7 @@ export function ManualJournalDialog({ open, onClose }: { open: boolean; onClose:
                     type="button"
                     variant="ghost"
                     size="icon"
-                    className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                    className="h-11 w-11 sm:h-8 sm:w-8 text-muted-foreground hover:text-destructive"
                     disabled={lines.length <= 2}
                     aria-label={`Remove line ${idx + 1}`}
                     onClick={() => removeLine(line.id)}

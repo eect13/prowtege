@@ -5,6 +5,11 @@ import {
   addManualJournal,
   addVendor,
   createBill,
+  reassignCashBank,
+  removeManualJournal,
+  rescheduleCashLine,
+  reverseManualJournal,
+  setCashRecon,
   updateSettings,
 } from "../actions";
 import { BACKUP_STALE_DAYS, backupFreshness } from "../backup-freshness";
@@ -163,5 +168,135 @@ describe("bookkeeper upgrades (v5.10)", () => {
     expect(stale.state).toBe("stale");
     expect(stale.daysAgo).toBe(BACKUP_STALE_DAYS);
     expect(stale.label).toContain("overdue");
+  });
+
+  it("supports reversing and deleting manual journals, isolates multi-bank recon, and blocks duplicate banks or register mutations", () => {
+    let data = emptyBooks("Test Co");
+    data = addBank(data, {
+      id: "bank-1",
+      name: "BDO",
+      nickname: "BDO",
+      accountNumber: "001",
+      openingBalance: 500_000,
+      date: "2026-01-01",
+    });
+    data = addBank(data, {
+      id: "bank-2",
+      name: "BPI",
+      nickname: "BPI",
+      accountNumber: "002",
+      openingBalance: 500_000,
+      date: "2026-01-01",
+    });
+    const b1Acct = data.accounts.find((a) => a.bankId === "bank-1")!;
+    const b2Acct = data.accounts.find((a) => a.bankId === "bank-2")!;
+    const opex = data.accounts.find((a) => a.code === "5000")!;
+
+    // Duplicate bank account in a single manual journal is rejected
+    expect(() =>
+      addManualJournal(data, {
+        date: "2026-04-20",
+        description: "Duplicate bank legs",
+        lines: [
+          { accountId: opex.id, debit: 30_000, credit: 0 },
+          { accountId: b1Acct.id, debit: 0, credit: 10_000 },
+          { accountId: b1Acct.id, debit: 0, credit: 20_000 },
+        ],
+      }),
+    ).toThrow(/combine multiple lines/i);
+
+    // Multi-bank manual journal keeps per-bank recon isolated
+    data = addManualJournal(data, {
+      date: "2026-04-20",
+      description: "Split settlement",
+      lines: [
+        { accountId: opex.id, debit: 30_000, credit: 0 },
+        { accountId: b1Acct.id, debit: 0, credit: 10_000 },
+        { accountId: b2Acct.id, debit: 0, credit: 20_000 },
+      ],
+    });
+    const manual = data.journals.find((j) => j.sourceType === "manual")!;
+
+    // Reschedule / reassign from Bank Register are blocked for manual journals
+    expect(() =>
+      rescheduleCashLine(data, {
+        kind: "expense",
+        sourceId: manual.id,
+        bankId: "bank-1",
+        date: "2026-04-21",
+      }),
+    ).toThrow(/manual journal/i);
+    expect(() =>
+      reassignCashBank(data, {
+        kind: "expense",
+        sourceId: manual.id,
+        fromBankId: "bank-1",
+        bankId: "bank-2",
+      }),
+    ).toThrow(/manual journal/i);
+
+    // Clearing Bank 1 does not pollute Bank 2 or shared journal.recon
+    data = setCashRecon(data, {
+      kind: "expense",
+      sourceId: manual.id,
+      bankId: "bank-1",
+      recon: "cleared",
+    });
+    const afterClear = data.journals.find((j) => j.id === manual.id)!;
+    expect(afterClear.reconByBank?.["bank-1"]).toBe("cleared");
+    expect(afterClear.reconByBank?.["bank-2"]).toBe("pending");
+
+    // Reverse works even when original period is closed, and blocks double reversal
+    const closedData = updateSettings(data, { closedThrough: "2026-04-30" });
+    expect(() => removeManualJournal(closedData, manual.id)).toThrow(/closed through/i);
+    const reversed = reverseManualJournal(closedData, manual.id, "2026-05-01");
+    expect(
+      reversed.journals.some((j) => j.sourceType === "reversal" && j.sourceId === manual.id),
+    ).toBe(true);
+    expect(() => reverseManualJournal(reversed, manual.id, "2026-05-02")).toThrow(
+      /already has a reversing entry/i,
+    );
+
+    // Deleting an open, unreconciled manual journal removes it cleanly
+    const deleted = removeManualJournal(data, manual.id);
+    expect(deleted.journals.some((j) => j.id === manual.id)).toBe(false);
+  });
+
+  it("blocks posting VATable AP bills to 1300 Input VAT Receivable and coerces missing arrays on normalize", () => {
+    let data = emptyBooks("Test Co");
+    data = addVendor(data, { ...EMPTY_VENDOR, id: "v-1", name: "Vendor" });
+    const inputVat = data.accounts.find((a) => a.code === "1300")!;
+    expect(() =>
+      createBill(data, {
+        vendorId: "v-1",
+        date: "2026-04-20",
+        dueDate: "2026-05-05",
+        amount: 11_200,
+        accountId: inputVat.id,
+        memo: "Accidental VAT double debit",
+        reference: "SI-1",
+        taxRate: 12,
+      }),
+    ).toThrow(/1300/);
+
+    const normalized = normalizeBooks({
+      settings: { companyName: "Malformed Backup Co" },
+      invoices: [
+        {
+          id: "inv-1",
+          number: "INV-1",
+          customerId: "c-1",
+          date: "2026-01-01",
+          dueDate: "2026-01-31",
+          status: "sent",
+          taxRate: 0,
+          notes: "",
+        },
+      ],
+      journals: [{ id: "j-1", date: "2026-01-01", description: "Empty", sourceType: "manual" }],
+    });
+    expect(Array.isArray(normalized.invoices[0]?.lines)).toBe(true);
+    expect(Array.isArray(normalized.invoices[0]?.payments)).toBe(true);
+    expect(Array.isArray(normalized.journals[0]?.lines)).toBe(true);
   });
 });

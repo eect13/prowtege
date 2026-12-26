@@ -20,7 +20,20 @@ export function InvoiceDocument({
   const showTax = taxFieldVisible(settings.taxEnabled, invoice.taxRate);
   const tax = invoiceTax(sub, invoice.taxRate, showTax);
   const total = sub + tax;
-  const paid = invoice.payments.reduce((s, p) => s + p.amount, 0);
+  const isVoid = invoice.status === "void";
+  const seenPayIds = new Set<string>();
+  const seenJrnIds = new Set<string>();
+  let paid = 0;
+  if (!isVoid) {
+    for (const p of invoice.payments) {
+      if (p.id && seenPayIds.has(p.id)) continue;
+      if (p.journalId && seenJrnIds.has(p.journalId)) continue;
+      if (p.id) seenPayIds.add(p.id);
+      if (p.journalId) seenJrnIds.add(p.journalId);
+      paid += p.amount;
+    }
+  }
+  const balanceDue = isVoid || invoice.status === "draft" ? 0 : Math.max(0, total - paid);
   const meta = contactLine(settings.companyAddress, settings.companyPhone, settings.companyEmail);
   const taxId = (settings.companyTaxId ?? "").trim();
   const paymentInstructions = (settings.paymentInstructions ?? "").trim();
@@ -36,7 +49,14 @@ export function InvoiceDocument({
         </div>
         <div className="invoice-doc-what">
           <p className="invoice-doc-kicker">Invoice</p>
-          <h1>{invoice.number}</h1>
+          <div className="flex items-center justify-end gap-2">
+            <h1>{invoice.number}</h1>
+            {isVoid ? (
+              <span className="rounded-md border border-destructive/60 bg-destructive/10 px-2 py-0.5 text-xs font-semibold uppercase tracking-wider text-destructive">
+                VOID
+              </span>
+            ) : null}
+          </div>
           <p>
             {formatDate(invoice.date)} · Due {formatDate(invoice.dueDate)} ·{" "}
             <span className="capitalize">{status}</span>
@@ -101,10 +121,8 @@ export function InvoiceDocument({
           </div>
         ) : null}
         <div className="invoice-doc-total">
-          <span>Balance due</span>
-          <span className="tabular-nums">
-            {formatMoney(Math.max(0, total - paid), settings.currency)}
-          </span>
+          <span>{isVoid ? "Balance due (Void)" : "Balance due"}</span>
+          <span className="tabular-nums">{formatMoney(balanceDue, settings.currency)}</span>
         </div>
       </div>
 

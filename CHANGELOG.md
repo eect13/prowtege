@@ -2,13 +2,26 @@
 
 All notable changes to **Prowtege** are documented in this file.
 
+## [5.10.1] - 2026-12-27
+
+### Fixed & Hardened
+
+- **Manual Journal Lifecycle & Accounting Integrity (`src/lib/finance/actions.ts`, `src/lib/finance/store.ts`, `src/components/record-sheet.tsx`, `src/lib/finance/year-archive.ts`, `src/components/account-combo.tsx`, `src/lib/finance/normalize.ts`):** Added CPA-grade append-only `reverseManualJournal` (works on closed/reconciled manual journals with double-reversal guard) and `removeManualJournal` (open/unreconciled only) wired into Ledger's `JournalBody`; blocked duplicate-bank lines in `addManualJournal`, isolated per-bank `reconByBank` across multi-bank manual journals, blocked `rescheduleCashLine`/`reassignCashBank` on manual journals, protected manual journals referenced by kept statements in `archiveClosedYear`, blocked VATable bills from debiting `1300 Input VAT Receivable`, and coerced missing `lines`/`payments` arrays in `normalizeBooks`.
+- **Rust / SQLite WAL FIFO Writer, Durability & Scoped CSP (`src-tauri/src/db.rs`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`):** Serialized all SQLite write IPCs behind a FIFO `write_gate` (`tokio::sync::Mutex`) eliminating cascade-delete races across `spawn_blocking` tasks; upgraded `PRAGMA synchronous = FULL`, switched `verify_journal_balance` to `checked_add` + dual-sided line rejection, bounded FTS5 query terms (256 chars / 16 terms), ran exit WAL checkpoint once (`RunEvent::Exit`), and pinned CSP `connect-src` to the exact `tax-schedules.json` URL with `object-src 'none'`, `base-uri 'none'`, and `frame-ancestors 'none'`.
+- **Android Local-Only Privacy & Bridge Hardening (`src-tauri/gen/android/app/src/main/AndroidManifest.xml`, `scripts/pack-android.mjs`, `scripts/setup-android-signing.mjs`):** Set `android:allowBackup="false"` (and enforced it automatically in `pack-android.mjs`) so Android never silently backs up `prowtege.db` to Google Drive while keeping user-chosen SAF `backup.json` export/import intact; fixed dynamic `androidIdentifier()` in ProGuard rules, numeric semver NDK/build-tools sorting, Android bridge buffer caps (64 MB / 4 transfers), and `icacls` exit checking.
+- **Genuine Vite Code-Splitting, Persistence Races & UX Fixes (`vite.config.ts`, `src/components/company-switcher.tsx`, `src/lib/finance/storage.ts`, `src/components/invoice-document.tsx`, `src/components/manual-journal-dialog.tsx`, `src/routes/settings.tsx`):** Removed the static `seed.ts` import leak in `company-switcher.tsx`, exempted `seed.ts` / `tax/*` / `fx.ts` from the monolithic `finance` chunk, and re-enabled `INEFFECTIVE_DYNAMIC_IMPORT` warnings (`seed.js` now splits cleanly at `31 kB`); fixed `storage.ts` `inFlightCount` write-dedup race and `clearPersistenceBlocked()` recovery; preserved `lastBackupExportedAt` across Undo and embedded it inside exported backups; fixed voided invoice printouts (`0` balance + `VOID` badge), `ManualJournalDialog` form reset & 44px mobile touch target, and `/settings` router-hash navigation.
+
+### Verified
+
+- `npm audit` (`0` vulnerabilities), `node scripts/sync-version.mjs --check` (`5.10.1`), `node --test scripts/build-output.test.mjs` (`4 / 4`), `npm run format:check`, `npm run lint`, `npm run typecheck`, `npm test` (`37` files / `203` tests), `npm run build`, `cargo fmt --check`, `cargo test` (`7 / 7`), `cargo clippy -- -D warnings` (`0` warnings), and Playwright E2E (`7 / 7` desktop + mobile across 11 routes).
+
 ## [5.10.0] - 2026-12-22
 
 ### Added & Upgraded
 
 - **Multi-Line Manual Journal Entry (`src/components/manual-journal-dialog.tsx`, `src/lib/finance/actions.ts`, `src/lib/finance/store.ts`, `src/routes/ledger.tsx`):** Added a balanced multi-line manual journal composer on the Ledger with live debit/credit balance validation, per-line memos, automatic bank-leg reconciliation tracking, and guards preventing direct posting to AR (`1200`), AP (`2000`), or closed periods.
 - **Asset Purchases on AP Bills & Enhanced Invoice Branding (`src/routes/bills.tsx`, `src/components/account-combo.tsx`, `src/components/invoice-document.tsx`, `src/routes/invoices.tsx`, `src/routes/settings.tsx`, `src/lib/finance/types.ts`, `src/lib/finance/normalize.ts`):** Allowed AP bills to post to non-bank Asset accounts (e.g. equipment/inventory); added `companyTaxId` and `paymentInstructions` settings rendered on invoice documents.
-- **Backup Freshness Tracking & Status Indicator (`src/lib/finance/backup-freshness.ts`, `src/components/status-bar.tsx`, `src/routes/index.tsx`, `src/routes/settings.tsx`):** Added `lastBackupExportedAt` tracking with 14-day staleness classification (`fresh` / `stale` / `never`) surfaced in the status bar and dashboard.
+- **Backup Freshness Tracking & Status Indicator (`src/lib/finance/backup-freshness.ts`, `src/components/status-bar.tsx`, `src/routes/settings.tsx`):** Added `lastBackupExportedAt` tracking with 14-day staleness classification (`fresh` / `stale` / `never`) surfaced in the desktop status bar and Settings → Backup.
 - **Lazy Seed Loading, Async Export Specs & GitHub Actions Pages Deployment (`src/lib/finance/empty-books.ts`, `src/lib/finance/seed.ts`, `src/lib/finance/store.ts`, `src/components/export-menu.tsx`, `.github/workflows/pages.yml`):** Split lightweight `emptyBooks` from the 5-year sample `seed.ts` for lazy dynamic import, enabled async CSV export builders, removed committed `docs/app` build artifacts, and automated GitHub Pages + live Web Demo deployment via GitHub Actions.
 
 ### Verified

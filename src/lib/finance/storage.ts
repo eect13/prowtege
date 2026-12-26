@@ -307,6 +307,12 @@ export function isPersistenceBlocked(): boolean {
   return nativeLoadBlocked;
 }
 
+/** Clear the persistence pause flag after an explicit user recovery (importBackup / startFresh / resetDemo). */
+export function clearPersistenceBlocked(): void {
+  nativeLoadBlocked = false;
+  usePersistStatus.setState({ errorMessage: "", phase: "idle" });
+}
+
 /** Returns true when debounced persistence or an in-flight SQLite/IDB commit still needs flushing. */
 export function hasPendingPersistence(): boolean {
   for (const check of pendingChecks) {
@@ -854,7 +860,13 @@ export function createDebouncedPersistStorage<T>(
     },
     setItem: (name, value) => {
       if (nativeLoadBlocked) return;
-      if (hydrated && !pending && !lastFailed && isWorkspaceShape(value.state)) {
+      if (
+        hydrated &&
+        !pending &&
+        !lastFailed &&
+        inFlightCount === 0 &&
+        isWorkspaceShape(value.state)
+      ) {
         const st = value.state as WorkspacePersistedShape;
         const companies = st.companies ?? {};
         const order = st.companyOrder ?? Object.keys(companies);
@@ -882,6 +894,7 @@ export function createDebouncedPersistStorage<T>(
       pending = null;
       lastFailed = null;
       hydrated = false;
+      nativeLoadBlocked = false;
       if (timer) {
         clearTimeout(timer);
         timer = null;

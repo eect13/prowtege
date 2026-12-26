@@ -9,13 +9,20 @@ const projectRoot = fileURLToPath(new URL(".", import.meta.url));
 function quietRolldownChecks() {
   return {
     pluginTimings: false as const,
-    ineffectiveDynamicImport: false as const,
   };
 }
 
 /** Split vendor + finance chunks for fast startup across desktop and web. */
 function appManualChunks(id: string): string | undefined {
   const norm = id.replace(/\\/g, "/");
+  // Let lazy-loaded 5-year sample seed, regional tax packs, and FX split into on-demand chunks.
+  if (
+    norm.endsWith("/src/lib/finance/seed.ts") ||
+    norm.includes("/src/lib/finance/tax/") ||
+    norm.endsWith("/src/lib/finance/fx.ts")
+  ) {
+    return undefined;
+  }
   if (norm.includes("/src/lib/finance/")) return "finance";
   if (!norm.includes("node_modules")) return undefined;
   if (norm.includes("/react-dom/") || norm.includes("/react/") || norm.includes("/scheduler/")) {
@@ -80,7 +87,7 @@ export default defineConfig({
       },
       onLog(level, log, defaultHandler) {
         const code = String((log as { code?: string }).code ?? "");
-        if (code === "INEFFECTIVE_DYNAMIC_IMPORT" || code === "PLUGIN_TIMINGS") return;
+        if (code === "PLUGIN_TIMINGS") return;
         defaultHandler(level, log);
       },
     },
