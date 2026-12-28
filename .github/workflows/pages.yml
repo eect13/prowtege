@@ -37,7 +37,7 @@ jobs:
           node scripts/pack-web.mjs --out _site/app --base /prowtege/app/ --no-server --force
           touch _site/.nojekyll
       - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5
         with:
           path: _site
 
