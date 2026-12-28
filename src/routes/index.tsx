@@ -6,6 +6,7 @@ import { Copy, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useReportViewCount } from "@/components/status-bar";
 import { hasSeenTutorial, markTutorialSeen, openTutorial } from "@/components/app-tutorial";
+import { WelcomeModal } from "@/components/welcome-modal";
 import {
   copyMoneyEntries,
   copyText,
@@ -160,6 +161,7 @@ function Desk() {
       title="Treasury desk"
       description="Cash across banks, money still to collect, and bills still to pay. Tap a bank or line to open it."
     >
+      <WelcomeModal />
       {showTourBanner ? (
         <div className="no-print mb-4 flex flex-col gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">

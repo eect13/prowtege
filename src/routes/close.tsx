@@ -36,6 +36,7 @@ import { closeChecklist, closeTotals, monthEndIso, type CloseCheck } from "@/lib
 import { fitColumnWidth } from "@/lib/finance/fit-column";
 import { formatDate } from "@/lib/finance/format";
 import { auditRows } from "@/lib/finance/export";
+import { nativeExportAuditLog } from "@/lib/finance/native-db";
 import { stopOpen } from "@/lib/finance/open-record";
 import { useEntrySort, type EntrySort } from "@/lib/finance/sort";
 import { getActiveBooks, useFinanceData, useFinanceStore } from "@/lib/finance/store";
@@ -150,7 +151,21 @@ function ClosePage() {
           </Button>
           <CsvButton
             filename={`audit-${new Date().toISOString().slice(0, 10)}.csv`}
-            rows={() => auditRows(data)}
+            rows={async () => {
+              const cid = useFinanceStore.getState().activeCompanyId;
+              const full = cid ? await nativeExportAuditLog(cid).catch(() => null) : null;
+              if (full && full.length > 0) {
+                return full.map((row) => ({
+                  Timestamp: row.at,
+                  Who: row.who,
+                  Action: row.action,
+                  Detail: row.detail,
+                  Previous: row.oldVal,
+                  New: row.newVal,
+                }));
+              }
+              return auditRows(data);
+            }}
             label="Export audit"
           />
           {closed ? (

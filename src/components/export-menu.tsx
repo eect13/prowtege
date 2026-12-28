@@ -291,7 +291,10 @@ export function CsvButton({
   visible,
 }: {
   filename: string;
-  rows: Array<Record<string, string | number>> | (() => Array<Record<string, string | number>>);
+  rows:
+    | Array<Record<string, string | number>>
+    | (() =>
+        Array<Record<string, string | number>> | Promise<Array<Record<string, string | number>>>);
   label?: string;
   visible?: Record<string, boolean>;
 }) {
@@ -299,7 +302,9 @@ export function CsvButton({
     <Button
       variant="outline"
       onClick={() =>
-        saveCsv(filename, () => visibleCsv(typeof rows === "function" ? rows() : rows, visible))
+        saveCsv(filename, async () =>
+          visibleCsv(typeof rows === "function" ? await rows() : rows, visible),
+        )
       }
     >
       <Download />

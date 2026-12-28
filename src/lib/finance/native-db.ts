@@ -110,6 +110,21 @@ export async function nativeSaveWorkspaceMeta(
   return true;
 }
 
+export interface NativeAuditLogRow {
+  id: string;
+  at: string;
+  who: string;
+  action: string;
+  detail: string;
+  oldVal: string;
+  newVal: string;
+}
+
+export async function nativeExportAuditLog(companyId: string): Promise<NativeAuditLogRow[] | null> {
+  if (!isTauriRuntime()) return null;
+  return invokeTauri<NativeAuditLogRow[]>("db_export_audit_log", { companyId });
+}
+
 export async function nativeSearchFts(
   companyId: string,
   query: string,

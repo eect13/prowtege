@@ -68,6 +68,8 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { backupFreshness } from "@/lib/finance/backup-freshness";
+import { checkForAppUpdate, type UpdateCheckResult } from "@/lib/update-check";
+import { APP_VERSION } from "@/lib/version";
 import {
   canPickBackupFolder,
   chooseBackupFolder,
@@ -1549,8 +1551,9 @@ function SettingsPage() {
                       : "Books live locally in your browser using per-company IndexedDB storage (with a localStorage fallback). There is no cloud sync."}
                   </OptionsDescMore>
                 </CardHeader>
-                <CardContent>
+                <CardContent className="grid gap-4">
                   <StoragePanel />
+                  <AppUpdateRow />
                 </CardContent>
               </Card>
             </>
@@ -2726,6 +2729,63 @@ const REC_COLS = {
   amount: 128,
   actions: 164,
 } as const;
+
+function AppUpdateRow() {
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<UpdateCheckResult | null>(null);
+
+  async function onCheck() {
+    setChecking(true);
+    try {
+      setResult(await checkForAppUpdate());
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-muted/20 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-foreground">
+          App version <span className="tabular-nums text-muted-foreground">v{APP_VERSION}</span>
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {result ? (
+            result.status === "update-available" ? (
+              <>
+                <span className="font-medium text-warning">{result.message}</span>{" "}
+                <a
+                  href={result.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="underline underline-offset-4 hover:text-foreground"
+                >
+                  Open GitHub Release →
+                </a>
+              </>
+            ) : (
+              <span className={result.status === "up-to-date" ? "text-credit" : undefined}>
+                {result.message}
+              </span>
+            )
+          ) : (
+            "Opt-in check against GitHub Releases (never runs automatically in the background)."
+          )}
+        </p>
+      </div>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        className="shrink-0"
+        disabled={checking}
+        onClick={() => void onCheck()}
+      >
+        {checking ? "Checking…" : "Check for app updates"}
+      </Button>
+    </div>
+  );
+}
 
 function BackupFolderPanel() {
   const folderName = useBackupFolderName();

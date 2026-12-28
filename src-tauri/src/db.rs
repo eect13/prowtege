@@ -32,6 +32,18 @@ pub struct DbState {
 
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AuditLogRow {
+    pub id: String,
+    pub at: String,
+    pub who: String,
+    pub action: String,
+    pub detail: String,
+    pub old_val: String,
+    pub new_val: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct DbInfo {
     pub engine: String,
     pub path: String,
@@ -171,6 +183,22 @@ pub fn init_schema(conn: &Connection) -> Result<(), String> {
 
         CREATE INDEX IF NOT EXISTS idx_journals_source
             ON journals(company_id, source_type, source_id);
+
+        CREATE TABLE IF NOT EXISTS audit_log (
+            company_id TEXT NOT NULL,
+            id TEXT NOT NULL,
+            at TEXT NOT NULL,
+            who TEXT NOT NULL,
+            action TEXT NOT NULL,
+            detail TEXT NOT NULL,
+            old_val TEXT NOT NULL,
+            new_val TEXT NOT NULL,
+            PRIMARY KEY (company_id, id),
+            FOREIGN KEY (company_id) REFERENCES companies(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_audit_log_company_at
+            ON audit_log(company_id, at DESC, id DESC);
 
         DROP INDEX IF EXISTS idx_jlines_account;
         DROP TABLE IF EXISTS journal_lines;
@@ -681,6 +709,61 @@ fn build_fts_query(raw: &str) -> Option<String> {
     }
 }
 
+fn append_audit_log_row(
+    tx: &rusqlite::Transaction<'_>,
+    company_id: &str,
+    id: &str,
+    item: &Value,
+) -> Result<(), String> {
+    let mut stmt = tx
+        .prepare_cached(
+            "INSERT OR IGNORE INTO audit_log (company_id, id, at, who, action, detail, old_val, new_val)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        )
+        .map_err(|e| e.to_string())?;
+    stmt.execute(params![
+        company_id,
+        id,
+        str_field(item, "at"),
+        str_field(item, "who"),
+        str_field(item, "action"),
+        str_field(item, "detail"),
+        str_field(item, "oldVal"),
+        str_field(item, "newVal"),
+    ])
+    .map_err(|e| format!("Failed appending audit_log row {id}: {e}"))?;
+    Ok(())
+}
+
+pub fn export_audit_log_tx(
+    conn: &Connection,
+    company_id: &str,
+) -> Result<Vec<AuditLogRow>, String> {
+    let mut stmt = conn
+        .prepare_cached(
+            "SELECT id, at, who, action, detail, old_val, new_val
+             FROM audit_log
+             WHERE company_id = ?1
+             ORDER BY at DESC, id DESC",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![company_id], |r| {
+            Ok(AuditLogRow {
+                id: r.get(0)?,
+                at: r.get(1)?,
+                who: r.get(2)?,
+                action: r.get(3)?,
+                detail: r.get(4)?,
+                old_val: r.get(5)?,
+                new_val: r.get(6)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>()
+        .map_err(|e| format!("Failed reading audit_log: {e}"))
+}
+
 pub fn save_company_tx(
     conn: &mut Connection,
     company_id: &str,
@@ -805,6 +888,9 @@ pub fn save_company_tx(
                     stmt_ent
                         .execute(params![company_id, *kind, id, sort_idx, json_str])
                         .map_err(|e| format!("Failed writing {kind}: {e}"))?;
+                    if *kind == "audit" {
+                        append_audit_log_row(&tx, company_id, &id, item)?;
+                    }
                 }
             }
         }
@@ -1103,6 +1189,9 @@ pub fn save_company_delta_tx(
                 stmt_ent
                     .execute(params![company_id, kind, id, sort_idx, json_str])
                     .map_err(|e| format!("Failed upserting entity {kind}/{id}: {e}"))?;
+                if kind == "audit" {
+                    append_audit_log_row(&tx, company_id, &id, item)?;
+                }
 
                 if !need_full_fts_rebuild {
                     match kind.as_str() {
@@ -1621,6 +1710,20 @@ pub async fn db_save_workspace_meta(
 }
 
 #[tauri::command]
+pub async fn db_export_audit_log(
+    state: tauri::State<'_, DbState>,
+    company_id: String,
+) -> Result<Vec<AuditLogRow>, String> {
+    let conn = state.conn.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let guard = conn.lock().map_err(|_| "DB lock poisoned".to_string())?;
+        export_audit_log_tx(&guard, &company_id)
+    })
+    .await
+    .map_err(|e| format!("DB task join error: {e}"))?
+}
+
+#[tauri::command]
 pub async fn db_search_fts(
     state: tauri::State<'_, DbState>,
     company_id: String,
@@ -1956,5 +2059,54 @@ mod tests {
         let err_str = save_company_tx(&mut conn, "c-str", 0, &bad_str, None)
             .expect_err("must reject non-integer string debit");
         assert!(err_str.contains("integer"));
+    }
+
+    #[test]
+    fn audit_log_table_retains_events_uncapped_across_truncating_saves() {
+        let mut conn = mem_db();
+        let batch1: Vec<Value> = (0..500)
+            .map(|i| {
+                json!({
+                    "id": format!("aud-{i:04}"),
+                    "at": format!("2026-01-01T00:{:02}:{:02}Z", i / 60, i % 60),
+                    "who": "test",
+                    "action": "post",
+                    "detail": format!("Batch 1 event {i}"),
+                })
+            })
+            .collect();
+        let batch2: Vec<Value> = (500..900)
+            .map(|i| {
+                json!({
+                    "id": format!("aud-{i:04}"),
+                    "at": format!("2026-02-01T00:{:02}:{:02}Z", (i - 500) / 60, (i - 500) % 60),
+                    "who": "test",
+                    "action": "post",
+                    "detail": format!("Batch 2 event {i}"),
+                })
+            })
+            .collect();
+        save_company_tx(
+            &mut conn,
+            "c-aud",
+            0,
+            &json!({ "settings": { "companyName": "Audit Corp" }, "audit": batch1 }),
+            None,
+        )
+        .expect("save batch 1");
+        // Second save simulates hot JSON audit rolling forward (dropping batch1 from JSON).
+        save_company_tx(
+            &mut conn,
+            "c-aud",
+            0,
+            &json!({ "settings": { "companyName": "Audit Corp" }, "audit": batch2 }),
+            None,
+        )
+        .expect("save batch 2");
+
+        let exported = export_audit_log_tx(&conn, "c-aud").expect("export audit log");
+        assert_eq!(exported.len(), 900);
+        assert_eq!(exported[0].id, "aud-0899");
+        assert_eq!(exported[899].id, "aud-0000");
     }
 }
