@@ -623,7 +623,8 @@ h3 {
 }
 
 .download-actions {
-  margin-top: 18px;
+  margin-top: auto;
+  padding-top: 18px;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -639,8 +640,10 @@ h3 {
   border-radius: 12px;
   background: var(--bg);
   border: 1px solid var(--border);
-  overflow-x: auto;
-  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-x: hidden;
+  font-size: 0.74rem;
   line-height: 1.55;
 }
 
