@@ -233,11 +233,13 @@ export function archiveClosedYear(data: FinanceData, throughDate: string): Packe
     if (a.bankId) bankByAccountId.set(a.id, a.bankId);
   }
   const hasUnreconciledBankLeg = (j: JournalEntry): boolean => {
+    const isManualReversal = j.sourceType === "reversal" && Boolean(j.reconByBank);
     if (
       j.sourceType !== "deposit" &&
       j.sourceType !== "expense" &&
       j.sourceType !== "transfer" &&
-      j.sourceType !== "manual"
+      j.sourceType !== "manual" &&
+      !isManualReversal
     ) {
       return false;
     }

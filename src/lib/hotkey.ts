@@ -1,4 +1,4 @@
-/** Modifier chord for Find — Ctrl on Windows/Linux, ⌘ on Apple. */
+/** Platform-aware keyboard shortcut labels and editable-target guards. */
 export function isApplePlatform(): boolean {
   if (typeof navigator === "undefined") return false;
   const platform = navigator.platform || "";

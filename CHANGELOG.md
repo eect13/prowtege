@@ -2,13 +2,25 @@
 
 All notable changes to **Prowtege** are documented in this file.
 
+## [5.11.1] - 2026-12-28
+
+### Fixed, Polished & Verified
+
+- **Manual Journal Reversal Bank-Book Parity (`src/lib/finance/register.ts`, `src/lib/finance/actions.ts`, `src/lib/finance/year-archive.ts`):** Included bank legs from manual-journal reversals (`sourceType: "reversal"` with `reconByBank` / manual `sourceId`) in `cashBook`, `cashBookDeltasByBank`, reconciliation leg updates, register edit guards, and closed-year archive checks — eliminating book-vs-GL drift when a manual journal touching a bank account is reversed.
+- **UI Spacing, Alignment & Visual Hierarchy (`src/routes/close.tsx`, `src/routes/reports.tsx`, `src/routes/settings.tsx`, `src/routes/index.tsx`, `src/components/list-view-menu.tsx`, `src/routes/register.tsx`):** Fixed Tailwind v4 `space-y-4` + `StatStrip !mb-0` 0px collisions on Close, Balance Sheet, and Cash Flow (`flex flex-col gap-4`); eliminated the asymmetric 2-column void and implicit grid squeeze on **Options → Tax & modules**; calmed the secondary `Post N due` banner button on Desk to `outline`; fixed singular/plural `1 file` grammar in Settings; and simplified user-facing `"Smart Gestalt"` labels to `"Smart align"`.
+- **Website & Repository Cleanup (`docs/index.html`, `docs/site.css`, `docs/ARCHITECTURE.md`, `README.md`, `CONTRIBUTING.md`, `package.json`):** Aligned all 4 desktop Hero CTA buttons onto a single row, aligned all `#features` and `#download` card headings and action bars, prevented `2026–27` tax-year badge wrapping, removed unused legacy `public/og.jpg` and redundant `docs/.nojekyll`, rewrote `docs/ARCHITECTURE.md` into a standalone engineering reference, and refreshed all 11 product screenshots from `v5.11.1`.
+
+### Verified
+
+- `node --test scripts/build-output.test.mjs` (`4 / 4`), `node scripts/sync-version.mjs --check` (`5.11.1`), `npm run format:check`, `npm run lint`, `npm run typecheck`, `vitest run` (`38` files / `204` tests), `cargo fmt --check`, `cargo test` (`8 / 8`), `cargo clippy -- -D warnings` (`0` warnings), `npm run build`, Playwright E2E (`7 / 7`), and live browser walkthrough of a fresh company with daily transactions (`0` console errors, `0` CPA warnings).
+
 ## [5.11.0] - 2026-12-28
 
 ### Added & Hardened (Phases A, B & C)
 
 - **Customer Credit Notes, Bad-Debt AR Write-Offs & Vendor Credits (`src/lib/finance/actions.ts`, `src/lib/finance/store.ts`, `src/lib/finance/types.ts`, `src/components/record-sheet.tsx`):** Added `applyInvoiceCredit()` (Credit Notes with proportional Output VAT `2200` reversal and Bad-Debt AR Write-Offs against Expense) and `applyBillCredit()` (Vendor Credits with proportional Input VAT `1300` reversal), wired inline into `RecordSheet` for open/partial Invoices and Bills without polluting bank registers.
 - **Passphrase-Encrypted Backups (`AES-256-GCM`) & Opt-in Local App Lock (`src/lib/finance/crypto-backup.ts`, `src/lib/app-lock.ts`, `src/components/app-lock-gate.tsx`, `src/routes/settings.tsx`, `src/routes/__root.tsx`):** Added zero-dependency Web Crypto `PBKDF2-SHA256` (210k iterations) + `AES-256-GCM` backup encryption (`Save encrypted…` → `.enc.json`) with automatic passphrase unlock on Replace / Open / Merge / Welcome restore; added opt-in local passcode lock (`Local app lock`) under `Options → Backup, close & DB → Storage`.
-- **First-Run Welcome Modal, Opt-in Update Check & Windows Crash Dialog (`src/components/welcome-modal.tsx`, `src/lib/update-check.ts`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `docs/WINDOWS-SIGNING.md`):** Added first-run onboarding (*Start my own books* / *Explore 5-year sample* / *Restore from backup.json*), opt-in GitHub Releases update checker pinned in CSP, native Win32 `MessageBoxW` error dialog + `crash.log` on fatal startup/DB errors, and Windows Authenticode / SignPath Foundation signing documentation.
+- **First-Run Welcome Modal, Opt-in Update Check & Windows Crash Dialog (`src/components/welcome-modal.tsx`, `src/lib/update-check.ts`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `docs/WINDOWS-SIGNING.md`):** Added first-run onboarding (_Start my own books_ / _Explore 5-year sample_ / _Restore from backup.json_), opt-in GitHub Releases update checker pinned in CSP, native Win32 `MessageBoxW` error dialog + `crash.log` on fatal startup/DB errors, and Windows Authenticode / SignPath Foundation signing documentation.
 - **Uncapped Append-Only SQLite Audit Log & Realized FX Gain/Loss (`src-tauri/src/db.rs`, `src/lib/finance/native-db.ts`, `src/routes/close.tsx`, `src/lib/finance/actions.ts`):** Added an append-only `audit_log` SQLite table (`db_export_audit_log`) so `Close → Export audit` exports full history beyond the 800-row hot JSON cap; added `postFxGainLoss()` posting balanced realized FX Gain (`4900`) and FX Loss (`5900`) entries.
 - **Full-Cycle CPA Company Audit (`src/lib/finance/__tests__/cpa-full-cycle-audit.test.ts`):** Created a brand-new realistic company (**Solstice Roastery & Supply Corp.**) from scratch and verified a complete operating cycle (banks + safekeeping, VAT fixed-asset bill, credit notes, bad-debt write-off, vendor credit, payroll, depreciation journal + CPA reversal, realized FX gain/loss, bank reconciliation, FY close into `3100 Retained Earnings`, and encrypted backup round-trip) with `0` CPA errors and `0` warnings.
 

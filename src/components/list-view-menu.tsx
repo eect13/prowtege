@@ -54,7 +54,7 @@ export function ListViewMenu({
       <div className="mb-3 flex items-center justify-between gap-3">
         <div className="min-w-0">
           <span className="text-sm font-medium">Alignment</span>
-          <p className="text-[0.7rem] text-muted-foreground">Smart Gestalt or all centered</p>
+          <p className="text-[0.7rem] text-muted-foreground">Smart align or all centered</p>
         </div>
         <div
           className="inline-flex shrink-0 rounded-full bg-muted p-1"

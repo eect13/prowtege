@@ -42,7 +42,7 @@ jobs:
       - run: npm run test:e2e
 
   rust:
-    name: Desktop Rust (fmt, check, clippy)
+    name: Desktop Rust (fmt, test, check, clippy)
     runs-on: windows-latest
     timeout-minutes: 20
     steps:

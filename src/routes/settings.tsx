@@ -153,7 +153,7 @@ function ListDisplayPrefsRows() {
         <div className="min-w-0">
           <p className="text-sm font-medium">Table alignment default</p>
           <p className="text-xs text-muted-foreground">
-            Smart Gestalt (left text, right money, center badges/dates) or center all columns.
+            Smart align (left text, right money, center badges/dates) or center all columns.
           </p>
         </div>
         <div
@@ -174,7 +174,7 @@ function ListDisplayPrefsRows() {
                   : "text-foreground/85 hover:bg-background/80 hover:text-foreground",
               )}
             >
-              {mode === "smart" ? "Smart Gestalt" : "Center all"}
+              {mode === "smart" ? "Smart align" : "Center all"}
             </button>
           ))}
         </div>
@@ -322,7 +322,7 @@ function KeyboardOrTipsCard() {
               header.
             </li>
             <li>
-              Long-press a column header to align left / center / right (Smart Gestalt defaults
+              Long-press a column header to align left / center / right (Smart align defaults
               apply).
             </li>
             <li>
@@ -377,7 +377,7 @@ function KeyboardOrTipsCard() {
             <ShortcutRow keys="Space" label="Tick / untick (Register & Reconcile)" />
             <ShortcutRow
               keys="Right-click / long-press / Shift+F10"
-              label="Align column (Smart Gestalt defaults; prefs persist)"
+              label="Align column (Smart align defaults; prefs persist)"
             />
           </div>
         </div>

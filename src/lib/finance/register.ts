@@ -524,12 +524,20 @@ export function cashDailyDeltasByBank(
     }
   }
 
+  const manualJournalIds = new Set(
+    data.journals.filter((j) => j.sourceType === "manual").map((j) => j.id),
+  );
   for (const journal of data.journals) {
+    const isManualReversal =
+      journal.sourceType === "reversal" &&
+      (Boolean(journal.reconByBank) ||
+        Boolean(journal.sourceId && manualJournalIds.has(journal.sourceId)));
     if (
       journal.sourceType !== "deposit" &&
       journal.sourceType !== "expense" &&
       journal.sourceType !== "transfer" &&
-      journal.sourceType !== "manual"
+      journal.sourceType !== "manual" &&
+      !isManualReversal
     ) {
       continue;
     }
@@ -852,12 +860,20 @@ function computeCashBook(
     }
   }
 
+  const manualJournalIds = new Set(
+    data.journals.filter((j) => j.sourceType === "manual").map((j) => j.id),
+  );
   for (const journal of data.journals) {
+    const isManualReversal =
+      journal.sourceType === "reversal" &&
+      (Boolean(journal.reconByBank) ||
+        Boolean(journal.sourceId && manualJournalIds.has(journal.sourceId)));
     if (
       journal.sourceType !== "deposit" &&
       journal.sourceType !== "expense" &&
       journal.sourceType !== "transfer" &&
-      journal.sourceType !== "manual"
+      journal.sourceType !== "manual" &&
+      !isManualReversal
     ) {
       continue;
     }
@@ -873,7 +889,7 @@ function computeCashBook(
         journal.sourceType === "transfer"
           ? journalAnyLegReconciled(journal)
           : legRecon === "reconciled";
-      const isManual = journal.sourceType === "manual";
+      const isManual = journal.sourceType === "manual" || isManualReversal;
       const kind: CashLineKind = isManual
         ? inbound
           ? "deposit"

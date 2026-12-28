@@ -953,7 +953,7 @@ function RegisterPage() {
                     {phoneLayout !== "grid" ? (
                       <p className="mt-2 text-[0.7rem] text-muted-foreground">
                         Right-click or long-press a column header: align left / center / right.
-                        Smart Gestalt defaults apply; prefs persist.
+                        Smart align defaults apply; prefs persist.
                       </p>
                     ) : null}
                   </>

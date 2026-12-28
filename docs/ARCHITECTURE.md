@@ -1,29 +1,54 @@
-# Prowtege — standing product constraints
+# Prowtege Architecture & Engineering Invariants
 
-Project files and standing architectural constraints for **Prowtege** (`prowtege`).
+Technical architecture overview and standing implementation invariants for **Prowtege**.
 
-## Always in force
+## 1. Accounting Engine & Persistence
 
-- **Named bugs ship this turn.** Otherwise list first, then do what the user picks.
-- **No gold-plating.** Do not touch unrelated code. Do not rewrite Register virtualizer internals or print layout. Do not swap `@tanstack/react-virtual`. Never Write entire `src/styles.css` (append or targeted StrReplace only).
-- **No cell merging.** List columns are independent stored px (sheet-style). No leftover dump into Name/Customer/Payee. No last-col `col-fill` / `col-flex { width:100% }`.
-- **Customers/Vendors Name header stays positioned** (`sticky` freeze-top, `left: auto` — not a left freeze pane). Never `position: static` on that `th` (absolute handle flies to the page edge).
-- **Resize handles:** desktop List only (768px+). Hidden on phone — no drag, no tap auto-fit. Do not hide on `(pointer: coarse)` at desk width (hybrid Windows laptops still have a mouse). Do not `position: static` Name `th`.
-- **Ticks:** `.register-tick` stays `z-index: 0`. Never Tailwind `z-10` — that paints boxes over sticky DATE/TYPE headers on Register phone List. Sticky thead is z-index 8 with opaque `--color-table-header`. Check cells use `.col-check` and clip overflow. Select-all on phone lives in the toolbar, not the thead.
-- **Row height:** no row-resize. Column width only, and only on desk.
-- **Register phone List** matches Reconcile: never put `list-card` and `list-grid` on the same node. Do not rewrite Register virtualizer internals.
-- **View column chips:** Register-style hide on invoices, bills, receipts, checks, banks, employees, ledger (journal + accounts), party dir/history, reconcile, reports aging/TB/P&L. Actions and Reconcile check stay on. At least one chip-col remains. CSS `[data-hide-{id}] [data-col="{id}"]` plus zeroed `<col>` width.
-- **Table titles match Banks:** thead is a bottom rule only — no vertical inset borders on column titles.
-- **Reconcile List** matches Register: one virt, `cardMode = phoneLayout === "grid"` (never `narrow || grid`), estimate 52 on phone List / 168 on Grid. Workspace is the Y scroller (`listScrollElement` + `scrollMargin` so the proof board is not empty pad). Never put `list-card` and `list-grid` on the same node (that caps max-height and becomes a nested Y scroller). Measure effect must not depend on virt identity.
-- **Layout default:** Grid under 768px (`isNarrowUi`), List on desk — even on a coarse/touch laptop. Use `defaultListLayout()` / `readPhoneLayout(key)`. Saved localStorage wins. Register/Reconcile desk table only when `!isNarrowUi()` and layout is List. Keep `isPhoneUi()` for ⋯ / safe-area chrome.
-- **Actions last col:** `ActionsHeader` only — no sort, no filter, no align menu. Title and row actions (Delete / Collect / Pay) are centered like other titles. First-col titles stay sortable.
-- **Grid gestalt + List type scale:** every Grid card and every list table inherit `--list-type` (View type size, default 12px). Phone Grid is 1-col on every tab. Desk DocCards 2-col at 36rem / 3-col at 56rem; party dir matches (3-col when idle, 1-col in the split pane). Register/Reconcile stay 1-col virt stack — do not crush into 3-col. Card title/amount/money 1.05em, date/meta 0.85em, label 0.72em. Same 0.75rem pad, 1rem radius, 0.65rem gap, table-divider hairline. Do not rem-lock titles/amounts (`text-xl`, `min-height: 8.5rem`) or pin phone tables to `0.72rem`.
-- **Grid windowing:** DocCards, party dir, and banks Grid use `CardGrid` (`useCardVirtualizer` lanes + nearest capped scroller or workspace `scrollMargin`). Party directory Grid uncaps the pane so cards flow with the page. Do not use on Register/Reconcile.
-- **PH statutory payroll:** optional via Settings → Tax & payroll modules (default ON for PHP / Pacific Harbor sample; OFF otherwise). Pay run posts `periodPayAmount` (weekly 12/52, semimonthly half). Split 2211–2214 + 5310 when module on. Extra still 2210. Reports → Payroll gated. Not a BIR filing engine. Toggling off hides UI; does not delete data.
-- **Other regional stubs** (same toggles, default off unless currency/VAT hint matches): `modules.usPayroll`, `modules.sgCpf`, `modules.genericVat`, `modules.auBas`, `modules.ukPaye`, `modules.multiCurrency`. Estimate tables + CSV only — not IRS / CPF Board / ATO / HMRC filing engines. FX is a rate table + convert CSV (no per-invoice currency field). Country pack **Apply** is exclusive (pack on, other region packs off; `multiCurrency` preserved).
-- **Plain table paper:** `--color-table` / `--color-table-header` / `--color-table-divider`. No emoji. Hide Book cash from header. Reports aging stacked. Grid cards use the same paper (no raised elevation).
-- **Stacking:** unlayered CSS (Tailwind `z-[80]` / `z-[200]` lose to `.dialog-sheet { z-index: 60 }`). Confirm overlay 70 / sheet 80. `[data-party-list] { z-index: 90; pointer-events: auto }`. Radix popper wrapper z-index 120. Portaled combos/calendars use `placeFixedPopover` (visualViewport). Phone sheets top-align so the keyboard does not cover the form.
-- **Confirm:** dimmer-click does not dismiss when a phrase is required (Cancel / X still close). One Settings confirm for blank / reload / restore / remove.
-- **Desktop = Tauri 2.** Windows one-click must work when the unzip folder has parentheses. Taskbar and shortcut are the navy opaque tile. Start Menu and Desktop both get **Prowtege** shortcuts (`prowtege.lnk` removed cleanly); second launch focuses the existing window (desktop single-instance). No auth. Preview `0.0.0.0:8080`. All release packages write to `builds/{windows,android,web}/`.
-- **Backup verbs:** Save = export JSON. Open = replace this company. Merge = add missing by id (never “Bring in from another device” — that reads as the Save story). Restore last local copy = this-browser snapshot.
-- **Git:** Push `origin main`. Keep signing keystores, build binaries, and local test artifacts outside git.
+- **Integer-cent arithmetic:** All monetary amounts are stored and calculated in integer cents (minor units) to avoid floating-point drift.
+- **Double-entry enforcement:** Every posting helper in `src/lib/finance/actions.ts` produces a balanced journal (`sum(debits) === sum(credits)`). The Rust SQLite layer (`src-tauri/src/db.rs`) re-validates balance using checked integer arithmetic before committing.
+- **Period lock & auditability:** Closed periods reject backdated edits or deletions. Adjustments to closed or reconciled entries must use dated credit notes, vendor credits, bad-debt write-offs, or append-only journal reversals.
+- **Local-first storage:**
+  - **Windows & Android (Tauri 2):** Embedded SQLite WAL database (`prowtege.db`) with FTS5 full-text search, serialized FIFO write gate (`write_gate`), `PRAGMA synchronous = FULL`, uncapped append-only `audit_log` table, and clean-exit WAL checkpointing.
+  - **Web Demo (Browser):** Per-company IndexedDB storage with localStorage fallback.
+  - **Zero cloud lock-in:** No mandatory accounts, cloud sync, or telemetry. Android sets `android:allowBackup="false"` so OS cloud backup never silently copies the database.
+- **Portable backup verbs:**
+  - **Save / Save encrypted…** exports a company JSON backup (plain or `AES-256-GCM` / `PBKDF2-SHA256` passphrase-encrypted).
+  - **Replace from backup** replaces the open company after pre-import summary verification and a local safety snapshot.
+  - **Append-only merge…** adds missing records by ID without overwriting closed or reconciled entries.
+  - **Restore last local copy** restores the most recent local device snapshot.
+
+## 2. Regional Tax & Payroll Modules
+
+- **Philippines (`PH`):** Optional via **Options → Tax & modules** (enabled by default for `PHP` / Pacific Harbor sample; off otherwise). Pay runs post `periodPayAmount` (`12/52` weekly, half semi-monthly) and split statutory accounts `2211–2214` + `5310` when enabled.
+- **Other regional modules:** `usPayroll`, `sgCpf`, `genericVat`, `auBas`, `ukPaye`, and `multiCurrency` are independent bookkeeping estimate worksheets and CSV exports — not certified tax-filing engines.
+- **Country pack apply:** Applying a country pack enables that region's modules and disables conflicting regional packs while preserving `multiCurrency`.
+- **Toggling modules off** hides module UI and exports without deleting posted paychecks, balances, rates, or accounts.
+
+## 3. UI, Tables & Virtualizer Invariants
+
+- **Independent sheet-style columns:** List columns store independent pixel widths (`useColWidths`). Avoid merging unrelated fields into Name/Customer/Payee or using full-width last-column flex hacks.
+- **Column resize handles:** Enabled on desktop List views (`>= 768px`) regardless of pointer capability (hybrid touch laptops still have mouse cursors); hidden on phone views.
+- **Sticky headers & ticks:** Customers/Vendors `Name` header remains `sticky` (never `position: static`). `.register-tick` stays at `z-index: 0` below the opaque sticky `thead` (`z-index: 8`). Table headers use a clean bottom rule without inset vertical dividers.
+- **View column chips:** Supported across invoices, bills, receipts, checks, banks, employees, ledger, party views, reconcile, and reports (`Actions` and Reconcile check stay pinned; at least one column stays visible).
+- **Consistent row height & type scale:** Every Grid card and List table inherits `--list-type` (default `12px`). Row heights are uniform (column-width resizing only).
+- **List vs. Grid layout default:** Grid under `768px` (`isNarrowUi`), List on desktop — saved `localStorage` preference wins (`defaultListLayout()` / `readPhoneLayout()`).
+- **Virtualizer rules:**
+  - Register and Reconcile use a single virtualizer with workspace scrolling (`listScrollElement` + `scrollMargin`) and never combine `list-card` and `list-grid` on the same element.
+  - DocCards, party directories, and Banks Grid use `CardGrid` (`useCardVirtualizer`).
+- **Actions column:** Last column uses `ActionsHeader` (centered, non-sortable); primary identifier columns remain sortable.
+
+## 4. Overlay Stacking & Dialog Rules
+
+- Keep overlay z-index rules defined in `src/styles.css` (unlayered Tailwind `z-[...]` utilities lose to `.dialog-sheet { z-index: 60 }`):
+  - Confirmation overlay: `70`, sheet: `80`
+  - Portaled party/account combos: `[data-party-list] { z-index: 90; pointer-events: auto }`
+  - Radix popper wrapper: `120`
+- Portaled combos and date calendars position via `placeFixedPopover` (`visualViewport`).
+- Mobile sheets align to the top so virtual keyboards do not obscure active inputs.
+- Destructive confirmation dialogs requiring a typed phrase do not dismiss on backdrop click (Cancel / Close remain available).
+
+## 5. Desktop, Android & Release Packaging
+
+- **Desktop runtime:** Tauri 2 on Windows with single-instance window focus, Start Menu & Desktop shortcuts, and native Win32 `MessageBoxW` fatal error reporting + `crash.log`.
+- **Android runtime:** Tauri 2 ARM64 release-signed APK and Google Play AAB with SAF Save-As export and native `PrintManager` bridge.
+- **Output directories:** All release packages write to `builds/{windows,android,web}/` (kept outside git alongside signing keystores and local test artifacts).

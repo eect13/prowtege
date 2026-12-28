@@ -1,7 +1,7 @@
 {
   "name": "prowtege",
-  "version": "5.11.0",
-  "description": "Prowtege — Peachtree-style treasury & accounting ledger for desktop.",
+  "version": "5.11.1",
+  "description": "Offline-first double-entry treasury & accounting ledger for Windows, Android, and Web.",
   "private": true,
   "sideEffects": [
     "*.css"

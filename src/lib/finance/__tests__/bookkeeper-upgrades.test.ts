@@ -13,9 +13,11 @@ import {
   updateSettings,
 } from "../actions";
 import { BACKUP_STALE_DAYS, backupFreshness } from "../backup-freshness";
+import { cpaHealthCheck } from "../cpa-check";
 import { emptyBooks, SAMPLE_COMPANY_ID } from "../empty-books";
 import { trialBalance } from "../ledger";
 import { normalizeBooks } from "../normalize";
+import { cashBook } from "../register";
 import { EMPTY_VENDOR } from "../types";
 
 describe("bookkeeper upgrades (v5.10)", () => {
@@ -246,13 +248,35 @@ describe("bookkeeper upgrades (v5.10)", () => {
     expect(afterClear.reconByBank?.["bank-1"]).toBe("cleared");
     expect(afterClear.reconByBank?.["bank-2"]).toBe("pending");
 
-    // Reverse works even when original period is closed, and blocks double reversal
+    // Reverse works even when original period is closed, restores bank book parity, and blocks double reversal
     const closedData = updateSettings(data, { closedThrough: "2026-04-30" });
     expect(() => removeManualJournal(closedData, manual.id)).toThrow(/closed through/i);
     const reversed = reverseManualJournal(closedData, manual.id, "2026-05-01");
+    const revEntry = reversed.journals.find(
+      (j) => j.sourceType === "reversal" && j.sourceId === manual.id,
+    );
+    expect(revEntry).toBeDefined();
+    const b1Book = cashBook(reversed, "bank-1");
+    const b2Book = cashBook(reversed, "bank-2");
     expect(
-      reversed.journals.some((j) => j.sourceType === "reversal" && j.sourceId === manual.id),
-    ).toBe(true);
+      b1Book.opening +
+        b1Book.lines.filter((l) => l.counts).reduce((s, l) => s + l.deposit - l.payment, 0),
+    ).toBe(500_000);
+    expect(
+      b2Book.opening +
+        b2Book.lines.filter((l) => l.counts).reduce((s, l) => s + l.deposit - l.payment, 0),
+    ).toBe(500_000);
+    const cpa = cpaHealthCheck(reversed, "2026-05-01");
+    expect(cpa.checks.filter((c) => c.status !== "ok")).toEqual([]);
+    const revCleared = setCashRecon(reversed, {
+      kind: "deposit",
+      sourceId: revEntry!.id,
+      bankId: "bank-1",
+      recon: "cleared",
+    });
+    const revAfterClear = revCleared.journals.find((j) => j.id === revEntry!.id)!;
+    expect(revAfterClear.reconByBank?.["bank-1"]).toBe("cleared");
+    expect(revAfterClear.reconByBank?.["bank-2"]).toBe("pending");
     expect(() => reverseManualJournal(reversed, manual.id, "2026-05-02")).toThrow(
       /already has a reversing entry/i,
     );

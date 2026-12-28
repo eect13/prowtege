@@ -2025,9 +2025,12 @@ export function removeCashLine(data: FinanceData, line: CashPick): FinanceData {
   if (line.kind === "bill-payment") return removeBillPayment(data, line.sourceId);
   if (line.kind === "deposit" || line.kind === "expense" || line.kind === "transfer") {
     const journal = data.journals.find((j) => j.id === line.sourceId);
-    if (journal?.sourceType === "manual") {
+    if (
+      journal?.sourceType === "manual" ||
+      (journal?.sourceType === "reversal" && Boolean(journal.reconByBank))
+    ) {
       throw new Error(
-        "Manual journal entries cannot be deleted from Bank Register — open Ledger instead.",
+        "Manual journal entries and reversals cannot be deleted from Bank Register — open Ledger instead.",
       );
     }
     const locked = lineOnFinishedRecon(data, line.kind, line.sourceId);
@@ -2307,9 +2310,9 @@ export function rescheduleCashLine(
     input.kind === "expense"
   ) {
     const j = data.journals.find((x) => x.id === input.sourceId);
-    if (j?.sourceType === "manual") {
+    if (j?.sourceType === "manual" || (j?.sourceType === "reversal" && Boolean(j.reconByBank))) {
       throw new Error(
-        "Manual journal entries cannot be rescheduled from Bank Register — open Ledger to reverse or delete.",
+        "Manual journal entries and reversals cannot be rescheduled from Bank Register — open Ledger instead.",
       );
     }
     next = setJournalDate(data, input.sourceId, input.date);
@@ -3924,9 +3927,9 @@ export function reassignCashBank(data: FinanceData, input: ReassignCashBankInput
     next = reassignBillPayment(data, input.sourceId, input.bankId);
   else if (input.kind === "deposit" || input.kind === "expense" || input.kind === "transfer") {
     const j = data.journals.find((x) => x.id === input.sourceId);
-    if (j?.sourceType === "manual") {
+    if (j?.sourceType === "manual" || (j?.sourceType === "reversal" && Boolean(j.reconByBank))) {
       throw new Error(
-        "Manual journal entries cannot move banks from Bank Register — open Ledger to reverse or delete.",
+        "Manual journal entries and reversals cannot move banks from Bank Register — open Ledger instead.",
       );
     }
     next = reassignJournalBank(data, input.sourceId, input.bankId, input.fromBankId);
@@ -4071,7 +4074,8 @@ function cashReconOf(
     if (
       kind === "transfer" ||
       journal.sourceType === "transfer" ||
-      (journal.sourceType === "manual" && journal.reconByBank)
+      ((journal.sourceType === "manual" || journal.sourceType === "reversal") &&
+        journal.reconByBank)
     ) {
       if (bankId) return journalLegRecon(journal, bankId);
       // No bank: any reconciled leg locks edit/delete/reschedule of the shared journal.
@@ -4171,7 +4175,11 @@ function applyCashRecon(data: FinanceData, input: SetCashReconInput): FinanceDat
     if (!journal) throw new Error("Entry not found");
     // Transfers and manual journals with per-bank legs: update only the selected bank leg so
     // reconciling Bank A never pollutes Bank B's reconciliation status.
-    if (input.kind === "transfer" || (journal.sourceType === "manual" && journal.reconByBank)) {
+    if (
+      input.kind === "transfer" ||
+      ((journal.sourceType === "manual" || journal.sourceType === "reversal") &&
+        journal.reconByBank)
+    ) {
       const targetBankId = input.bankId;
       if (!targetBankId) throw new Error("Pick which bank leg to reconcile.");
       return {

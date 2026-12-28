@@ -1,3 +1,4 @@
+/** Merge conditional Tailwind CSS class names safely. */
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 

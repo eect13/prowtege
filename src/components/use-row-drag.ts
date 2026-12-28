@@ -1,3 +1,4 @@
+/** HTML5 drag-and-drop row reordering hook for sortable lists. */
 import { useState, type DragEvent } from "react";
 import { moveId } from "@/lib/finance/sort";
 

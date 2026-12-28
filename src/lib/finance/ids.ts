@@ -1,3 +1,4 @@
+/** Generate a stable unique entity identifier (UUID v4 when Web Crypto is available). */
 export function newId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
     return crypto.randomUUID();
