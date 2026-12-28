@@ -75,6 +75,7 @@ import {
   removeRecurring,
   postRecurring,
   postDueRecurring,
+  postFxGainLoss,
 } from "./actions";
 import { mergeBooks, parseBackupFile } from "./export";
 import { restoreClosedYear, type YearArchive } from "./year-archive";
@@ -355,6 +356,7 @@ export interface FinanceState {
   addDeposit: (input: Parameters<typeof addDeposit>[1]) => void;
   addExpense: (input: Parameters<typeof addExpense>[1]) => void;
   addManualJournal: (input: Parameters<typeof addManualJournal>[1]) => void;
+  postFxGainLoss: (input: Parameters<typeof postFxGainLoss>[1]) => void;
   reverseManualJournal: (journalId: string, reversalDate?: string) => void;
   removeManualJournal: (journalId: string) => void;
   transferBanks: (input: Parameters<typeof transferBanks>[1]) => void;
@@ -1078,6 +1080,11 @@ export const useFinanceStore = create<FinanceState>()(
           apply(
             (d) => addManualJournal(d, input),
             `post manual journal: ${input.description.trim() || "entry"}`,
+          ),
+        postFxGainLoss: (input) =>
+          apply(
+            (d) => postFxGainLoss(d, input),
+            `post realized FX ${input.foreignCurrency.trim().toUpperCase()}`,
           ),
         reverseManualJournal: (journalId, reversalDate) =>
           apply(

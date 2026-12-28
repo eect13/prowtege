@@ -5804,3 +5804,93 @@ export function applyBillCredit(data: FinanceData, input: ApplyBillCreditInput):
     `Vendor credit ${bill.number}`,
   );
 }
+
+export interface PostFxGainLossInput {
+  date: string;
+  bankId: string;
+  foreignCurrency: string;
+  /** Foreign amount in minor units (e.g. USD cents: 100_000 = $1,000.00). */
+  foreignAmount: number;
+  /** Home-currency rate per 1 unit of foreign currency at invoice/booking time. */
+  bookedRate: number;
+  /** Home-currency rate per 1 unit of foreign currency at settlement time. */
+  settledRate: number;
+  memo?: string;
+}
+
+/**
+ * Post a realized Foreign Exchange Gain (4900) or Loss (5900) journal entry against an active
+ * bank account when a foreign-currency settlement clears at a different exchange rate than booked.
+ */
+export function postFxGainLoss(data: FinanceData, input: PostFxGainLossInput): FinanceData {
+  const date = (input.date || "").trim() || todayIso();
+  assertOpenPeriod(data, date);
+  const bank = assertActiveBank(data, input.bankId);
+  const foreignAmount = assertPositiveCents(input.foreignAmount, "Foreign amount");
+  if (
+    !Number.isFinite(input.bookedRate) ||
+    !Number.isFinite(input.settledRate) ||
+    input.bookedRate <= 0 ||
+    input.settledRate <= 0
+  ) {
+    throw new Error("Booked and settled FX rates must be positive numbers.");
+  }
+  const bookedHome = Math.round(foreignAmount * input.bookedRate);
+  const settledHome = Math.round(foreignAmount * input.settledRate);
+  const delta = settledHome - bookedHome;
+  if (delta === 0) {
+    throw new Error("No realized FX difference between booked and settled rates.");
+  }
+
+  const isGain = delta > 0;
+  const absDelta = Math.abs(delta);
+  const fxCode = isGain ? "4900" : "5900";
+  const fxName = isGain ? "Foreign Exchange Gain" : "Foreign Exchange Loss";
+  const fxType = isGain ? ("income" as const) : ("expense" as const);
+
+  let accounts = data.accounts;
+  let fxAcct = accounts.find((a) => a.code === fxCode);
+  if (!fxAcct) {
+    fxAcct = {
+      id: newId(),
+      code: fxCode,
+      name: fxName,
+      type: fxType,
+      system: false,
+    };
+    accounts = [...accounts, fxAcct];
+  }
+
+  const ccy = (input.foreignCurrency || "FX").trim().toUpperCase();
+  const memo = (input.memo || "").trim();
+  const desc = `Realized FX ${isGain ? "gain" : "loss"} (${ccy} ${input.bookedRate} → ${input.settledRate})${memo ? ` — ${memo}` : ""}`;
+  const journal = {
+    ...makeJournal({
+      date,
+      description: desc,
+      sourceType: "manual",
+      sourceId: newId(),
+      lines: isGain
+        ? [
+            { accountId: bank.accountId, debit: absDelta, credit: 0, memo },
+            { accountId: fxAcct.id, debit: 0, credit: absDelta, memo },
+          ]
+        : [
+            { accountId: fxAcct.id, debit: absDelta, credit: 0, memo },
+            { accountId: bank.accountId, debit: 0, credit: absDelta, memo },
+          ],
+    }),
+    reconByBank: { [bank.id]: "pending" as const },
+  };
+
+  const next = appendAudit(
+    {
+      ...data,
+      accounts,
+      journals: [...data.journals, journal],
+    },
+    "fx-gain-loss",
+    `${desc} (${formatMoney(absDelta, data.settings.currency)})`,
+  );
+  return finalizePeriodMutation(next, data, [date], "fx-gain-loss", desc);
+}

@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { SAMPLE_COMPANY_ID } from "@/lib/finance/empty-books";
+import { decryptBackupPayload, isEncryptedBackup } from "@/lib/finance/crypto-backup";
 import { useFinanceStore } from "@/lib/finance/store";
 import { CURRENCIES } from "@/lib/finance/types";
 import { hasSeenTutorial } from "@/components/app-tutorial";
@@ -57,10 +58,13 @@ export function WelcomeModal() {
       hasCompletedWelcome() ||
       hasSeenTutorial(),
   );
-  const [mode, setMode] = useState<"choose" | "new">("choose");
+  const [mode, setMode] = useState<"choose" | "new" | "unlock">("choose");
   const [companyName, setCompanyName] = useState("");
   const [currency, setCurrency] = useState("PHP");
   const [taxEnabled, setTaxEnabled] = useState(true);
+  const [encRaw, setEncRaw] = useState("");
+  const [encPass, setEncPass] = useState("");
+  const [encBusy, setEncBusy] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   const shouldShow =
@@ -165,7 +169,14 @@ export function WelcomeModal() {
                 e.target.value = "";
                 if (!file) return;
                 try {
-                  const res = importBackup(await file.text());
+                  const text = await file.text();
+                  if (isEncryptedBackup(text)) {
+                    setEncRaw(text);
+                    setEncPass("");
+                    setMode("unlock");
+                    return;
+                  }
+                  const res = importBackup(text);
                   finish();
                   toast.success(
                     res === "workspace"
@@ -178,6 +189,50 @@ export function WelcomeModal() {
               }}
             />
           </>
+        ) : mode === "unlock" ? (
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setEncBusy(true);
+              try {
+                const plain = await decryptBackupPayload(encRaw, encPass);
+                const res = importBackup(plain);
+                finish();
+                toast.success(
+                  res === "workspace"
+                    ? "Encrypted workspace restored."
+                    : "Encrypted company books restored.",
+                );
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : "Could not decrypt backup.");
+              } finally {
+                setEncBusy(false);
+              }
+            }}
+            className="grid gap-4"
+          >
+            <DialogHeader>
+              <DialogTitle>Unlock encrypted backup</DialogTitle>
+              <DialogDescription>
+                Enter the passphrase used when this AES-256-GCM backup was exported.
+              </DialogDescription>
+            </DialogHeader>
+            <Input
+              type="password"
+              autoFocus
+              placeholder="Backup passphrase"
+              value={encPass}
+              onChange={(e) => setEncPass(e.target.value)}
+            />
+            <DialogFooter className="gap-2">
+              <Button type="button" variant="outline" onClick={() => setMode("choose")}>
+                Back
+              </Button>
+              <Button type="submit" disabled={encBusy || !encPass}>
+                {encBusy ? "Decrypting…" : "Unlock & restore"}
+              </Button>
+            </DialogFooter>
+          </form>
         ) : (
           <form onSubmit={handleCreateCompany} className="grid gap-4">
             <DialogHeader>

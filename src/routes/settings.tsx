@@ -74,6 +74,12 @@ import {
   isEncryptedBackup,
 } from "@/lib/finance/crypto-backup";
 import { checkForAppUpdate, type UpdateCheckResult } from "@/lib/update-check";
+import {
+  disableAppLock,
+  enableAppLock,
+  isAppLockEnabled,
+  lockCurrentSession,
+} from "@/lib/app-lock";
 import { APP_VERSION } from "@/lib/version";
 import {
   canPickBackupFolder,
@@ -1593,6 +1599,7 @@ function SettingsPage() {
                 </CardHeader>
                 <CardContent className="grid gap-4">
                   <StoragePanel />
+                  <AppLockRow />
                   <AppUpdateRow />
                 </CardContent>
               </Card>
@@ -2913,6 +2920,151 @@ const REC_COLS = {
   amount: 128,
   actions: 164,
 } as const;
+
+function AppLockRow() {
+  const [enabled, setEnabled] = useState(() => isAppLockEnabled());
+  const [dialogMode, setDialogMode] = useState<"enable" | "disable" | null>(null);
+  const [pass, setPass] = useState("");
+  const [passConfirm, setPassConfirm] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <>
+      <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-muted/20 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
+          <p className="text-sm font-medium text-foreground">
+            Local app lock{" "}
+            <span className="text-xs font-normal text-muted-foreground">
+              ({enabled ? "Enabled" : "Off"})
+            </span>
+          </p>
+          <p className="text-xs text-muted-foreground">
+            Require a local passcode (PBKDF2-SHA256) to open Prowtege on this device.
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          {enabled ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  lockCurrentSession();
+                  window.location.reload();
+                }}
+              >
+                Lock now
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  setPass("");
+                  setDialogMode("disable");
+                }}
+              >
+                Turn off
+              </Button>
+            </>
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setPass("");
+                setPassConfirm("");
+                setDialogMode("enable");
+              }}
+            >
+              Set passcode…
+            </Button>
+          )}
+        </div>
+      </div>
+      <Dialog open={dialogMode !== null} onOpenChange={(o) => !o && !busy && setDialogMode(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle>
+              {dialogMode === "enable" ? "Enable local app lock" : "Disable local app lock"}
+            </DialogTitle>
+            <DialogDescription>
+              {dialogMode === "enable"
+                ? "Set a passcode (minimum 4 characters) stored as a salted PBKDF2-SHA256 hash on this device."
+                : "Enter your current passcode to turn off local app lock."}
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <Field label={dialogMode === "enable" ? "New passcode" : "Current passcode"}>
+              <Input
+                type="password"
+                autoFocus
+                value={pass}
+                onChange={(e) => setPass(e.target.value)}
+              />
+            </Field>
+            {dialogMode === "enable" ? (
+              <Field label="Confirm passcode">
+                <Input
+                  type="password"
+                  value={passConfirm}
+                  onChange={(e) => setPassConfirm(e.target.value)}
+                />
+              </Field>
+            ) : null}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setDialogMode(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                try {
+                  if (dialogMode === "enable") {
+                    if (pass.trim().length < 4) {
+                      toast.error("Passcode must be at least 4 characters.");
+                      return;
+                    }
+                    if (pass !== passConfirm) {
+                      toast.error("Passcodes do not match.");
+                      return;
+                    }
+                    await enableAppLock(pass);
+                    setEnabled(true);
+                    toast.success("Local app lock enabled.");
+                  } else {
+                    await disableAppLock(pass);
+                    setEnabled(false);
+                    toast.success("Local app lock turned off.");
+                  }
+                  setDialogMode(null);
+                  setPass("");
+                  setPassConfirm("");
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not update app lock.");
+                } finally {
+                  setBusy(false);
+                }
+              }}
+            >
+              {dialogMode === "enable" ? "Enable lock" : "Turn off lock"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
 
 function AppUpdateRow() {
   const [checking, setChecking] = useState(false);

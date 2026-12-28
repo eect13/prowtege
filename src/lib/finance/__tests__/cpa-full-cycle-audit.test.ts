@@ -17,6 +17,7 @@ import {
   issueCheck,
   payBill,
   payEmployee,
+  postFxGainLoss,
   recordInvoicePayment,
   reverseManualJournal,
   setCheckStatus,
@@ -347,6 +348,28 @@ describe("Full-cycle CPA audit on a brand-new realistic company (Solstice Roaste
     });
     const dupManual = data.journals.find((j) => j.description === "Accidental duplicate accrual")!;
     data = reverseManualJournal(data, dupManual.id, "2026-12-29");
+
+    // 9b. Realized FX Gain & Loss entries (e.g. USD settlement rate changes)
+    data = postFxGainLoss(data, {
+      date: "2026-12-26",
+      bankId: "bdo-op",
+      foreignCurrency: "USD",
+      foreignAmount: 100_000, // $1,000.00
+      bookedRate: 56.0,
+      settledRate: 58.0, // +₱2,000.00 FX Gain (4900)
+      memo: "Export invoice USD wire gain",
+    });
+    data = postFxGainLoss(data, {
+      date: "2026-12-27",
+      bankId: "bdo-op",
+      foreignCurrency: "USD",
+      foreignAmount: 50_000, // $500.00
+      bookedRate: 58.0,
+      settledRate: 57.0, // -₱500.00 FX Loss (5900)
+      memo: "Supplier USD wire settlement loss",
+    });
+    expect(data.accounts.some((a) => a.code === "4900")).toBe(true);
+    expect(data.accounts.some((a) => a.code === "5900")).toBe(true);
 
     // 10. Reconcile all banks through 2026-12-31
     for (const bank of data.banks.filter((b) => !b.archived)) {
