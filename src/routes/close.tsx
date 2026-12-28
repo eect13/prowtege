@@ -176,7 +176,7 @@ function ClosePage() {
         </>
       }
     >
-      <div className="space-y-4">
+      <div className="flex flex-col gap-4">
         {printOpen ? <PeriodPackPrint data={data} through={through} snapshot={snapshot} /> : null}
 
         <CpaHealthCard data={data} asOf={through} />

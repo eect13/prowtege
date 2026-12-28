@@ -219,6 +219,7 @@ function Desk() {
           {close.due.length > 0 ? (
             <Button
               size="sm"
+              variant="outline"
               className="shrink-0"
               onClick={() => {
                 try {

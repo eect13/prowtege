@@ -710,7 +710,12 @@ function SettingsPage() {
           })}
         </aside>
 
-        <div className="grid min-w-0 grid-cols-1 items-start gap-4 xl:grid-cols-2">
+        <div
+          className={cn(
+            "grid min-w-0 grid-cols-1 items-start gap-4",
+            activeCategory !== "tax" && "xl:grid-cols-2",
+          )}
+        >
           {activeCategory === "general" ? (
             <>
               <Card className="options-desktop-only">
@@ -1354,9 +1359,7 @@ function SettingsPage() {
                   </p>
                 </CardContent>
               </Card>
-              <div className="xl:col-span-2">
-                <TaxAutocheckerCard data={data} />
-              </div>
+              <TaxAutocheckerCard data={data} />
             </>
           ) : null}
 
@@ -3334,7 +3337,7 @@ function StoragePanel() {
         <Stat
           label="All companies"
           value={formatBytes(allBytes)}
-          hint={`${Object.keys(companies).length} files`}
+          hint={`${Object.keys(companies).length} ${Object.keys(companies).length === 1 ? "file" : "files"}`}
         />
         <Stat
           label="Documents"

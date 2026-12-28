@@ -231,14 +231,14 @@
             <p class="eyebrow">Built for Real Bookkeeping</p>
             <h2>Every treasury and ledger workflow in one calm workspace.</h2>
             <p>
-              Designed around Gestalt clarity and strict integer-cent accounting invariants — every
-              entry posts a balanced double-entry journal before touching disk.
+              Every transaction posts a balanced, integer-cent double-entry journal before touching
+              disk — built for speed, auditability, and zero cloud lock-in.
             </p>
           </div>
 
           <div class="feature-grid">
             <article class="card">
-              <h3>Bank Register &amp; Safekeeping (-SK)</h3>
+              <h3>Bank Register &amp; Vaults</h3>
               <p>
                 Track inflows, outflows, and post-dated checks per bank. Separate spendable cash
                 from held checks inside paired <code>-SK</code> safekeeping vaults and transfer to
@@ -256,7 +256,7 @@
             </article>
 
             <article class="card">
-              <h3>Daily Bank Balance Forecast</h3>
+              <h3>Daily Cash Balance Forecast</h3>
               <p>
                 Project each operating bank and safekeeping vault day-by-day over any past or future
                 horizon, with visible-column totals, pending check impact, AR/AP cash path, and
@@ -265,29 +265,29 @@
             </article>
 
             <article class="card">
-              <h3>Receivables, Payables &amp; Grouped Receipts</h3>
+              <h3>AR, AP &amp; Grouped Receipts</h3>
               <p>
-                Manage customers, vendors, VATable invoices and bills, payment terms, aging buckets,
-                and multi-invoice grouped check receipts that tie cleanly to a single bank deposit
-                line and GL journal.
+                Manage customers, vendors, VATable invoices, credit notes, vendor credits, payment
+                terms, aging buckets, and multi-invoice grouped check receipts tied cleanly to a
+                single bank deposit line and GL journal.
               </p>
             </article>
 
             <article class="card">
-              <h3>CPA Health Check &amp; Audit Trail</h3>
+              <h3>CPA Check &amp; Audit Trail</h3>
               <p>
                 Built-in 11-point diagnostic suite checks Trial Balance equality, Balance Sheet
                 balance, AR/AP subledger ties, individual journal integrity, register-to-GL parity,
-                stale uncleared items, and tax-year freshness.
+                stale uncleared items, and an uncapped append-only audit log.
               </p>
             </article>
 
             <article class="card">
-              <h3>Print Preview, CSV &amp; Portable Backups</h3>
+              <h3>Print, CSV &amp; JSON Backups</h3>
               <p>
                 Single-page, scroll, and 2-up print preview modes with repeating table headers,
-                single-BOM RFC-4180 CSV exports, formula-injection guards, year-archive packing, and
-                portable JSON company backups.
+                RFC-4180 CSV exports, formula-injection guards, year-archive packing, and optional
+                AES-256-GCM encrypted JSON company backups.
               </p>
             </article>
           </div>
@@ -578,7 +578,7 @@
           <div class="download-grid">
             <article class="card download-card">
               <div class="download-head">
-                <h3>Windows Desktop</h3>
+                <h3>Windows</h3>
                 <span class="tag">x64 · Tauri 2</span>
               </div>
               <p>
@@ -607,8 +607,8 @@
 
             <article class="card download-card">
               <div class="download-head">
-                <h3>Android (Release-Signed)</h3>
-                <span class="tag">ARM64 · API 24+</span>
+                <h3>Android</h3>
+                <span class="tag">Signed · ARM64</span>
               </div>
               <p>
                 Real native Tauri 2 Android app with SQLite WAL, SAF “Save As” export picker, system
@@ -636,7 +636,7 @@
 
             <article class="card download-card">
               <div class="download-head">
-                <h3>Web Demo &amp; 1-Click Local Preview</h3>
+                <h3>Web &amp; Local</h3>
                 <span class="tag">Browser · IndexedDB</span>
               </div>
               <p>
@@ -659,6 +659,9 @@ npm run preview:web</code></pre>
                   All Release Notes &amp; Assets →
                 </a>
               </div>
+              <p class="fine-print">
+                Web Demo runs locally in browser IndexedDB — nothing is uploaded to any server.
+              </p>
             </article>
           </div>
         </div>
@@ -682,9 +685,9 @@ npm run preview:web</code></pre>
                 Your books stay 100% on your device. On Windows and Android, Prowtege writes
                 directly to a local embedded <strong>SQLite WAL</strong> database with zero cloud
                 sync, accounts, or telemetry. In the browser web demo, books live locally in your
-                browser’s <strong>IndexedDB</strong>. The only optional network call in the entire
-                app is the manual <em>Check for updates</em> button inside
-                <strong>Options → Tax &amp; modules</strong>, which never runs automatically.
+                browser’s <strong>IndexedDB</strong>. The only optional network calls in the entire
+                app are the manual <em>Check for updates</em> buttons in <strong>Options</strong>
+                (tax schedules and app releases), which never run automatically.
               </p>
             </details>
 
@@ -692,10 +695,11 @@ npm run preview:web</code></pre>
               <summary>How do I back up or move books between Windows, Android, and Web?</summary>
               <p>
                 Open <strong>Options → Backup, close &amp; DB</strong> to export a portable JSON
-                backup of any company (or a packed closed-year archive). On another device, choose
-                <strong>Open</strong> to restore a company or <strong>Merge</strong> to import
-                missing records by ID without overwriting reconciled/closed entries. Every import
-                validates double-entry journal balance before touching your ledger.
+                backup (plain or AES-256-GCM passphrase-encrypted) of any company, or a packed
+                closed-year archive. On another device, choose <strong>Open</strong> to restore a
+                company or <strong>Merge</strong> to import missing records by ID without
+                overwriting reconciled/closed entries. Every import validates double-entry journal
+                balance before touching your ledger.
               </p>
             </details>
 

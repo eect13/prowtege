@@ -72,7 +72,7 @@ code {
   background: var(--surface-subtle);
   border: 1px solid var(--border);
   border-radius: 6px;
-  padding: 0.1em 0.4em;
+  padding: 0.08em 0.35em;
 }
 
 .container {
@@ -259,7 +259,7 @@ code {
 }
 
 .hero-copy {
-  max-width: 780px;
+  max-width: 920px;
   margin: 0 auto;
   text-align: center;
 }
@@ -283,6 +283,8 @@ h3 {
 }
 
 h1 {
+  max-width: 780px;
+  margin: 0 auto;
   font-size: clamp(2.1rem, 5vw, 3.35rem);
   font-weight: 600;
 }
@@ -310,7 +312,11 @@ h3 {
   flex-wrap: wrap;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
+}
+
+.hero-cta .btn {
+  padding: 10px 16px;
 }
 
 /* Trust strip */
@@ -574,6 +580,11 @@ h3 {
   background: var(--surface-subtle);
 }
 
+.spec-table th:nth-child(2),
+.spec-table td:nth-child(2) {
+  white-space: nowrap;
+}
+
 .spec-table tbody tr:last-child td {
   border-bottom: 0;
 }
@@ -790,6 +801,10 @@ h3 {
 
   .download-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .download-card .fine-print {
+    min-height: 3.1em;
   }
 
   .footer-inner {

@@ -2121,7 +2121,7 @@ function BalanceSheetView({
   const balanceAlign = colAligns.aligns.balance ?? "right";
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <StatStrip columns={4} className="!mb-0">
         <StatCard
           label="Total assets"
@@ -2757,7 +2757,7 @@ function CashFlowView({
   const amountAlign = colAligns.aligns.amount ?? "right";
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-4">
       <StatStrip columns={4} className="!mb-0">
         <StatCard
           label="Beginning cash"
