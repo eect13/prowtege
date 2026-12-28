@@ -1354,7 +1354,9 @@ function SettingsPage() {
                   </p>
                 </CardContent>
               </Card>
-              <TaxAutocheckerCard data={data} />
+              <div className="xl:col-span-2">
+                <TaxAutocheckerCard data={data} />
+              </div>
             </>
           ) : null}
 
