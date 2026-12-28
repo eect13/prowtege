@@ -7,6 +7,8 @@ import {
   addManualJournal,
   addSafekeepingForBank,
   addVendor,
+  applyBillCredit,
+  applyInvoiceCredit,
   closeBooks,
   createBill,
   createCashSale,
@@ -26,6 +28,7 @@ import { closeChecklist } from "../close";
 import { cpaHealthCheck } from "../cpa-check";
 import { emptyBooks } from "../empty-books";
 import { backupPayload, parseBackupFile } from "../export";
+import { decryptBackupPayload, encryptBackupPayload, isEncryptedBackup } from "../crypto-backup";
 import {
   accountBalance,
   balanceSheet,
@@ -41,7 +44,7 @@ import { EMPTY_CUSTOMER, EMPTY_VENDOR } from "../types";
 import { compareSemver } from "../../update-check";
 
 describe("Full-cycle CPA audit on a brand-new realistic company (Solstice Roastery & Supply Corp.)", () => {
-  it("runs a complete 2026 operating cycle through reconciliation, FY close, and backup round-trip with 0 CPA errors and 0 warnings", () => {
+  it("runs a complete 2026 operating cycle through reconciliation, FY close, and backup round-trip with 0 CPA errors and 0 warnings", async () => {
     // 1. Create a brand-new company from scratch
     let data = emptyBooks("Solstice Roastery & Supply Corp.");
     data = updateSettings(data, {
@@ -231,7 +234,7 @@ describe("Full-cycle CPA audit on a brand-new realistic company (Solstice Roaste
     });
     data = voidInvoice(data, data.invoices[1]!.id, "2026-06-12");
 
-    // Open year-end invoice (non-zero Open AR)
+    // Open year-end invoice (non-zero Open AR: ₱112,000.00 incl. 12% VAT)
     data = createInvoice(data, {
       customerId: "cust-bgc",
       date: "2026-12-20",
@@ -241,6 +244,32 @@ describe("Full-cycle CPA audit on a brand-new realistic company (Solstice Roaste
       ],
       notes: "Net 15",
       taxRate: 12,
+    });
+    const openInv = data.invoices[2]!;
+    // Apply partial Customer Credit Note (₱11,200.00 incl. 12% VAT -> reduces AR to ₱100,800.00)
+    data = applyInvoiceCredit(data, {
+      invoiceId: openInv.id,
+      date: "2026-12-22",
+      amount: 1_120_000,
+      reason: "credit-note",
+      memo: "10kg damaged bag return",
+    });
+    // Apply partial Bad-Debt AR Write-Off (₱800.00 -> reduces AR to ₱100,000.00)
+    data = applyInvoiceCredit(data, {
+      invoiceId: openInv.id,
+      date: "2026-12-23",
+      amount: 80_000,
+      reason: "write-off",
+      memo: "Small disputed balance write-off",
+    });
+
+    // Apply partial Vendor Credit on the open Dec AP bill (₱5,600.00 incl. 12% VAT -> reduces AP to ₱50,400.00)
+    const openBill = data.bills[2]!;
+    data = applyBillCredit(data, {
+      billId: openBill.id,
+      date: "2026-12-21",
+      amount: 560_000,
+      memo: "Short shipment allowance",
     });
 
     // Walk-in cash sale
@@ -348,7 +377,7 @@ describe("Full-cycle CPA audit on a brand-new realistic company (Solstice Roaste
     expect(preCloseHealth.errorCount).toBe(0);
     expect(preCloseHealth.warnCount).toBe(0);
 
-    const preClosePl = incomeStatement(data, { from: "2026-01-01", to: "2026-12-31" });
+    const preClosePl = incomeStatement(data, "2026-12-31", "2026-01-01");
     expect(preClosePl.net).toBeGreaterThan(0);
     const preCloseBs = balanceSheet(data, "2026-12-31");
     expect(preCloseBs.balanced).toBe(true);
@@ -357,13 +386,13 @@ describe("Full-cycle CPA audit on a brand-new realistic company (Solstice Roaste
     const bankSum = Object.values(cashByBankId(data, "2026-12-31")).reduce((s, n) => s + n, 0);
     expect(preCloseCf.endingCash).toBe(bankSum);
 
-    // AR & AP Subledger tie-out
+    // AR & AP Subledger tie-out (after Credit Note, Bad-Debt Write-Off, and Vendor Credit)
     const arAcct = data.accounts.find((a) => a.code === "1200")!;
     const apAcct = data.accounts.find((a) => a.code === "2000")!;
-    expect(openReceivables(data, "2026-12-31")).toBe(11_200_000); // ₱112,000.00 (₱100k + 12% VAT)
-    expect(accountBalance(data, arAcct.id, "2026-12-31")).toBe(11_200_000);
-    expect(openPayables(data, "2026-12-31")).toBe(5_600_000); // ₱56,000.00
-    expect(accountBalance(data, apAcct.id, "2026-12-31")).toBe(5_600_000);
+    expect(openReceivables(data, "2026-12-31")).toBe(10_000_000); // ₱112k - ₱11.2k credit - ₱0.8k write-off = ₱100,000.00
+    expect(accountBalance(data, arAcct.id, "2026-12-31")).toBe(10_000_000);
+    expect(openPayables(data, "2026-12-31")).toBe(5_040_000); // ₱56k - ₱5.6k vendor credit = ₱50,400.00
+    expect(accountBalance(data, apAcct.id, "2026-12-31")).toBe(5_040_000);
 
     // 12. Fiscal Year-End Close into 3100 Retained Earnings
     data = closeBooks(data, "2026-12-31", true, { closeFiscalYear: true });
@@ -397,7 +426,19 @@ describe("Full-cycle CPA audit on a brand-new realistic company (Solstice Roaste
       expect(accountBalance(parsed.data, retainedAcct.id, "2026-12-31")).toBe(preClosePl.net);
     }
 
-    // 14. Semver comparison check for opt-in update checker
+    // 14. AES-256-GCM Encrypted Backup Round-Trip
+    const encrypted = await encryptBackupPayload(exported, "Solstice!2026#Vault");
+    expect(isEncryptedBackup(encrypted)).toBe(true);
+    expect(encrypted).not.toContain("Solstice Roastery");
+    expect(encrypted).not.toContain("412-889-103-000");
+
+    const decrypted = await decryptBackupPayload(encrypted, "Solstice!2026#Vault");
+    expect(decrypted).toBe(exported);
+    await expect(decryptBackupPayload(encrypted, "wrong-passphrase")).rejects.toThrow(
+      /wrong passphrase/i,
+    );
+
+    // 15. Semver comparison check for opt-in update checker
     expect(compareSemver("5.10.3", "5.10.2")).toBeGreaterThan(0);
     expect(compareSemver("5.10.2", "5.10.2")).toBe(0);
     expect(compareSemver("5.9.9", "5.10.0")).toBeLessThan(0);

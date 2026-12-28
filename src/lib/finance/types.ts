@@ -40,6 +40,8 @@ export type JournalSource =
   | "receipt"
   | "bill"
   | "bill-payment"
+  | "credit-note"
+  | "vendor-credit"
   | "close"
   | "condensed";
 
@@ -343,6 +345,8 @@ export interface InvoicePayment {
   amount: number;
   bankId: string;
   journalId: string;
+  kind?: "payment" | "credit-note" | "write-off";
+  note?: string;
 }
 
 export interface Invoice {
@@ -367,6 +371,8 @@ export interface BillPayment {
   bankId: string;
   journalId: string;
   recon: ReconStatus;
+  kind?: "payment" | "vendor-credit";
+  note?: string;
 }
 
 export interface Bill {

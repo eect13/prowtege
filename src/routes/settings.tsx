@@ -68,6 +68,11 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { backupFreshness } from "@/lib/finance/backup-freshness";
+import {
+  decryptBackupPayload,
+  encryptBackupPayload,
+  isEncryptedBackup,
+} from "@/lib/finance/crypto-backup";
 import { checkForAppUpdate, type UpdateCheckResult } from "@/lib/update-check";
 import { APP_VERSION } from "@/lib/version";
 import {
@@ -538,6 +543,36 @@ function SettingsPage() {
     isWorkspace: boolean;
     companyCount: number;
   } | null>(null);
+  const [encryptDialogOpen, setEncryptDialogOpen] = useState(false);
+  const [encryptPass, setEncryptPass] = useState("");
+  const [encryptPassConfirm, setEncryptPassConfirm] = useState("");
+  const [decryptPrompt, setDecryptPrompt] = useState<{
+    mode: "replace" | "open-new" | "merge";
+    raw: string;
+    filename: string;
+    passphrase: string;
+    busy: boolean;
+  } | null>(null);
+
+  function stageBackupForConfirm(kind: "replace" | "merge", raw: string, filename: string) {
+    const parsed = parseBackupFile(raw);
+    const sample =
+      parsed.type === "company"
+        ? parsed.data
+        : (parsed.companies[parsed.activeCompanyId] ?? Object.values(parsed.companies)[0]);
+    if (!sample) throw new Error("That backup file has no company data.");
+    setSyncConfirm({
+      kind,
+      raw,
+      filename,
+      incomingName: sample.settings.companyName || "Untitled company",
+      incomingCurrency: sample.settings.currency || "PHP",
+      incomingJournals: sample.journals.length,
+      incomingExportedAt: sample.settings.lastBackupExportedAt || "",
+      isWorkspace: parsed.type === "workspace",
+      companyCount: parsed.type === "workspace" ? Object.keys(parsed.companies).length : 1,
+    });
+  }
   const [countryPackId, setCountryPackId] = useState("");
   /** When applying a country tax pack, also set home currency to the pack’s currency. */
   const [updateCurrencyWithPack, setUpdateCurrencyWithPack] = useState(true);
@@ -1386,6 +1421,17 @@ function SettingsPage() {
                     </Button>
                     <Button
                       variant="outline"
+                      disabled={savingFile}
+                      onClick={() => {
+                        setEncryptPass("");
+                        setEncryptPassConfirm("");
+                        setEncryptDialogOpen(true);
+                      }}
+                    >
+                      Save encrypted…
+                    </Button>
+                    <Button
+                      variant="outline"
                       onClick={() => replaceRef.current?.click()}
                       aria-label="Replace current company from backup file"
                     >
@@ -1424,25 +1470,17 @@ function SettingsPage() {
                       if (!file) return;
                       try {
                         const raw = await file.text();
-                        const parsed = parseBackupFile(raw);
-                        const sample =
-                          parsed.type === "company"
-                            ? parsed.data
-                            : (parsed.companies[parsed.activeCompanyId] ??
-                              Object.values(parsed.companies)[0]);
-                        if (!sample) throw new Error("That backup file has no company data.");
-                        setSyncConfirm({
-                          kind: "replace",
-                          raw,
-                          filename: file.name,
-                          incomingName: sample.settings.companyName || "Untitled company",
-                          incomingCurrency: sample.settings.currency || "PHP",
-                          incomingJournals: sample.journals.length,
-                          incomingExportedAt: sample.settings.lastBackupExportedAt || "",
-                          isWorkspace: parsed.type === "workspace",
-                          companyCount:
-                            parsed.type === "workspace" ? Object.keys(parsed.companies).length : 1,
-                        });
+                        if (isEncryptedBackup(raw)) {
+                          setDecryptPrompt({
+                            mode: "replace",
+                            raw,
+                            filename: file.name,
+                            passphrase: "",
+                            busy: false,
+                          });
+                          return;
+                        }
+                        stageBackupForConfirm("replace", raw, file.name);
                       } catch (err) {
                         toast.error(
                           err instanceof Error ? err.message : "Could not read that backup file.",
@@ -1461,6 +1499,16 @@ function SettingsPage() {
                       if (!file) return;
                       try {
                         const text = await file.text();
+                        if (isEncryptedBackup(text)) {
+                          setDecryptPrompt({
+                            mode: "open-new",
+                            raw: text,
+                            filename: file.name,
+                            passphrase: "",
+                            busy: false,
+                          });
+                          return;
+                        }
                         const res = openCompanyFileAsNew(text);
                         setBackupStampTick((n) => n + 1);
                         if (res.kind === "workspace") {
@@ -1490,25 +1538,17 @@ function SettingsPage() {
                       if (!file) return;
                       try {
                         const raw = await file.text();
-                        const parsed = parseBackupFile(raw);
-                        const sample =
-                          parsed.type === "company"
-                            ? parsed.data
-                            : (parsed.companies[parsed.activeCompanyId] ??
-                              Object.values(parsed.companies)[0]);
-                        if (!sample) throw new Error("That backup file has no company data.");
-                        setSyncConfirm({
-                          kind: "merge",
-                          raw,
-                          filename: file.name,
-                          incomingName: sample.settings.companyName || "Untitled company",
-                          incomingCurrency: sample.settings.currency || "PHP",
-                          incomingJournals: sample.journals.length,
-                          incomingExportedAt: sample.settings.lastBackupExportedAt || "",
-                          isWorkspace: parsed.type === "workspace",
-                          companyCount:
-                            parsed.type === "workspace" ? Object.keys(parsed.companies).length : 1,
-                        });
+                        if (isEncryptedBackup(raw)) {
+                          setDecryptPrompt({
+                            mode: "merge",
+                            raw,
+                            filename: file.name,
+                            passphrase: "",
+                            busy: false,
+                          });
+                          return;
+                        }
+                        stageBackupForConfirm("merge", raw, file.name);
                       } catch (err) {
                         toast.error(err instanceof Error ? err.message : "Could not read file.");
                       }
@@ -1754,6 +1794,150 @@ function SettingsPage() {
               }}
             >
               {syncConfirm?.kind === "replace" ? "Replace books" : "Append new records"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={encryptDialogOpen} onOpenChange={(o) => !o && setEncryptDialogOpen(false)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Save encrypted backup (AES-256-GCM)</DialogTitle>
+            <DialogDescription>
+              Encrypts your company JSON locally with PBKDF2-SHA256 + AES-256-GCM before saving.
+              Keep your passphrase safe — it cannot be recovered if lost.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="grid gap-3">
+            <Field label="Passphrase (min 8 characters)">
+              <Input
+                type="password"
+                autoComplete="new-password"
+                value={encryptPass}
+                onChange={(e) => setEncryptPass(e.target.value)}
+              />
+            </Field>
+            <Field label="Confirm passphrase">
+              <Input
+                type="password"
+                autoComplete="new-password"
+                value={encryptPassConfirm}
+                onChange={(e) => setEncryptPassConfirm(e.target.value)}
+              />
+            </Field>
+          </div>
+          <DialogFooter className="gap-2">
+            <Button type="button" variant="outline" onClick={() => setEncryptDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={savingFile}
+              onClick={async () => {
+                if (encryptPass.length < 8) {
+                  toast.error("Use a passphrase of at least 8 characters.");
+                  return;
+                }
+                if (encryptPass !== encryptPassConfirm) {
+                  toast.error("Passphrases do not match.");
+                  return;
+                }
+                setSavingFile(true);
+                try {
+                  const exportedAt = new Date().toISOString();
+                  const stampedData = {
+                    ...data,
+                    settings: { ...data.settings, lastBackupExportedAt: exportedAt },
+                  };
+                  const encrypted = await encryptBackupPayload(
+                    backupPayload(stampedData),
+                    encryptPass,
+                  );
+                  const name = `prowtege-company-${todayIso()}.enc.json`;
+                  await withBusyStatus(
+                    "Saving encrypted backup…",
+                    () => saveCompanyFilePreferFolder(name, encrypted),
+                    { yieldFirst: !isMobileOrAndroid() },
+                  );
+                  updateSettings({ lastBackupExportedAt: exportedAt });
+                  setBackupStampTick((n) => n + 1);
+                  setEncryptDialogOpen(false);
+                  setEncryptPass("");
+                  setEncryptPassConfirm("");
+                  toast.success(`Encrypted backup saved (${name}).`);
+                } catch (err) {
+                  if (err instanceof DOMException && err.name === "AbortError") return;
+                  toast.error(
+                    err instanceof Error ? err.message : "Could not save encrypted file.",
+                  );
+                } finally {
+                  setSavingFile(false);
+                }
+              }}
+            >
+              {savingFile ? "Encrypting…" : "Encrypt & save"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={Boolean(decryptPrompt)}
+        onOpenChange={(o) => !o && !decryptPrompt?.busy && setDecryptPrompt(null)}
+      >
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Unlock encrypted backup</DialogTitle>
+            <DialogDescription>
+              {decryptPrompt?.filename} is encrypted with AES-256-GCM. Enter your passphrase to
+              decrypt it locally in memory.
+            </DialogDescription>
+          </DialogHeader>
+          <Field label="Passphrase">
+            <Input
+              type="password"
+              autoFocus
+              autoComplete="current-password"
+              value={decryptPrompt?.passphrase ?? ""}
+              onChange={(e) =>
+                setDecryptPrompt((p) => (p ? { ...p, passphrase: e.target.value } : p))
+              }
+            />
+          </Field>
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={decryptPrompt?.busy}
+              onClick={() => setDecryptPrompt(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={decryptPrompt?.busy}
+              onClick={async () => {
+                if (!decryptPrompt) return;
+                setDecryptPrompt((p) => (p ? { ...p, busy: true } : p));
+                try {
+                  const plain = await decryptBackupPayload(
+                    decryptPrompt.raw,
+                    decryptPrompt.passphrase,
+                  );
+                  const { mode, filename } = decryptPrompt;
+                  setDecryptPrompt(null);
+                  if (mode === "open-new") {
+                    const res = openCompanyFileAsNew(plain);
+                    setBackupStampTick((n) => n + 1);
+                    toast.success(`Unlocked & opened "${res.names[0]}" as a new company.`);
+                  } else {
+                    stageBackupForConfirm(mode, plain, filename);
+                  }
+                } catch (err) {
+                  setDecryptPrompt((p) => (p ? { ...p, busy: false } : p));
+                  toast.error(err instanceof Error ? err.message : "Could not decrypt backup.");
+                }
+              }}
+            >
+              {decryptPrompt?.busy ? "Decrypting…" : "Unlock"}
             </Button>
           </DialogFooter>
         </DialogContent>

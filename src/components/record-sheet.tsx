@@ -109,9 +109,17 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
   const data = useFinanceData();
   const invoice = data.invoices.find((i) => i.id === id);
   const updateInvoiceRecord = useFinanceStore((s) => s.updateInvoiceRecord);
+  const applyInvoiceCredit = useFinanceStore((s) => s.applyInvoiceCredit);
   const voidInvoice = useFinanceStore((s) => s.voidInvoice);
   const removeInvoice = useFinanceStore((s) => s.removeInvoice);
   const [paying, setPaying] = useState(false);
+  const [crediting, setCrediting] = useState(false);
+  const [creditForm, setCreditForm] = useState<{
+    amount: string;
+    date: string;
+    reason: "credit-note" | "write-off";
+    memo: string;
+  }>({ amount: "", date: todayIso(), reason: "credit-note", memo: "" });
   const [deleting, setDeleting] = useState(false);
   const [edit, setEdit] = useState({
     date: "",
@@ -302,10 +310,33 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
             Print
           </Link>
         </Button>
-        {due > 0 && invoice.status !== "void" ? (
-          <Button variant="outline" onClick={() => setPaying((v) => !v)}>
-            Collect
-          </Button>
+        {due > 0 && invoice.status !== "void" && invoice.status !== "draft" ? (
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setCrediting(false);
+                setPaying((v) => !v);
+              }}
+            >
+              Collect
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setPaying(false);
+                setCreditForm({
+                  amount: (due / 100).toFixed(2),
+                  date: todayIso() < invoice.date ? invoice.date : todayIso(),
+                  reason: "credit-note",
+                  memo: "",
+                });
+                setCrediting((v) => !v);
+              }}
+            >
+              Credit / Write-off
+            </Button>
+          </>
         ) : null}
         {invoice.status !== "void" ? (
           <Button
@@ -326,6 +357,94 @@ function InvoiceBody({ id, onClose }: { id: string; onClose: () => void }) {
           Delete
         </Button>
       </DialogFooter>
+      {crediting && due > 0 && invoice.status !== "void" && invoice.status !== "draft" ? (
+        <div className="mt-3 grid gap-3 rounded-xl border border-border/70 bg-muted/25 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm font-medium">
+              Apply {creditForm.reason === "write-off" ? "bad-debt write-off" : "credit note"}
+            </p>
+            <div className="flex gap-1">
+              <Button
+                type="button"
+                size="sm"
+                variant={creditForm.reason === "credit-note" ? "default" : "outline"}
+                onClick={() => setCreditForm((f) => ({ ...f, reason: "credit-note" }))}
+              >
+                Credit note
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={creditForm.reason === "write-off" ? "default" : "outline"}
+                onClick={() => setCreditForm((f) => ({ ...f, reason: "write-off" }))}
+              >
+                Bad-debt write-off
+              </Button>
+            </div>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Date">
+              <DateInput
+                value={creditForm.date}
+                onChange={(date) => setCreditForm((f) => ({ ...f, date }))}
+              />
+            </Field>
+            <Field label="Amount">
+              <Input
+                inputMode="decimal"
+                value={creditForm.amount}
+                onChange={(e) => setCreditForm((f) => ({ ...f, amount: e.target.value }))}
+              />
+            </Field>
+          </div>
+          <Field label="Reason / memo">
+            <Input
+              placeholder={
+                creditForm.reason === "write-off"
+                  ? "e.g. Uncollectible balance"
+                  : "e.g. Damaged goods return / allowance"
+              }
+              value={creditForm.memo}
+              onChange={(e) => setCreditForm((f) => ({ ...f, memo: e.target.value }))}
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={() => setCrediting(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                const parsed = parseStrictAmountCents(creditForm.amount);
+                if (!parsed.ok) {
+                  toast.error(parsed.error);
+                  return;
+                }
+                try {
+                  applyInvoiceCredit({
+                    invoiceId: invoice.id,
+                    date: creditForm.date,
+                    amount: parsed.cents,
+                    reason: creditForm.reason,
+                    memo: creditForm.memo,
+                  });
+                  setCrediting(false);
+                  toast.success(
+                    creditForm.reason === "write-off"
+                      ? `Bad-debt write-off posted on ${invoice.number}.`
+                      : `Credit note posted on ${invoice.number}.`,
+                  );
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not apply credit.");
+                }
+              }}
+            >
+              Post {creditForm.reason === "write-off" ? "write-off" : "credit note"}
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <ConfirmDelete
         open={deleting}
         title="Delete invoice?"
@@ -350,9 +469,16 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
   const data = useFinanceData();
   const bill = data.bills.find((b) => b.id === id);
   const payBill = useFinanceStore((s) => s.payBill);
+  const applyBillCredit = useFinanceStore((s) => s.applyBillCredit);
   const updateBillRecord = useFinanceStore((s) => s.updateBillRecord);
   const voidBill = useFinanceStore((s) => s.voidBill);
   const removeBill = useFinanceStore((s) => s.removeBill);
+  const [billCrediting, setBillCrediting] = useState(false);
+  const [billCreditForm, setBillCreditForm] = useState({
+    amount: "",
+    date: todayIso(),
+    memo: "",
+  });
   const [paying, setPaying] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [edit, setEdit] = useState({
@@ -659,9 +785,31 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
           {bill.status === "void" ? "Save (keep void)" : "Save"}
         </Button>
         {due > 0 && bill.status !== "void" ? (
-          <Button variant="outline" onClick={() => setPaying((v) => !v)}>
-            Pay
-          </Button>
+          <>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setBillCrediting(false);
+                setPaying((v) => !v);
+              }}
+            >
+              Pay
+            </Button>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setPaying(false);
+                setBillCreditForm({
+                  amount: (due / 100).toFixed(2),
+                  date: todayIso() < bill.date ? bill.date : todayIso(),
+                  memo: "",
+                });
+                setBillCrediting((v) => !v);
+              }}
+            >
+              Vendor credit
+            </Button>
+          </>
         ) : null}
         {bill.status !== "void" ? (
           <Button
@@ -682,6 +830,68 @@ function BillBody({ id, onClose }: { id: string; onClose: () => void }) {
           Delete
         </Button>
       </DialogFooter>
+      {billCrediting && due > 0 && bill.status !== "void" ? (
+        <div className="mt-3 grid gap-3 rounded-xl border border-border/70 bg-muted/25 p-3">
+          <p className="text-sm font-medium">Apply vendor credit / allowance</p>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <Field label="Date">
+              <DateInput
+                value={billCreditForm.date}
+                onChange={(date) => setBillCreditForm((f) => ({ ...f, date }))}
+              />
+            </Field>
+            <Field label="Amount">
+              <Input
+                inputMode="decimal"
+                value={billCreditForm.amount}
+                onChange={(e) => setBillCreditForm((f) => ({ ...f, amount: e.target.value }))}
+              />
+            </Field>
+          </div>
+          <Field label="Reason / memo">
+            <Input
+              placeholder="e.g. Returned defective stock / vendor rebate"
+              value={billCreditForm.memo}
+              onChange={(e) => setBillCreditForm((f) => ({ ...f, memo: e.target.value }))}
+            />
+          </Field>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setBillCrediting(false)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                const parsed = parseStrictAmountCents(billCreditForm.amount);
+                if (!parsed.ok) {
+                  toast.error(parsed.error);
+                  return;
+                }
+                try {
+                  applyBillCredit({
+                    billId: bill.id,
+                    date: billCreditForm.date,
+                    amount: parsed.cents,
+                    memo: billCreditForm.memo,
+                  });
+                  setBillCrediting(false);
+                  toast.success(`Vendor credit posted on ${bill.number}.`);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : "Could not apply credit.");
+                }
+              }}
+            >
+              Post vendor credit
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <ConfirmDelete
         open={deleting}
         title="Delete bill?"

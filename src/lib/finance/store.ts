@@ -14,7 +14,9 @@ import {
   reverseManualJournal,
   removeManualJournal,
   addVendor,
+  applyBillCredit,
   applyCustomerPayments,
+  applyInvoiceCredit,
   createBill,
   createCashSale,
   createInvoice,
@@ -333,6 +335,7 @@ export interface FinanceState {
   }) => void;
   recordInvoicePayment: (input: Parameters<typeof recordInvoicePayment>[1]) => void;
   applyCustomerPayments: (input: Parameters<typeof applyCustomerPayments>[1]) => void;
+  applyInvoiceCredit: (input: Parameters<typeof applyInvoiceCredit>[1]) => void;
   voidInvoice: (id: string) => void;
   removeInvoice: (id: string) => void;
   createCashSale: (input: Parameters<typeof createCashSale>[1]) => void;
@@ -341,6 +344,7 @@ export interface FinanceState {
   reorderReceipts: (ids: string[]) => void;
   createBill: (input: Parameters<typeof createBill>[1]) => void;
   payBill: (input: Parameters<typeof payBill>[1]) => void;
+  applyBillCredit: (input: Parameters<typeof applyBillCredit>[1]) => void;
   voidBill: (id: string) => void;
   removeBill: (id: string) => void;
   reorderBills: (ids: string[]) => void;
@@ -945,6 +949,15 @@ export const useFinanceStore = create<FinanceState>()(
           ),
         applyCustomerPayments: (input) =>
           apply((d) => applyCustomerPayments(d, input), "apply customer payments"),
+        applyInvoiceCredit: (input) =>
+          apply(
+            (d) => applyInvoiceCredit(d, input),
+            (before) => {
+              const inv = before.invoices.find((x) => x.id === input.invoiceId);
+              const label = input.reason === "write-off" ? "write off" : "credit note";
+              return inv ? `${label} ${inv.number}` : label;
+            },
+          ),
         voidInvoice: (id) =>
           apply(
             (d) => voidInvoice(d, id),
@@ -1000,6 +1013,14 @@ export const useFinanceStore = create<FinanceState>()(
             (before) => {
               const bill = before.bills.find((x) => x.id === input.billId);
               return bill ? `pay bill ${bill.number}` : "pay bill";
+            },
+          ),
+        applyBillCredit: (input) =>
+          apply(
+            (d) => applyBillCredit(d, input),
+            (before) => {
+              const bill = before.bills.find((x) => x.id === input.billId);
+              return bill ? `vendor credit ${bill.number}` : "vendor credit";
             },
           ),
         voidBill: (id) =>

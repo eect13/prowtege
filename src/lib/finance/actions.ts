@@ -5584,3 +5584,223 @@ export function removeManualJournal(data: FinanceData, journalId: string): Finan
     original.description,
   );
 }
+
+export interface ApplyInvoiceCreditInput {
+  invoiceId: string;
+  date: string;
+  amount: number;
+  reason: "credit-note" | "write-off";
+  accountId?: string;
+  memo?: string;
+}
+
+/**
+ * Post a Customer Credit Note (sales return/allowance, proportionally reversing Output VAT)
+ * or a Bad-Debt AR Write-Off, reducing open AR (1200) cleanly without touching any bank account.
+ */
+export function applyInvoiceCredit(data: FinanceData, input: ApplyInvoiceCreditInput): FinanceData {
+  const date = (input.date || "").trim() || todayIso();
+  assertOpenPeriod(data, date);
+  const invoice = data.invoices.find((i) => i.id === input.invoiceId);
+  if (!invoice) throw new Error("Invoice not found");
+  if (invoice.status === "draft") {
+    throw new Error("Post or send this draft invoice before applying a credit.");
+  }
+  if (invoice.status === "void" || invoice.status === "paid") {
+    throw new Error("Invoice cannot accept a credit note or write-off.");
+  }
+  if (invoice.date && date < invoice.date) {
+    throw new Error(`Credit date (${date}) cannot be before invoice date (${invoice.date}).`);
+  }
+  const due = invoiceBalance(data, invoice.id);
+  if (due <= 0) throw new Error("Nothing left to credit on this invoice.");
+  const amount = assertPositiveCents(input.amount, "Credit amount");
+  if (amount > due) {
+    throw new Error(
+      `Credit exceeds remaining invoice balance of ${formatMoney(due, data.settings.currency)}.`,
+    );
+  }
+  const ar = data.accounts.find((a) => a.code === "1200");
+  if (!ar) throw new Error("AR account (1200) missing");
+
+  const isWriteOff = input.reason === "write-off";
+  const targetAcct = input.accountId
+    ? assertCategoryAccount(data, input.accountId, "Offset account", 0)
+    : isWriteOff
+      ? (data.accounts.find((a) => a.code === "5000") ??
+        data.accounts.find((a) => a.type === "expense" && !a.bankId))
+      : (data.accounts.find((a) => a.code === "4000") ??
+        data.accounts.find((a) => a.type === "income" && !a.bankId));
+  if (!targetAcct) throw new Error("Offset account missing");
+
+  const taxRate = !isWriteOff && invoice.taxRate > 0 ? invoice.taxRate : 0;
+  const tax = taxRate > 0 ? amount - Math.round((amount * 100) / (100 + taxRate)) : 0;
+  const net = amount - tax;
+  const outVat = data.accounts.find((a) => a.code === "2200");
+  if (tax > 0 && !outVat) throw new Error("Output VAT account (2200) missing");
+
+  const customer = data.customers.find((c) => c.id === invoice.customerId);
+  const creditId = newId();
+  const memo = (input.memo || "").trim();
+  const label = isWriteOff ? "Bad-debt write-off" : "Credit note";
+  const journal = makeJournal({
+    date,
+    description:
+      `${label} ${invoice.number} — ${customer?.name ?? ""}${memo ? ` (${memo})` : ""}`.trim(),
+    sourceType: "credit-note",
+    sourceId: creditId,
+    lines:
+      tax > 0 && outVat
+        ? [
+            { accountId: targetAcct.id, debit: net, credit: 0, memo },
+            { accountId: outVat.id, debit: tax, credit: 0, memo: "Output VAT adjustment" },
+            { accountId: ar.id, debit: 0, credit: amount, memo },
+          ]
+        : [
+            { accountId: targetAcct.id, debit: amount, credit: 0, memo },
+            { accountId: ar.id, debit: 0, credit: amount, memo },
+          ],
+  });
+
+  const nextDue = due - amount;
+  const nextStatus: Invoice["status"] = nextDue <= 0 ? "paid" : "partial";
+  const next = appendAudit(
+    {
+      ...data,
+      invoices: data.invoices.map((i) =>
+        i.id === invoice.id
+          ? {
+              ...i,
+              status: nextStatus,
+              payments: [
+                ...i.payments,
+                {
+                  id: creditId,
+                  date,
+                  amount,
+                  bankId: "",
+                  journalId: journal.id,
+                  kind: input.reason,
+                  ...(memo ? { note: memo } : {}),
+                },
+              ],
+            }
+          : i,
+      ),
+      journals: [...data.journals, journal],
+    },
+    isWriteOff ? "write-off-invoice" : "credit-note",
+    `${label} ${invoice.number} (${formatMoney(amount, data.settings.currency)})`,
+  );
+  return finalizePeriodMutation(next, data, [date], "credit-note", `${label} ${invoice.number}`);
+}
+
+export interface ApplyBillCreditInput {
+  billId: string;
+  date: string;
+  amount: number;
+  accountId?: string;
+  memo?: string;
+}
+
+/**
+ * Post a Vendor Credit / AP Allowance against an open or partial bill, proportionally reversing
+ * Input VAT (1300) when the bill carries VAT, reducing open AP (2000) without touching any bank.
+ */
+export function applyBillCredit(data: FinanceData, input: ApplyBillCreditInput): FinanceData {
+  const date = (input.date || "").trim() || todayIso();
+  assertOpenPeriod(data, date);
+  const bill = data.bills.find((b) => b.id === input.billId);
+  if (!bill) throw new Error("Bill not found");
+  if (bill.status === "void" || bill.status === "paid") {
+    throw new Error("Bill cannot accept a vendor credit.");
+  }
+  if (bill.date && date < bill.date) {
+    throw new Error(`Credit date (${date}) cannot be before bill date (${bill.date}).`);
+  }
+  const due = billBalance(bill);
+  if (due <= 0) throw new Error("Nothing left to credit on this bill.");
+  const amount = assertPositiveCents(input.amount, "Vendor credit amount");
+  if (amount > due) {
+    throw new Error(
+      `Credit exceeds remaining bill balance of ${formatMoney(due, data.settings.currency)}.`,
+    );
+  }
+  const ap = data.accounts.find((a) => a.code === "2000");
+  if (!ap) throw new Error("AP account (2000) missing");
+  const targetAcct = assertCategoryAccount(
+    data,
+    input.accountId || bill.accountId,
+    "Credit account",
+    0,
+  );
+  const taxRate = bill.taxRate > 0 ? bill.taxRate : 0;
+  const tax = taxRate > 0 ? amount - Math.round((amount * 100) / (100 + taxRate)) : 0;
+  const net = amount - tax;
+  const inVat = data.accounts.find((a) => a.code === "1300");
+  if (tax > 0 && !inVat) throw new Error("Input VAT account (1300) missing");
+
+  const vendor = data.vendors.find((v) => v.id === bill.vendorId);
+  const creditId = newId();
+  const memo = (input.memo || "").trim();
+  const journal = {
+    ...makeJournal({
+      date,
+      description:
+        `Vendor credit ${bill.number} — ${vendor?.name ?? ""}${memo ? ` (${memo})` : ""}`.trim(),
+      sourceType: "vendor-credit",
+      sourceId: creditId,
+      lines:
+        tax > 0 && inVat
+          ? [
+              { accountId: ap.id, debit: amount, credit: 0, memo },
+              { accountId: targetAcct.id, debit: 0, credit: net, memo },
+              { accountId: inVat.id, debit: 0, credit: tax, memo: "Input VAT adjustment" },
+            ]
+          : [
+              { accountId: ap.id, debit: amount, credit: 0, memo },
+              { accountId: targetAcct.id, debit: 0, credit: amount, memo },
+            ],
+    }),
+    vendorId: bill.vendorId,
+  };
+
+  const nextDue = due - amount;
+  const nextStatus: Bill["status"] = nextDue <= 0 ? "paid" : "partial";
+  const next = appendAudit(
+    {
+      ...data,
+      bills: data.bills.map((b) =>
+        b.id === bill.id
+          ? {
+              ...b,
+              status: nextStatus,
+              payments: [
+                ...b.payments,
+                {
+                  id: creditId,
+                  date,
+                  amount,
+                  bankId: "",
+                  journalId: journal.id,
+                  recon: "pending",
+                  kind: "vendor-credit",
+                  ...(memo ? { note: memo } : {}),
+                },
+              ],
+            }
+          : b,
+      ),
+      journals: [...data.journals, journal],
+    },
+    "vendor-credit",
+    `Vendor credit ${bill.number} (${formatMoney(amount, data.settings.currency)})`,
+  );
+  return finalizePeriodMutation(
+    next,
+    data,
+    [date],
+    "vendor-credit",
+    `Vendor credit ${bill.number}`,
+  );
+}
