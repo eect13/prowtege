@@ -31,6 +31,7 @@
   --color-credit: #2c5a45;
   --color-debit: #9b3a2f;
   --color-warning: #7a4d1a;
+  --color-scrim: rgb(18 17 14 / 0.45);
 
   --radius-xs: 0.125rem;
   --radius-sm: 0.375rem;
@@ -64,7 +65,7 @@
   --list-cell-px: 0.85rem;
   --list-cell-py: 0.75rem;
   --list-card-gap: 0.75rem;
-  /* Gestalt: uniform 12px outer inset and 12px inner card gap across all card grids */
+  /* Uniform 12px outer inset and 12px inner card gap across all card grids */
   --list-grid-inset: 0.75rem;
   --list-check-col: 2.75rem;
   --list-check-pad-x: 0.25rem;
@@ -120,6 +121,7 @@
   --color-credit: #8fd4ae;
   --color-debit: #f0a79c;
   --color-warning: #e8b86a;
+  --color-scrim: rgb(0 0 0 / 0.72);
   --shadow-elevation:
     0px 0px 0px 1px rgb(236 232 223 / 0.12), 0px 1px 2px -1px rgb(0 0 0 / 0.45),
     0px 2px 4px 0px rgb(0 0 0 / 0.28);

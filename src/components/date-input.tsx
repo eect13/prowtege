@@ -86,7 +86,7 @@ function PickerPortal({
     return createPortal(
       <div
         data-date-cal=""
-        className="fixed inset-0 z-[5000] flex items-center justify-center bg-foreground/45 p-3"
+        className="fixed inset-0 z-[5000] flex items-center justify-center bg-[var(--color-scrim)] p-3 backdrop-blur-[2px]"
         style={{ pointerEvents: "auto" }}
         onPointerDown={(e) => {
           if (e.target === e.currentTarget) onClose();

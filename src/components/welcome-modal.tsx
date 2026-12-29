@@ -1,7 +1,9 @@
 import { useRef, useState } from "react";
 import { useNavigate } from "@tanstack/react-router";
-import { Building2, Compass, Upload } from "lucide-react";
+import { Building2, ChevronRight, Compass, Upload } from "lucide-react";
 import { toast } from "sonner";
+import { AppMark } from "@/components/app-mark";
+import { hasSeenTutorial, openTutorial } from "@/components/app-tutorial";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -20,11 +22,10 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import { SAMPLE_COMPANY_ID } from "@/lib/finance/empty-books";
 import { decryptBackupPayload, isEncryptedBackup } from "@/lib/finance/crypto-backup";
+import { SAMPLE_COMPANY_ID } from "@/lib/finance/empty-books";
 import { useFinanceStore } from "@/lib/finance/store";
 import { CURRENCIES } from "@/lib/finance/types";
-import { hasSeenTutorial } from "@/components/app-tutorial";
 
 const WELCOME_KEY = "prowtege-welcome-v1";
 
@@ -44,7 +45,7 @@ export function markWelcomeCompleted(): void {
   }
 }
 
-export function WelcomeModal() {
+export function WelcomeModal({ onDismiss }: { onDismiss?: () => void }) {
   const navigate = useNavigate();
   const hydrated = useFinanceStore((s) => s.hydrated);
   const companyOrder = useFinanceStore((s) => s.companyOrder);
@@ -73,6 +74,7 @@ export function WelcomeModal() {
   function finish() {
     markWelcomeCompleted();
     setDismissed(true);
+    onDismiss?.();
   }
 
   function handleCreateCompany(e: React.FormEvent) {
@@ -102,61 +104,93 @@ export function WelcomeModal() {
         if (!open) finish();
       }}
     >
-      <DialogContent className="max-w-lg">
+      <DialogContent
+        className="max-w-[30rem]"
+        onOpenAutoFocus={(e) => {
+          if (mode === "choose") e.preventDefault();
+        }}
+      >
         {mode === "choose" ? (
           <>
-            <DialogHeader>
-              <DialogTitle>Welcome to Prowtege</DialogTitle>
-              <DialogDescription>
-                100% local, offline double-entry accounting. Choose how you want to start — you can
-                always switch companies or reload the sample later from the top switcher.
-              </DialogDescription>
+            <DialogHeader className="items-start px-6 pt-5 pb-4 text-left">
+              <div className="flex items-center gap-3 pr-8">
+                <AppMark className="size-9 shrink-0" />
+                <div className="min-w-0">
+                  <DialogTitle className="text-left text-lg leading-snug">
+                    Welcome to Prowtege
+                  </DialogTitle>
+                  <DialogDescription className="mt-0.5 text-left text-xs leading-relaxed">
+                    Local-first double-entry books stored on this device. Choose how you want to
+                    begin.
+                  </DialogDescription>
+                </div>
+              </div>
             </DialogHeader>
-            <div className="grid gap-2.5">
+            <div className="grid gap-2">
               <button
                 type="button"
-                className="flex items-start gap-3 rounded-xl border border-primary/35 bg-primary/5 p-3.5 text-left transition-colors hover:bg-primary/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex items-center gap-3.5 rounded-2xl border border-primary/35 bg-primary/[0.06] px-4 py-3.5 text-left transition-colors hover:border-primary/55 hover:bg-primary/[0.11] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => setMode("new")}
               >
-                <Building2 className="mt-0.5 size-5 shrink-0 text-primary" />
-                <div className="min-w-0">
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground">
+                  <Building2 className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-foreground">Start my own books</p>
-                  <p className="text-xs text-muted-foreground">
-                    Create a clean company with your name, currency, and tax setup, then add your
-                    first bank.
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Set your company name, currency, and VAT defaults, then add your first bank.
                   </p>
                 </div>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
               </button>
               <button
                 type="button"
-                className="flex items-start gap-3 rounded-xl border border-border/70 bg-card p-3.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex items-center gap-3.5 rounded-2xl border border-border/60 bg-background/40 px-4 py-3.5 text-left transition-colors hover:border-border hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={finish}
               >
-                <Compass className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-                <div className="min-w-0">
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-muted/70 text-foreground">
+                  <Compass className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-foreground">
-                    Explore 5-year sample (Pacific Harbor Trading)
+                    Explore 5-year sample company
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    Browse realistic banks, safekeeping vaults, AR/AP, payroll, reconciliations, and
-                    period closes.
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Pacific Harbor Trading with banks, vaults, AR/AP, payroll, and closed periods.
                   </p>
                 </div>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
               </button>
               <button
                 type="button"
-                className="flex items-start gap-3 rounded-xl border border-border/70 bg-card p-3.5 text-left transition-colors hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex items-center gap-3.5 rounded-2xl border border-border/60 bg-background/40 px-4 py-3.5 text-left transition-colors hover:border-border hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                 onClick={() => fileRef.current?.click()}
               >
-                <Upload className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-                <div className="min-w-0">
+                <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-muted/70 text-foreground">
+                  <Upload className="size-4" />
+                </span>
+                <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-foreground">
-                    Restore from a backup.json file
+                    Restore from a backup file
                   </p>
-                  <p className="text-xs text-muted-foreground">
-                    Import an existing Prowtege company or workspace backup from another device.
+                  <p className="mt-0.5 text-xs text-muted-foreground">
+                    Import a plain or encrypted Prowtege JSON backup from another device.
                   </p>
                 </div>
+                <ChevronRight className="size-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5 group-hover:text-foreground" />
+              </button>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-border/45 pt-3.5 text-xs text-muted-foreground">
+              <span>Switch companies or reload the sample anytime.</span>
+              <button
+                type="button"
+                className="font-medium text-foreground underline-offset-4 hover:underline"
+                onClick={() => {
+                  finish();
+                  openTutorial("quick");
+                }}
+              >
+                Take 60s tour
               </button>
             </div>
             <input
@@ -211,9 +245,9 @@ export function WelcomeModal() {
             }}
             className="grid gap-4"
           >
-            <DialogHeader>
-              <DialogTitle>Unlock encrypted backup</DialogTitle>
-              <DialogDescription>
+            <DialogHeader className="items-start px-6 pt-5 pb-3 text-left">
+              <DialogTitle className="text-left">Unlock encrypted backup</DialogTitle>
+              <DialogDescription className="text-left">
                 Enter the passphrase used when this AES-256-GCM backup was exported.
               </DialogDescription>
             </DialogHeader>
@@ -235,11 +269,11 @@ export function WelcomeModal() {
           </form>
         ) : (
           <form onSubmit={handleCreateCompany} className="grid gap-4">
-            <DialogHeader>
-              <DialogTitle>Set up your company</DialogTitle>
-              <DialogDescription>
-                Your books stay 100% on this device. You can edit tax ID, invoice branding, and
-                regional modules anytime in Options.
+            <DialogHeader className="items-start px-6 pt-5 pb-3 text-left">
+              <DialogTitle className="text-left">Set up your company</DialogTitle>
+              <DialogDescription className="text-left">
+                Your books stay 100% on this device. Edit tax ID, invoice branding, and regional
+                modules anytime in Options.
               </DialogDescription>
             </DialogHeader>
             <div className="grid gap-3">

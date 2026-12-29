@@ -22,7 +22,7 @@ export function DialogOverlay({
 }: React.ComponentProps<typeof DialogPrimitive.Overlay>) {
   return (
     <DialogPrimitive.Overlay
-      className={cn("fixed inset-0 z-50 bg-foreground/40", className)}
+      className={cn("fixed inset-0 z-50 bg-[var(--color-scrim)] backdrop-blur-[2px]", className)}
       {...props}
     />
   );
@@ -103,7 +103,7 @@ export function DialogContent({
         ref={setSheetRef}
         data-flush={isFlush ? "true" : undefined}
         className={cn(
-          "dialog-sheet z-50 flex w-[calc(100%-2rem)] max-w-lg min-w-0 flex-col overflow-hidden rounded-3xl bg-card text-card-foreground elevation overscroll-contain",
+          "dialog-sheet z-50 flex w-[calc(100%-2rem)] max-w-lg min-w-0 flex-col overflow-hidden rounded-3xl border border-border/50 bg-card text-card-foreground elevation overscroll-contain dark:border-border/40",
           !isFlush && "p-0",
           className,
         )}
@@ -128,7 +128,7 @@ export function DialogContent({
         {isFlush ? (
           children
         ) : (
-          <div className="dialog-scroll-body min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-6 py-0">
+          <div className="dialog-scroll-body min-h-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-contain px-6 pt-0 pb-6 has-[>.dialog-footer]:pb-0">
             {children}
           </div>
         )}

@@ -31,11 +31,12 @@ export function Sparkline({
     if (v > max) max = v;
   }
   const hasZeroCross = min < 0 && max > 0;
+  const isFlat = max === min;
   const span = max - min || 1;
   const last = values.length - 1;
   const coords = values.map((v, i) => {
     const xPct = (padX + (i / last) * (w - padX * 2)) / w;
-    const yPct = (padY + (1 - (v - min) / span) * (h - padY * 2)) / h;
+    const yPct = isFlat ? 0.5 : (padY + (1 - (v - min) / span) * (h - padY * 2)) / h;
     return [xPct * w, yPct * h, xPct * 100, yPct * 100] as const;
   });
 
@@ -134,11 +135,17 @@ export function Sparkline({
         ) : null}
       </div>
       <div className="mt-1 flex items-center justify-between text-[11px] text-muted-foreground tabular-nums">
-        <span>
-          Low {formatCompact(min, currency ?? "")}
-          {dipsBelowZero && !negativeEnd ? " · dips < 0" : ""}
-        </span>
-        <span>High {formatCompact(max, currency ?? "")}</span>
+        {isFlat ? (
+          <span>Steady at {formatCompact(min, currency ?? "")}</span>
+        ) : (
+          <>
+            <span>
+              Low {formatCompact(min, currency ?? "")}
+              {dipsBelowZero && !negativeEnd ? " · dips < 0" : ""}
+            </span>
+            <span>High {formatCompact(max, currency ?? "")}</span>
+          </>
+        )}
       </div>
     </div>
   );

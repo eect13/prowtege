@@ -67,14 +67,14 @@ import { EMPTY_CUSTOMER, type Invoice } from "@/lib/finance/types";
 export const Route = createFileRoute("/invoices")({ component: InvoicesPage });
 
 const INV_COLS = {
-  number: 128,
-  customer: 180,
-  date: 118,
-  due: 118,
-  total: 120,
-  balance: 120,
-  status: 118,
-  actions: 260,
+  number: 118,
+  customer: 170,
+  date: 106,
+  due: 106,
+  total: 112,
+  balance: 112,
+  status: 104,
+  actions: 288,
 } as const;
 
 const INV_SORT = [

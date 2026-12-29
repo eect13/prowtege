@@ -6,7 +6,7 @@ import { Copy, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useReportViewCount } from "@/components/status-bar";
 import { hasSeenTutorial, markTutorialSeen, openTutorial } from "@/components/app-tutorial";
-import { WelcomeModal } from "@/components/welcome-modal";
+import { hasCompletedWelcome, WelcomeModal } from "@/components/welcome-modal";
 import {
   copyMoneyEntries,
   copyText,
@@ -146,6 +146,12 @@ function Desk() {
   }, [data, today]);
   const liveBanks = useMemo(() => banks.filter((b) => !b.archived), [banks]);
   useReportViewCount("active banks", liveBanks.length);
+  const [welcomeDone, setWelcomeDone] = useState(
+    () =>
+      (typeof navigator !== "undefined" && Boolean(navigator.webdriver)) ||
+      hasCompletedWelcome() ||
+      hasSeenTutorial(),
+  );
   const [showTourBanner, setShowTourBanner] = useState(
     () => typeof navigator !== "undefined" && !navigator.webdriver && !hasSeenTutorial(),
   );
@@ -161,8 +167,8 @@ function Desk() {
       title="Treasury desk"
       description="Cash across banks, money still to collect, and bills still to pay. Tap a bank or line to open it."
     >
-      <WelcomeModal />
-      {showTourBanner ? (
+      <WelcomeModal onDismiss={() => setWelcomeDone(true)} />
+      {welcomeDone && showTourBanner ? (
         <div className="no-print mb-4 flex flex-col gap-3 rounded-2xl border border-primary/25 bg-primary/5 px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
             <p className="font-medium text-foreground">New to Prowtege?</p>
@@ -384,7 +390,7 @@ function Desk() {
             <p className="text-xs text-muted-foreground">In {days} days</p>
             <Money amount={in90} currency={settings.currency} className="text-lg font-medium" />
             <p className="mt-1 text-xs text-muted-foreground">
-              Open position, not this path:{" "}
+              If all open AR/AP settle:{" "}
               <Money
                 amount={projected}
                 currency={settings.currency}

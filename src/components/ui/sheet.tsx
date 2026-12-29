@@ -20,7 +20,7 @@ export function SheetContent({
   React.useEffect(() => syncVisualViewportCss(), []);
   return (
     <SheetPrimitive.Portal>
-      <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-foreground/40" />
+      <SheetPrimitive.Overlay className="fixed inset-0 z-50 bg-[var(--color-scrim)] backdrop-blur-[2px]" />
       <SheetPrimitive.Content
         className={cn(
           "fixed z-50 flex min-h-0 flex-col overflow-hidden overscroll-contain",
