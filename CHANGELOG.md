@@ -2,6 +2,19 @@
 
 All notable changes to **Prowtege** are documented in this file.
 
+## [5.11.2] - 2026-12-30
+
+### Polished & Tidied
+
+- **Dark-Mode Scrim & Dialog Craft (`src/styles.css`, `src/components/ui/dialog.tsx`, `src/components/ui/sheet.tsx`, `src/components/date-input.tsx`):** Replaced `bg-foreground/40` (which washed dark-mode screens in milky grey fog) with a semantic `--color-scrim` token (`rgb(18 17 14 / 0.45)` light, `rgb(0 0 0 / 0.72)` dark) + `backdrop-blur-[2px]`, added dark-mode hairline borders on dialogs, and added automatic bottom padding on footerless dialogs.
+- **Editorial Welcome Modal & First-Run Flow (`src/components/welcome-modal.tsx`, `src/routes/index.tsx`):** Redesigned the first-run chooser with `AppMark`, left-aligned header, subtle icon tiles, hover chevrons, suppressed initial auto-focus ring on open (keyboard `Tab` focus rings preserved), a quiet footer bar with `Take 60s tour`, and hid the competing Desk tour banner until Welcome is dismissed.
+- **Desk Sparkline & Invoices Column Width (`src/components/sparkline.tsx`, `src/routes/index.tsx`, `src/routes/invoices.tsx`):** Centered flat sparklines with a single `"Steady at …"` readout, clarified the open AR/AP projection label (`"If all open AR/AP settle:"`), and widened `INV_COLS.actions` to `288px` so 5-button invoice rows have clean right-edge breathing room.
+- **Settings Modularity (`src/routes/settings.tsx`, `src/components/settings/close-books-card.tsx`, `src/components/settings/storage-security-panels.tsx`):** Extracted 664 lines of standalone storage, app lock, update check, backup folder, and month-end close panels out of `settings.tsx` into focused sibling modules.
+
+### Verified
+
+- `node --test scripts/build-output.test.mjs` (`4 / 4`), `node scripts/sync-version.mjs --check` (`5.11.2`), `npm run format:check`, `npm run lint`, `npm run typecheck`, `vitest run` (`38` files / `204` tests), `cargo fmt --check`, `cargo test` (`8 / 8`), `cargo clippy -- -D warnings` (`0` warnings), `npm run build`, and Playwright E2E (`7 / 7`).
+
 ## [5.11.1] - 2026-12-28
 
 ### Fixed, Polished & Verified

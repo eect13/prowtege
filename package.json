@@ -1,6 +1,6 @@
 {
   "name": "prowtege",
-  "version": "5.11.1",
+  "version": "5.11.2",
   "description": "Offline-first double-entry treasury & accounting ledger for Windows, Android, and Web.",
   "private": true,
   "sideEffects": [
